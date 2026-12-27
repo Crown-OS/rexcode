@@ -8,6 +8,7 @@ use rexcode_protocol::ConversationId;
 
 use self::find::Find;
 use self::scroll::{ROW_ESTIMATE, Session, Tracker};
+use super::markdown::mounted;
 use super::theme::{self, tone};
 use super::{App, accented, banner};
 use crate::Controller;
@@ -185,11 +186,11 @@ fn entry(cx: &mut Cx, app: App, item: Signal<Entry>, find: Find) -> impl View + 
                 .font_semibold()
                 .text_color(tone(ui.scheme, |p| p.muted)),
             if speaker == Speaker::Assistant {
-                super::markdown::reply(cx, item, ui.scheme).boxed()
+                super::markdown::reply(cx, item, ui.scheme, find.text_hook(key)).boxed()
             } else {
-                text(bind(move |rt| item.with(rt, |entry| entry.text.clone())))
-                    .leading(1.4)
-                    .boxed()
+                let hook = find.text_hook(key);
+                let plain = text(bind(move |rt| item.with(rt, |entry| entry.text.clone())));
+                mounted(plain.leading(1.4), move |cx, node| hook(cx, (0, 0), node)).boxed()
             },
             restore,
         ))

@@ -9,6 +9,7 @@
 
 use std::rc::Rc;
 
+use crownui::ext::{Kind, NodeId};
 use crownui::prelude::*;
 
 use super::theme::tone;
@@ -78,14 +79,41 @@ struct Parsed {
 }
 
 #[derive(Debug, Default)]
-struct Document {
+pub(super) struct Document {
     source: String,
     blocks: Vec<Parsed>,
 }
 
+/// One text node of a reply: the index of its block, and which of the block's
+/// texts it is.
+pub(super) type Segment = (usize, usize);
+
+/// Told the node of every text which [`Document::segments`] lists, as it mounts.
+pub(super) type TextHook = Rc<dyn Fn(&mut Cx, Segment, NodeId)>;
+
+/// The part of a code block's language label. Its code is part 0.
+const LANGUAGE: usize = 1;
+
 impl Document {
+    /// The texts as they are shown, in reading order. List markers are left out.
+    pub(super) fn segments(&self) -> impl Iterator<Item = (Segment, &str)> {
+        self.blocks.iter().enumerate().flat_map(|(index, parsed)| {
+            let (label, body, cells): (Option<&str>, Option<&str>, &[String]) = match &*parsed.block
+            {
+                Block::Code { language, text, .. } => (Some(language), Some(text), &[]),
+                Block::Row { cells, .. } => (None, None, cells),
+                block => (None, body(block), &[]),
+            };
+            let label = label.map(|label| ((index, LANGUAGE), label));
+            let body = body.map(|body| ((index, 0), body));
+            let cells = cells.iter().enumerate();
+            let cells = cells.map(move |(column, cell)| ((index, column), cell.as_str()));
+            label.into_iter().chain(body).chain(cells)
+        })
+    }
+
     /// Returns whether the source changed.
-    fn update(&mut self, text: &str) -> bool {
+    pub(super) fn update(&mut self, text: &str) -> bool {
         let Some(added) = text.strip_prefix(self.source.as_str()) else {
             self.source.clear();
             self.source.push_str(text);
@@ -466,14 +494,21 @@ fn block_view(
     cx: &mut Cx,
     row: Signal<BlockRow>,
     scheme: Signal<crate::ui::theme::Look>,
+    hook: &TextHook,
 ) -> impl View + use<> {
-    let shape = row.with_untracked(cx, |row| shape(&row.1));
+    let (index, shape) = row.with_untracked(cx, |row| (row.0, shape(&row.1)));
+    let hooked = |part: usize| {
+        let hook = Rc::clone(hook);
+        move |cx: &mut Cx, node: NodeId| hook(cx, (index, part), node)
+    };
     match shape {
-        Shape::Paragraph { continued } => vstack(text(content(row, body)).leading(1.4))
-            .items_stretch()
-            .pt(if continued { 0.0 } else { 8.0 })
-            .boxed(),
-        Shape::Heading(level) => vstack(
+        Shape::Paragraph { continued } => {
+            vstack(mounted(text(content(row, body)).leading(1.4), hooked(0)))
+                .items_stretch()
+                .pt(if continued { 0.0 } else { 8.0 })
+                .boxed()
+        }
+        Shape::Heading(level) => vstack(mounted(
             text(content(row, body))
                 .text_size(match level {
                     1 => 22.0,
@@ -482,7 +517,8 @@ fn block_view(
                     _ => 15.0,
                 })
                 .font_bold(),
-        )
+            hooked(0),
+        ))
         .items_stretch()
         .pt(12.0)
         .boxed(),
@@ -492,7 +528,9 @@ fn block_view(
                 _ => None,
             }))
             .shrink(0.0),
-            text(content(row, body)).leading(1.4).flex_1().min_w(0.0),
+            mounted(text(content(row, body)).leading(1.4), hooked(0))
+                .flex_1()
+                .min_w(0.0),
         ))
         .gap(8.0)
         .pl(8.0 + 16.0 * depth as f32)
@@ -504,18 +542,22 @@ fn block_view(
                 |row| matches!(&*row.1, Block::Code { language, .. } if !language.is_empty()),
             );
             let label = (!continued && language).then(|| {
-                text(content(row, |block| match block {
+                let label = text(content(row, |block| match block {
                     Block::Code { language, .. } => Some(language),
                     _ => None,
                 }))
                 .text_size(11.0)
-                .text_color(tone(scheme, |p| p.muted))
+                .text_color(tone(scheme, |p| p.muted));
+                mounted(label, hooked(LANGUAGE))
             });
             let code = vstack((
                 label,
-                text(content(row, body))
-                    .font_family("monospace")
-                    .text_size(13.0),
+                mounted(
+                    text(content(row, body))
+                        .font_family("monospace")
+                        .text_size(13.0),
+                    hooked(0),
+                ),
             ))
             .items_stretch()
             .gap(4.0)
@@ -536,7 +578,7 @@ fn block_view(
                     })
                 }));
                 let cell = if header { cell.font_semibold() } else { cell };
-                vstack(cell)
+                vstack(mounted(cell, hooked(column)))
                     .items_stretch()
                     .flex_1()
                     .min_w(0.0)
@@ -558,6 +600,7 @@ pub(super) fn reply(
     cx: &mut Cx,
     item: Signal<Entry>,
     scheme: Signal<crate::ui::theme::Look>,
+    hook: TextHook,
 ) -> impl View + use<> {
     let blocks = cx.signal(Vec::new());
     let mut document = Document::default();
@@ -567,9 +610,40 @@ pub(super) fn reply(
             blocks.set(runtime, document.rows());
         }
     });
-    for_each(blocks, row_key, move |cx, row| block_view(cx, row, scheme))
-        .flex_col()
-        .items_stretch()
+    for_each(blocks, row_key, move |cx, row| {
+        block_view(cx, row, scheme, &hook)
+    })
+    .flex_col()
+    .items_stretch()
+}
+
+/// Runs `mounted` with the node of `content`, which CrownUI does not otherwise
+/// give to app code.
+pub(super) fn mounted<V: View>(
+    content: V,
+    mounted: impl FnOnce(&mut Cx, NodeId) + 'static,
+) -> Element<Mounted<V, impl FnOnce(&mut Cx, NodeId) + 'static>> {
+    Element::new(Mounted { content, mounted }).items_stretch()
+}
+
+pub(super) struct Mounted<V, F> {
+    content: V,
+    mounted: F,
+}
+
+impl<V, F> Kind for Mounted<V, F>
+where
+    V: View,
+    F: FnOnce(&mut Cx, NodeId) + 'static,
+{
+    const NAME: &'static str = "mounted";
+
+    fn mount(self, cx: &mut Cx, node: NodeId) {
+        // Layout is a column by default, so this adds nothing to the height.
+        let child = cx.build(self.content);
+        cx.adopt_children(node, vec![child]);
+        (self.mounted)(cx, child);
+    }
 }
 
 #[cfg(test)]
@@ -600,6 +674,24 @@ mod tests {
         let found = blocks(source);
         let found: Vec<&Block> = found.iter().map(|block| &**block).collect();
         assert_eq!(found, expected.iter().collect::<Vec<_>>(), "{source:?}");
+    }
+
+    #[test]
+    fn segments_are_the_shown_texts_in_reading_order() {
+        let mut document = Document::default();
+        document.update("# T\n- item\n```rs\ncode\n```\na|b\n-|-\n***");
+        let found: Vec<_> = document.segments().collect();
+        assert_eq!(
+            found,
+            [
+                ((0, 0), "T"),
+                ((1, 0), "item"),
+                ((2, LANGUAGE), "rs"),
+                ((2, 0), "code"),
+                ((3, 0), "a"),
+                ((3, 1), "b"),
+            ],
+        );
     }
 
     #[test]

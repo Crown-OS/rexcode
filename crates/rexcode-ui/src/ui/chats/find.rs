@@ -2,16 +2,21 @@
 //!
 //! The variable list mounts only the rows near the viewport and cannot scroll
 //! to a row by index, so the heights its rows lay out to are recorded here to
-//! work out where a match is, the same way the list places them.
+//! work out where a row is, the same way the list places them.
+//!
+//! A jump first scrolls to the top of the match's row, which mounts it. Once the
+//! matching text is laid out, its place in the row and the line holding the
+//! match give the final offset.
 
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crownui::ext::{Key, Keybind, Kind, Modifiers, NamedKey, NodeId};
+use crownui::ext::{Key, Keybind, Modifiers, NamedKey, NodeId};
 use crownui::prelude::*;
 
+use super::super::markdown::{Document, Segment, TextHook, mounted};
 use super::super::theme::{self, tone};
-use crate::present::{Entry, EntryKey};
+use crate::present::{Entry, EntryKey, Speaker};
 
 /// The height the transcript list assumes for a row it has not laid out.
 use super::scroll::ROW_ESTIMATE as ESTIMATED_ROW;
@@ -22,9 +27,23 @@ struct Match {
     key: EntryKey,
     /// Which occurrence within its entry, so it stays current as text streams.
     ordinal: usize,
-    /// How far into the entry's text it starts, from 0 to 1.
-    fraction: f32,
+    /// The shown text holding it, and the byte it starts at there.
+    segment: Segment,
+    offset: usize,
 }
+
+/// Where the text and row of a jump are laid out.
+#[derive(Clone, Copy, PartialEq)]
+struct Probe {
+    node: NodeId,
+    text: Rect,
+    row: Rect,
+    /// The list clamps to this, so a jump is tried again when it changes.
+    content_height: f32,
+}
+
+/// Bounds the corrections of one jump, should layout never agree.
+const MAX_CORRECTIONS: u8 = 16;
 
 impl Match {
     fn id(&self) -> (EntryKey, usize) {
@@ -59,25 +78,48 @@ impl Found {
     }
 }
 
-/// Case-insensitive, non-overlapping occurrences in reading order.
+/// Appends the occurrences in one entry, in reading order. Replies are searched
+/// as they are shown, which `document` parses.
+fn search_entry(entry: &Entry, needle: &str, document: &mut Document, matches: &mut Vec<Match>) {
+    let before = matches.len();
+    let mut add = |segment, text: &str| {
+        let lower = text.to_lowercase();
+        // Lowercasing can change lengths, so offsets are mapped back to `text`.
+        let mut characters = text.chars();
+        let (mut offset, mut lowered) = (0, 0);
+        for (start, _) in lower.match_indices(needle) {
+            while lowered < start {
+                let Some(character) = characters.next() else {
+                    break;
+                };
+                offset += character.len_utf8();
+                lowered += character.to_lowercase().map(char::len_utf8).sum::<usize>();
+            }
+            matches.push(Match {
+                key: entry.key,
+                ordinal: matches.len() - before,
+                segment,
+                offset,
+            });
+        }
+    };
+    if entry.speaker == Speaker::Assistant {
+        document.update(&entry.text);
+        for (segment, text) in document.segments() {
+            add(segment, text);
+        }
+    } else {
+        add((0, 0), &entry.text);
+    }
+}
+
 fn search(entries: &[Entry], query: &str) -> Vec<Match> {
     let needle = query.to_lowercase();
-    if needle.is_empty() {
-        return Vec::new();
-    }
     let mut matches = Vec::new();
-    for entry in entries {
-        let text = entry.text.to_lowercase();
-        let length = text.len() as f32;
-        matches.extend(
-            text.match_indices(&needle)
-                .enumerate()
-                .map(|(ordinal, (start, _))| Match {
-                    key: entry.key,
-                    ordinal,
-                    fraction: start as f32 / length,
-                }),
-        );
+    if !needle.is_empty() {
+        for entry in entries {
+            search_entry(entry, &needle, &mut Document::default(), &mut matches);
+        }
     }
     matches
 }
@@ -93,15 +135,19 @@ fn step(count: usize, current: Option<usize>, forward: bool) -> Option<usize> {
     })
 }
 
-/// How far below the top of its row to scroll, to show a match in a row taller
-/// than the viewport. An estimate: it takes text to be evenly spread.
-fn within_row(height: f32, viewport: f32, fraction: f32) -> f32 {
-    if height <= viewport {
-        return 0.0;
+/// The first height in a text of `height` for which `reaches` the match, to
+/// within a pixel. `reaches` is false above the match's line and true from it.
+fn line_top(height: f32, mut reaches: impl FnMut(f32) -> bool) -> f32 {
+    let (mut above, mut below) = (0.0, height.max(0.0));
+    while below - above > 1.0 {
+        let middle = f32::midpoint(above, below);
+        if reaches(middle) {
+            below = middle;
+        } else {
+            above = middle;
+        }
     }
-    (height * fraction - viewport / 3.0)
-        .min(height - 1.0)
-        .max(0.0)
+    above
 }
 
 fn row_top(entries: &[Entry], heights: &HashMap<EntryKey, f32>, position: usize) -> f32 {
@@ -123,8 +169,13 @@ pub(super) struct Find {
     found: Memo<Found>,
     current: Signal<Option<(EntryKey, usize)>>,
     heights: Store<HashMap<EntryKey, f32>>,
-    /// A match whose row had not been laid out when it was jumped to.
-    pending: Store<Option<Match>>,
+    /// A jump not yet confirmed on screen. Its number tells apart
+    /// measurements made for earlier jumps.
+    jump: Signal<Option<(u64, Match)>>,
+    /// The number and corrections of the latest jump.
+    spent: Store<(u64, u8)>,
+    text_rect: Signal<Option<(u64, NodeId, Rect)>>,
+    row_rect: Signal<Option<(u64, Rect)>>,
     field: Store<Option<NodeId>>,
 }
 
@@ -150,16 +201,20 @@ impl Find {
                 search(&rows[..rows.len().saturating_sub(1)], &query).into()
             })
         });
+        // Kept between deltas, so only the end of a streaming reply is reparsed.
+        let mut document = Document::default();
         let found = cx.memo(move |rt| {
             let query = query.get(rt);
             let history = history.get(rt);
-            let tail = if query.is_empty() {
-                Vec::new()
-            } else {
+            let mut tail = Vec::new();
+            if !query.is_empty() {
+                let needle = query.to_lowercase();
                 entries.with(rt, |rows| {
-                    search(&rows[rows.len().saturating_sub(1)..], &query)
-                })
-            };
+                    if let Some(entry) = rows.last() {
+                        search_entry(entry, &needle, &mut document, &mut tail);
+                    }
+                });
+            }
             Found {
                 query,
                 history,
@@ -176,7 +231,10 @@ impl Find {
             found,
             current: cx.signal(None),
             heights: cx.store(HashMap::new()),
-            pending: cx.store(None),
+            jump: cx.signal(None),
+            spent: cx.store((0, 0)),
+            text_rect: cx.signal(None),
+            row_rect: cx.signal(None),
             field: cx.store(None),
         };
 
@@ -201,48 +259,135 @@ impl Find {
                 find.current.set(rt, next);
             }
             if new_query {
-                find.pending.update(rt, |pending| *pending = None);
+                find.cancel(rt);
                 if let Some(target) = target {
                     find.reveal(rt, target);
                 }
             }
         });
-
-        // Finish a jump once the list has laid out the row and resized.
-        cx.effect(move |rt| {
-            handle.content_size().with(rt, |_| ());
-            let ready = find.pending.with(rt, |pending| {
-                pending.filter(|target| {
-                    find.heights
-                        .with(rt, |heights| heights.contains_key(&target.key))
-                })
-            });
-            if let Some(target) = ready {
-                find.reveal(rt, target);
-            }
-        });
         find
     }
 
+    /// Where the list places the row of `key`.
+    fn row_offset(self, rt: &mut Runtime, key: EntryKey) -> Option<f32> {
+        self.entries.with_untracked(rt, |entries| {
+            let position = entries.iter().position(|entry| entry.key == key)?;
+            self.heights
+                .with(rt, |heights| Some(row_top(entries, heights, position)))
+        })
+    }
+
     fn reveal(self, rt: &mut Runtime, target: Match) {
-        let viewport = self.handle.size().with_untracked(rt, |size| size.height);
-        let place = self.entries.with_untracked(rt, |entries| {
-            let position = entries.iter().position(|entry| entry.key == target.key)?;
-            self.heights.with(rt, |heights| {
-                let top = row_top(entries, heights, position);
-                Some((top, heights.get(&target.key).copied()))
-            })
-        });
-        let Some((top, height)) = place else {
+        let Some(top) = self.row_offset(rt, target.key) else {
             return;
         };
         // Streaming text must not pull the view away from the match.
         self.follow.update(rt, |follow| *follow = false);
-        self.pending
-            .update(rt, |pending| *pending = height.is_none().then_some(target));
-        let inside = height.map_or(0.0, |height| within_row(height, viewport, target.fraction));
-        self.handle
-            .scroll_to_offset(rt, Vector::new(0.0, top + inside));
+        let mut seq = 0;
+        self.spent.update(rt, |spent| {
+            *spent = (spent.0 + 1, 0);
+            seq = spent.0;
+        });
+        self.text_rect.set(rt, None);
+        self.row_rect.set(rt, None);
+        self.handle.scroll_to_offset(rt, Vector::new(0.0, top));
+        self.jump.set(rt, Some((seq, target)));
+    }
+
+    /// The match of the pending jump.
+    fn pending(self, rt: &Runtime) -> Option<Match> {
+        self.jump
+            .with_untracked(rt, |jump| jump.map(|(_, target)| target))
+    }
+
+    fn cancel(self, rt: &mut Runtime) {
+        if self.pending(rt).is_some() {
+            self.jump.set(rt, None);
+        }
+    }
+
+    /// Scrolls the match of the pending jump a third of the way down the
+    /// viewport, and ends the jump once it is found there.
+    fn settle(self, cx: &mut Cx, probe: Probe) {
+        let Some(target) = self.pending(cx) else {
+            return;
+        };
+        let row = self.row_offset(cx, target.key);
+        let Some(row) = row.filter(|_| !self.follow.with(cx, |follow| *follow)) else {
+            self.cancel(cx);
+            return;
+        };
+        // Far to the right of any line, which finds the end of the line at `y`.
+        let hit = |cx: &Cx, y| cx.hit_test_text(probe.node, Point::new(1.0e6, y));
+        // Without a kept layout, the top of the text is the best there is.
+        let line = if hit(cx, 0.0).is_some() {
+            line_top(probe.text.size.height, |y| {
+                hit(cx, y).is_some_and(|hit| hit.cluster.end > target.offset)
+            })
+        } else {
+            0.0
+        };
+        let viewport = self.handle.size().with_untracked(cx, |size| size.height);
+        let inside = probe.text.min_y() - probe.row.min_y() + line;
+        let wanted =
+            (row + inside - viewport / 3.0).clamp(0.0, (probe.content_height - viewport).max(0.0));
+        let offset = self.handle.offset().with_untracked(cx, |offset| offset.y);
+        let mut corrections = 0;
+        self.spent.update(cx, |spent| {
+            spent.1 += 1;
+            corrections = spent.1;
+        });
+        if (offset - wanted).abs() < 1.0 || corrections > MAX_CORRECTIONS {
+            self.cancel(cx);
+        } else {
+            self.handle.scroll_to_offset(cx, Vector::new(0.0, wanted));
+        }
+    }
+
+    /// Takes no space. Finishes jumps: only building a view gives access to
+    /// text layouts once an effect has seen that they exist.
+    fn settler(self) -> impl View {
+        keyed(
+            move |rt: &mut Runtime| -> Option<Probe> {
+                let (seq, _) = self.jump.get(rt)?;
+                let (text_seq, node, text) = self.text_rect.get(rt)?;
+                let (row_seq, row) = self.row_rect.get(rt)?;
+                let content_height = self.handle.content_size().get(rt).height;
+                (text_seq == seq && row_seq == seq).then_some(Probe {
+                    node,
+                    text,
+                    row,
+                    content_height,
+                })
+            },
+            move |cx, probe| {
+                if let Some(probe) = probe {
+                    self.settle(cx, probe);
+                }
+                vstack(()).display_none()
+            },
+        )
+        .display_none()
+    }
+
+    /// Watches the texts of the row `key` for the match of a jump.
+    pub(super) fn text_hook(self, key: EntryKey) -> TextHook {
+        Rc::new(move |cx, segment, node| {
+            cx.keep_text_layout(node);
+            let rect = cx.observe_rect(node);
+            cx.effect(move |rt| {
+                let Some((seq, target)) = self.jump.get(rt) else {
+                    return;
+                };
+                if (target.key, target.segment) != (key, segment) {
+                    return;
+                }
+                let rect = rect.get(rt);
+                if rect.size.width > 0.0 {
+                    self.text_rect.set(rt, Some((seq, node, rect)));
+                }
+            });
+        })
     }
 
     fn go(self, rt: &mut Runtime, forward: bool) {
@@ -266,6 +411,7 @@ impl Find {
     }
 
     fn close(self, cx: &mut Cx) {
+        self.cancel(cx);
         self.field.update(cx, |field| *field = None);
         self.query.set(cx, String::new());
         self.open.set(cx, false);
@@ -276,7 +422,7 @@ impl Find {
 
     /// The user scrolled, so an unfinished jump must not move the view.
     pub(super) fn user_scrolled(self, rt: &mut Runtime) {
-        self.pending.update(rt, |pending| *pending = None);
+        self.cancel(rt);
     }
 
     /// Whether the current match is in the entry with `key`.
@@ -290,6 +436,19 @@ impl Find {
         let heights = self.heights;
         mounted(row, move |cx, node| {
             let size = cx.observe_size(node);
+            let rect = cx.observe_rect(node);
+            cx.effect(move |rt| {
+                let Some((seq, target)) = self.jump.get(rt) else {
+                    return;
+                };
+                if target.key != key {
+                    return;
+                }
+                let rect = rect.get(rt);
+                if rect.size.width > 0.0 {
+                    self.row_rect.set(rt, Some((seq, rect)));
+                }
+            });
             cx.effect(move |rt| {
                 let size = size.get(rt);
                 // A row that has not been laid out yet has no width.
@@ -321,7 +480,9 @@ impl Find {
                 if !open {
                     return vstack(()).display_none().boxed();
                 }
-                self.controls().boxed()
+                vstack((self.controls(), self.settler()))
+                    .items_stretch()
+                    .boxed()
             },
         )
         .shrink(0.0)
@@ -417,43 +578,17 @@ impl Find {
     }
 }
 
-/// Runs `mounted` with the node of `content`, which CrownUI does not otherwise
-/// give to app code.
-fn mounted<V: View>(
-    content: V,
-    mounted: impl FnOnce(&mut Cx, NodeId) + 'static,
-) -> Element<Mounted<V, impl FnOnce(&mut Cx, NodeId) + 'static>> {
-    Element::new(Mounted { content, mounted }).items_stretch()
-}
-
-struct Mounted<V, F> {
-    content: V,
-    mounted: F,
-}
-
-impl<V, F> Kind for Mounted<V, F>
-where
-    V: View,
-    F: FnOnce(&mut Cx, NodeId) + 'static,
-{
-    const NAME: &'static str = "mounted";
-
-    fn mount(self, cx: &mut Cx, node: NodeId) {
-        // Layout is a column by default, so this adds nothing to the height.
-        let child = cx.build(self.content);
-        cx.adopt_children(node, vec![child]);
-        (self.mounted)(cx, child);
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::num::NonZeroU128;
 
+    use crownui::ext::Ui;
     use rexcode_protocol::MessageId;
 
     use super::*;
-    use crate::present::Speaker;
+    use crate::ui::theme::Look;
+    use crate::ui::theme::preferences::TextWeight;
 
     fn entry(key: EntryKey, text: &str) -> Entry {
         Entry {
@@ -495,9 +630,73 @@ mod tests {
     }
 
     #[test]
-    fn only_a_tall_row_is_scrolled_into() {
-        assert_eq!(within_row(100.0, 300.0, 0.9), 0.0);
-        assert_eq!(within_row(1000.0, 300.0, 0.0), 0.0);
-        assert_eq!(within_row(1000.0, 300.0, 0.5), 400.0);
+    fn a_match_after_many_short_paragraphs_is_placed_in_its_own_block() {
+        let text = format!("{}{} needle", "a\n\n".repeat(200), "giant ".repeat(2000));
+        let found = search(&[entry(key(1), &text)], "needle");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].segment, (200, 0));
+        assert_eq!(found[0].offset, "giant ".len() * 2000 + 1);
+    }
+
+    #[test]
+    fn offsets_are_in_the_shown_text_even_when_lowercasing_grows_it() {
+        let found = search(&[entry(key(1), "## İİ x İ x")], "x");
+        let offsets: Vec<_> = found.iter().map(|found| found.offset).collect();
+        assert_eq!(offsets, ["İİ ".len(), "İİ x İ ".len()]);
+        // Hidden markers are not matches in a reply, but are in a message.
+        let mut message = entry(key(2), "## title");
+        assert!(search(std::slice::from_ref(&message), "#").is_empty());
+        message.speaker = Speaker::You;
+        assert_eq!(search(&[message], "#").len(), 2);
+    }
+
+    #[test]
+    fn the_line_of_a_match_is_found_by_bisection() {
+        let top = line_top(4000.0, |y| y >= 2500.0);
+        assert!((2499.0..2500.0).contains(&top), "{top}");
+        assert_eq!(line_top(20.0, |_| true), 0.0);
+    }
+
+    #[test]
+    fn scrolling_closing_the_query_or_changing_it_ends_a_jump() {
+        let done = Rc::new(Cell::new(false));
+        let ran = Rc::clone(&done);
+        let _ui = Ui::new(mounted(vstack(()), move |cx, _| {
+            let scheme = cx.signal(Look {
+                scheme: ColorScheme::Dark,
+                accent: None,
+                weight: TextWeight::default(),
+            });
+            let entries = cx.signal(vec![entry(key(1), "one two")]);
+            let version = cx.signal(0);
+            let handle = ScrollHandle::new(cx);
+            let follow = cx.store(true);
+            let find = Find::new(cx, scheme, entries, version, handle, follow);
+            let target = |cx: &Cx| find.pending(cx).map(|found| found.offset);
+            let flush = |cx: &mut Cx| assert!(cx.flush().is_ok());
+
+            find.query.set(cx, "one".into());
+            flush(cx);
+            assert_eq!(target(cx), Some(0));
+            assert!(!follow.with(cx, |follow| *follow));
+            find.user_scrolled(cx);
+            flush(cx);
+            assert_eq!(target(cx), None);
+
+            find.query.set(cx, "two".into());
+            flush(cx);
+            assert_eq!(target(cx), Some(4));
+            find.query.set(cx, "missing".into());
+            flush(cx);
+            assert_eq!(target(cx), None);
+
+            find.query.set(cx, "one".into());
+            flush(cx);
+            find.close(cx);
+            flush(cx);
+            assert_eq!(target(cx), None);
+            ran.set(true);
+        }));
+        assert!(done.get());
     }
 }
