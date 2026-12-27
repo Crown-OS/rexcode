@@ -300,6 +300,7 @@ pub struct Model {
     pub screen: Screen,
     /// In the order they were added.
     order: Vec<ConversationId>,
+    lifted: Option<String>,
     conversations: BTreeMap<ConversationId, Conversation>,
     selected: Option<ConversationId>,
 }
@@ -346,6 +347,31 @@ impl Model {
     pub fn set_draft(&mut self, text: impl Into<String>) {
         if let Some(conversation) = self.selected_mut() {
             conversation.draft = text.into();
+        }
+    }
+
+    pub fn has_lifted_draft(&self) -> bool {
+        self.lifted.is_some()
+    }
+
+    /// One transfer slot per window. Never replace an undelivered draft.
+    pub fn move_draft(&mut self) {
+        let Some(chat) = self.selected.and_then(|id| self.conversations.get_mut(&id)) else {
+            return;
+        };
+        if chat.is_sending() {
+            return;
+        }
+        if let Some(text) = self.lifted.take() {
+            if chat.draft.is_empty() {
+                chat.draft = text;
+            } else {
+                chat.draft.reserve(2 + text.len());
+                chat.draft.push_str("\n\n");
+                chat.draft.push_str(&text);
+            }
+        } else if !chat.draft.trim().is_empty() {
+            self.lifted = Some(std::mem::take(&mut chat.draft));
         }
     }
 

@@ -86,6 +86,10 @@ impl Controller {
         self.submit(|model, command| model.create(command, title));
     }
 
+    pub fn move_draft(&mut self) {
+        self.model.move_draft();
+    }
+
     pub fn send(&mut self) {
         self.submit(Model::send);
     }

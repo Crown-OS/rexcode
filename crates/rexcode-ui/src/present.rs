@@ -61,6 +61,8 @@ pub struct Chrome {
     /// Shown instead of an empty transcript.
     pub transcript_hint: &'static str,
     pub can_send: bool,
+    pub lifted: bool,
+    pub sending: bool,
     pub can_interrupt: bool,
     /// Progress of the selected chat, or empty.
     pub activity: &'static str,
@@ -113,6 +115,8 @@ impl Snapshot {
             draft = conversation.draft().to_owned();
             chrome.heading = title(conversation);
             chrome.can_send = conversation.can_send();
+            chrome.lifted = model.has_lifted_draft();
+            chrome.sending = conversation.is_sending();
             chrome.can_interrupt = conversation.can_interrupt();
             chrome.activity = if conversation.is_sending() {
                 "Sending…"

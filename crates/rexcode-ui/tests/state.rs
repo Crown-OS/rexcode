@@ -328,3 +328,23 @@ fn two_open_windows_keep_both_chats() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn moving_a_draft_keeps_existing_words_and_blank_lines() -> anyhow::Result<()> {
+    let (mut model, first) = chat()?;
+    model.move_draft();
+    assert!(!model.has_lifted_draft());
+    model.set_draft("Second 👋");
+    model.move_draft();
+    assert_eq!(model.conversation(first).context("first")?.draft(), "");
+    let other = command(7)?.to_string().parse()?;
+    model.open(other);
+    model.set_draft("First");
+    model.move_draft();
+    assert_eq!(
+        model.conversation(other).context("other")?.draft(),
+        "First\n\nSecond 👋"
+    );
+    assert!(!model.has_lifted_draft());
+    Ok(())
+}

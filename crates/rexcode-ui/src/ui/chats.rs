@@ -196,6 +196,7 @@ fn composer(app: App, follow: Store<bool>) -> impl View {
     };
     let submit = send.clone();
     let edit = app.clone();
+    let transfer = app.clone();
     vstack((
         text_area(ui.draft, "Message the assistant")
             .label("Message")
@@ -232,6 +233,20 @@ fn composer(app: App, follow: Store<bool>) -> impl View {
             .text_size(12.0)
             .text_color(tone(ui.scheme, |p| p.muted)),
             spacer(),
+            keyed(
+                move |rt| ui.chrome.with(rt, |c| c.lifted),
+                move |_, lifted| {
+                    let transfer = transfer.clone();
+                    button(if lifted { "Insert draft" } else { "Move draft" })
+                        .bg(tone(ui.scheme, |p| p.raised))
+                        .disabled(bind(move |rt| {
+                            ui.chrome.with(rt, |c| c.sending)
+                                || (!lifted && ui.draft.with(rt, |d| d.trim().is_empty()))
+                        }))
+                        .when_disabled(|style| style.opacity(0.45))
+                        .on_click(move |cx, _| transfer.act(cx, Controller::move_draft))
+                },
+            ),
             button("Interrupt")
                 .bg(tone(ui.scheme, |p| p.raised))
                 .disabled(bind(move |rt| !ui.chrome.with(rt, |c| c.can_interrupt)))
