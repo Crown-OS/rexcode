@@ -1,8 +1,9 @@
-//! Cancellable child processes. Input and output go through files, so a silent
+//! Cancellable child processes. Output is drained into bounded logs, so a silent
 //! or chatty child cannot block the caller.
 
 use std::ffi::OsString;
 use std::fs::{self, File};
+use std::io::{self, Read};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -10,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 
 const POLL: Duration = Duration::from_millis(20);
 const MAX_OUTPUT_BYTES: u64 = 16 * 1024 * 1024;
@@ -37,13 +38,26 @@ pub(crate) struct Job<'a> {
 
 /// Kills the whole process group on every exit path, including stragglers left
 /// behind by a child that exited normally.
-struct Group(Child);
+struct Group(Option<Child>);
+
+fn drain(pipe: impl Read + Send + 'static, path: &Path) -> Result<thread::JoinHandle<Result<()>>> {
+    let mut file = File::create(path)?;
+    Ok(thread::Builder::new()
+        .name("job-log".into())
+        .spawn(move || {
+            let bytes = io::copy(&mut pipe.take(MAX_OUTPUT_BYTES + 1), &mut file)?;
+            ensure!(bytes <= MAX_OUTPUT_BYTES, "job log exceeded 16 MiB");
+            Ok(())
+        })?)
+}
 
 impl Drop for Group {
     fn drop(&mut self) {
         // These fail harmlessly when nothing is left to kill or reap.
-        let _ = kill_process_group(Pid::from_child(&self.0), Signal::KILL);
-        let _ = self.0.wait();
+        if let Some(child) = &mut self.0 {
+            let _ = kill_process_group(Pid::from_child(child), Signal::KILL);
+            let _ = child.wait();
+        }
     }
 }
 
@@ -62,28 +76,50 @@ pub(crate) fn run(job: &Job<'_>) -> Result<String> {
         .args(arguments)
         .current_dir(job.cwd)
         .stdin(Stdio::from(File::open(&input)?))
-        .stdout(Stdio::from(File::create(&output)?))
-        .stderr(Stdio::from(File::create(&errors)?))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .process_group(0);
     for name in GIT_VARIABLES {
         command.env_remove(name);
     }
     let name = program.to_string_lossy();
-    let mut group = Group(
+    let mut group = Group(Some(
         command
             .spawn()
             .with_context(|| format!("could not start {name}"))?,
-    );
+    ));
+    let child = group.0.as_mut().context("missing child")?;
+    let pid = Pid::from_child(child);
+    let mut drains = vec![
+        drain(child.stdout.take().context("missing stdout")?, &output)?,
+        drain(child.stderr.take().context("missing stderr")?, &errors)?,
+    ];
     let started = Instant::now();
+    let mut status = None;
+    let flags = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
     let status = loop {
-        if let Some(status) = group.0.try_wait()? {
-            break status;
+        if status.is_none() && waitid(WaitId::Pid(pid), flags)?.is_some() {
+            // Reserve the process group ID until after cleanup.
+            let _ = kill_process_group(pid, Signal::KILL);
+            status = Some(group.0.take().context("missing child")?.wait()?);
+        }
+        for i in (0..drains.len()).rev() {
+            if drains[i].is_finished() {
+                drains
+                    .swap_remove(i)
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("log thread panicked"))??;
+            }
+        }
+        if let Some(exit) = status
+            && drains.is_empty()
+        {
+            break exit;
         }
         ensure!(!job.cancel.exists(), "cancelled");
         ensure!(started.elapsed() < job.timeout, "{name} timed out");
         thread::sleep(POLL);
     };
-    drop(group);
     ensure!(
         status.success(),
         "{name} failed ({status}); see {}",

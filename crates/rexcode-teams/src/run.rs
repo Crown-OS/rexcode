@@ -597,9 +597,17 @@ impl<'a> Run<'a> {
         ensure!(!self.cancel.exists(), "cancelled");
         let git = Git::new(&self.repo);
         git.fast_forward(&self.snapshot().target, &self.base, &integration.revision)?;
-        // The target now holds these commits. Leftover temporaries are harmless.
-        if self.remove_worktree(&integration.worktree).is_ok() {
-            let _ = git.output(&["branch", "-D", &integration.branch]);
+        // Leave changed worktrees intact, even if only ignored files changed.
+        let checkout = Git::new(&integration.worktree);
+        if checkout.revision("HEAD").ok().as_ref() == Some(&integration.revision)
+            && checkout
+                .output(&["status", "--porcelain", "--ignored"])
+                .is_ok_and(|s| s.is_empty())
+            && self.remove_worktree(&integration.worktree).is_ok()
+        {
+            // Delete only the exact ref we integrated.
+            let reference = format!("refs/heads/{}", integration.branch);
+            let _ = git.output(&["update-ref", "-d", &reference, &integration.revision]);
         }
         Ok(RunStatus::Integrated)
     }

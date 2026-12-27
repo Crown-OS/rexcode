@@ -20,14 +20,7 @@ impl Git {
         let mut command = Command::new("git");
         command
             .current_dir(&self.dir)
-            .args([
-                "-c",
-                "core.hooksPath=/dev/null",
-                "-c",
-                "core.fsmonitor=false",
-                "-c",
-                "merge.autostash=false",
-            ])
+            .args(["-c", "core.fsmonitor=false", "-c", "merge.autostash=false"])
             .args(args)
             .env("GIT_LITERAL_PATHSPECS", "1")
             .env("GIT_TERMINAL_PROMPT", "0");
@@ -120,7 +113,7 @@ impl Git {
     }
 
     pub fn remove_worktree(&self, path: &Path) -> Result<()> {
-        self.output(&["worktree", "remove", "--force", utf8(path)?])?;
+        self.output(&["worktree", "remove", utf8(path)?])?;
         Ok(())
     }
 
@@ -159,7 +152,13 @@ impl Git {
                         && checkout.revision("HEAD")? == base,
                     "target checkout changed"
                 );
-                checkout.output(&["merge", "--ff-only", "--no-stat", head])?;
+                checkout.output(&[
+                    "merge",
+                    "--ff-only",
+                    "--no-overwrite-ignore",
+                    "--no-stat",
+                    head,
+                ])?;
             }
             None => {
                 self.output(&["update-ref", &reference, head, base])?;

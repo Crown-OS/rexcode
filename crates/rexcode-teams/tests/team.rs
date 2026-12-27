@@ -330,3 +330,44 @@ fn cancel_stops_an_active_writer() -> Result<()> {
     assert_eq!(state.status, RunStatus::Integrated, "{state:?}");
     Ok(())
 }
+
+#[test]
+fn ignored_target_content_survives() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let run = single(&fixture)?;
+    // Only the target checkout should ignore this file.
+    fs::write(fixture.repo().join(".git/info/exclude"), "a.txt\n")?;
+    fixture.script("a", "echo a > a.txt; git add -f a.txt")?;
+    let file = fixture.repo().join("a.txt");
+    fs::write(&file, "local")?;
+    let state = fixture.team.run(&run.id)?;
+    assert_eq!(state.status, RunStatus::Failed);
+    assert_eq!(fixture.head()?, run.base);
+    assert_eq!(fs::read_to_string(file)?, "local");
+    Ok(())
+}
+
+#[test]
+fn paused_integration_keeps_local_edits() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let run = single(&fixture)?;
+    fs::write(fixture.agent("findings-integration"), SERIOUS)?;
+    let state = fixture.team.run(&run.id)?;
+    let integration = state.integration.context("missing integration")?;
+    let path = integration.worktree.join("README");
+    fs::write(&path, "local")?;
+    fixture.team.accept(&run.id, &integration.revision)?;
+    assert_eq!(fixture.team.run(&run.id)?.status, RunStatus::Integrated);
+    assert_eq!(fs::read_to_string(path)?, "local");
+    Ok(())
+}
+
+#[test]
+fn runaway_diagnostics_stop_the_job() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let run = single(&fixture)?;
+    fixture.script("a", "head -c 20000000 /dev/zero >&2; echo a > a.txt")?;
+    assert_eq!(fixture.team.run(&run.id)?.status, RunStatus::Failed);
+    assert_eq!(fixture.head()?, run.base);
+    Ok(())
+}
