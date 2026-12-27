@@ -4,10 +4,12 @@
 //! - Command IDs are unique across all conversations, including after
 //!   compaction. Message IDs are checked within their conversation.
 //! - Only a snapshot written by [`Store::compact`] and the later events are
-//!   kept. The current state is rebuilt from them when needed.
+//!   kept. The current state is rebuilt from them when needed, and cached in
+//!   memory between writes.
 //! - Protocol violations are returned as [`ProtocolError`] inside the
 //!   [`anyhow::Error`].
 
+mod cache;
 mod journal;
 mod recovery;
 mod schema;
@@ -22,6 +24,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
 pub struct Store {
     connection: Connection,
+    heads: cache::HeadCache,
 }
 
 impl Store {
@@ -34,7 +37,10 @@ impl Store {
             .with_context(|| format!("cannot open store {}", path.display()))?;
         schema::configure(&connection)?;
         schema::migrate(&mut connection)?;
-        Ok(Self { connection })
+        Ok(Self {
+            connection,
+            heads: cache::HeadCache::default(),
+        })
     }
 
     /// Records a command once. A returned receipt is already durable.
@@ -46,7 +52,7 @@ impl Store {
             command,
             ..
         } = command;
-        let transaction = self.write_transaction()?;
+        let transaction = write_transaction(&mut self.connection)?;
         let owner = journal::command_owner(&transaction, id)?;
         if owner
             .as_ref()
@@ -54,7 +60,7 @@ impl Store {
         {
             return Err(ProtocolError::CommandIdConflict(id).into());
         }
-        let mut head = journal::head_state(&transaction, conversation)?;
+        let mut head = self.heads.take(&transaction, conversation)?;
         if owner.is_some() {
             let record = head
                 .command(id)
@@ -62,7 +68,9 @@ impl Store {
             if record.command != command {
                 return Err(ProtocolError::CommandIdConflict(id).into());
             }
-            return Ok(Submission::Duplicate(record.clone()));
+            let record = record.clone();
+            self.heads.put(head);
+            return Ok(Submission::Duplicate(record));
         }
         let event = Event::CommandAccepted {
             command_id: id,
@@ -70,6 +78,7 @@ impl Store {
         };
         let sequence = journal::record(&transaction, &mut head, event)?;
         transaction.commit()?;
+        self.heads.put(head);
         Ok(Submission::Accepted(Receipt {
             command_id: id,
             sequence,
@@ -78,10 +87,11 @@ impl Store {
 
     /// Validates an event against the conversation state and records it.
     pub fn append(&mut self, conversation: ConversationId, event: Event) -> Result<Sequence> {
-        let transaction = self.write_transaction()?;
-        let mut head = journal::head_state(&transaction, conversation)?;
+        let transaction = write_transaction(&mut self.connection)?;
+        let mut head = self.heads.take(&transaction, conversation)?;
         let sequence = journal::record(&transaction, &mut head, event)?;
         transaction.commit()?;
+        self.heads.put(head);
         Ok(sequence)
     }
 
@@ -119,7 +129,9 @@ impl Store {
 
     /// Replaces the conversation's events with a snapshot of its head.
     pub fn compact(&mut self, conversation: ConversationId) -> Result<()> {
-        let transaction = self.write_transaction()?;
+        // Events are deleted below, so snapshot what the database holds.
+        self.heads.remove(conversation);
+        let transaction = write_transaction(&mut self.connection)?;
         let head = journal::head_state(&transaction, conversation)?;
         if head.through() == Sequence::START {
             return Ok(());
@@ -146,16 +158,16 @@ impl Store {
     /// Marks every command without an outcome as unresolved, so that it is not
     /// repeated automatically. Call at startup, before dispatching anything.
     pub fn recover(&mut self) -> Result<()> {
-        let transaction = self.write_transaction()?;
+        // Recovery writes outcomes without updating cached states.
+        self.heads.clear();
+        let transaction = write_transaction(&mut self.connection)?;
         recovery::mark_pending_unresolved(&transaction)?;
         transaction.commit()?;
         Ok(())
     }
+}
 
-    /// Takes the write lock up front, so reads inside cannot become stale.
-    fn write_transaction(&mut self) -> Result<Transaction<'_>> {
-        Ok(self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?)
-    }
+/// Takes the write lock up front, so reads inside cannot become stale.
+fn write_transaction(connection: &mut Connection) -> Result<Transaction<'_>> {
+    Ok(connection.transaction_with_behavior(TransactionBehavior::Immediate)?)
 }
