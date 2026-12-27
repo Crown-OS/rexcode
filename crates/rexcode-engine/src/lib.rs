@@ -26,6 +26,7 @@ struct Active {
 pub struct Engine {
     store: Database,
     active: HashMap<ConversationId, Active>,
+    pending: HashMap<ConversationId, CommandId>,
     provider: String,
 }
 
@@ -37,6 +38,7 @@ impl Engine {
         Ok(Self {
             store: Arc::new(Mutex::new(store)),
             active: HashMap::new(),
+            pending: HashMap::new(),
             provider: provider.into(),
         })
     }
@@ -49,11 +51,37 @@ impl Engine {
             .map(|(id, _)| *id)
             .collect();
         for id in finished {
-            if let Some(turn) = self.active.remove(&id) {
-                turn.worker
-                    .join()
-                    .map_err(|_| anyhow!("provider worker interrupted"))??;
+            if let Some(turn) = self.active.remove(&id)
+                && !matches!(turn.worker.join(), Ok(Ok(())))
+            {
+                self.pending.insert(id, turn.id);
             }
+        }
+        let requested = match &request {
+            Request::Submit(envelope) => envelope.conversation,
+            Request::Subscribe { conversation, .. } => *conversation,
+        };
+        // A failed worker must never fail a request for another conversation.
+        // Keep its receipt until the journal accepts a recovery record.
+        if let Some(&command_id) = self.pending.get(&requested) {
+            let mut store = database(&self.store)?;
+            let mut state = ConversationState::new(requested);
+            state.resume(&store.replay(requested, Sequence::START)?)?;
+            if state
+                .command(command_id)
+                .is_some_and(|record| record.outcome.is_none())
+            {
+                store.append(
+                    requested,
+                    Event::OutcomeRecorded {
+                        command_id,
+                        outcome: Outcome::Unresolved {
+                            reason: "worker stopped before the outcome was confirmed".into(),
+                        },
+                    },
+                )?;
+            }
+            self.pending.remove(&requested);
         }
         match request {
             Request::Subscribe {
@@ -171,3 +199,6 @@ impl Drop for Engine {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
