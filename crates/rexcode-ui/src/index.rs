@@ -7,13 +7,39 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use rexcode_protocol::ConversationId;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug)]
 pub struct Index {
     path: PathBuf,
 }
 
+/// The open chat tabs in order and the selected chat, kept across restarts.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Session {
+    pub tabs: Vec<ConversationId>,
+    pub active: Option<ConversationId>,
+}
+
 impl Index {
+    /// `None` if no session was ever saved.
+    pub(crate) fn load_session(&self) -> anyhow::Result<Option<Session>> {
+        let bytes = match fs::read(self.path.with_extension("tabs")) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error).context("cannot read the chat tabs"),
+        };
+        serde_json::from_slice(&bytes)
+            .map(Some)
+            .context("invalid chat tabs")
+    }
+
+    /// The last window to save wins.
+    pub(crate) fn save_session(&self, session: &Session) -> anyhow::Result<()> {
+        let _lock = self.lock()?;
+        self.replace(&self.path.with_extension("tabs"), "tabs.tmp", session)
+    }
+
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self { path: path.into() }
     }
@@ -83,11 +109,11 @@ impl Index {
         &self,
         target: &Path,
         temporary: &str,
-        ids: &[ConversationId],
+        contents: &(impl Serialize + ?Sized),
     ) -> anyhow::Result<()> {
         let temporary = self.path.with_extension(temporary);
         let mut file = fs::File::create(&temporary).context("cannot write the chat list")?;
-        file.write_all(&serde_json::to_vec(ids)?)?;
+        file.write_all(&serde_json::to_vec(contents)?)?;
         file.sync_all()?;
         fs::rename(&temporary, target).context("cannot replace the chat list")?;
         fs::File::open(self.parent())?.sync_all()?;

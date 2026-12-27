@@ -139,6 +139,11 @@ impl Controller {
         Ok(controller)
     }
 
+    /// Where this desktop's state is kept, unless the chat list was unreadable.
+    pub(crate) fn index(&self) -> Option<&Index> {
+        self.index.as_ref()
+    }
+
     /// Chats hidden from the sidebar.
     pub fn archived(&self) -> &BTreeSet<ConversationId> {
         &self.archived

@@ -64,6 +64,8 @@ struct App {
     ui: Signals,
     /// Where each chat's transcript was left.
     scroll: chats::scroll::Positions,
+    /// The chat tabs kept across restarts.
+    saved_tabs: history::SavedTabs,
 }
 
 fn set<T: PartialEq + 'static>(runtime: &mut Runtime, signal: Signal<T>, value: T) {
@@ -209,6 +211,7 @@ where
             controller: Rc::new(RefCell::new(None)),
             ui,
             scroll: Default::default(),
+            saved_tabs: Default::default(),
         };
         let closing = app.clone();
         cx.on_close_requested(move |cx, event| {
@@ -245,7 +248,10 @@ where
     cx.spawn(async { tokio::time::sleep(TICK).await }, move |cx, ()| {
         if let Some(connect) = connect {
             match connect() {
-                Ok(controller) => *app.controller.borrow_mut() = Some(controller),
+                Ok(mut controller) => {
+                    app.saved_tabs.restore(&mut controller);
+                    *app.controller.borrow_mut() = Some(controller);
+                }
                 Err(error) => {
                     let message = format!("Rexcode could not start: {error:#}");
                     app.ui.chrome.update(cx, |chrome| {

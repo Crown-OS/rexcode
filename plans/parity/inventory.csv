@@ -242,7 +242,7 @@ apps/zgx/ui/tests/settings_in_place.test.luau,8da5717c627c5577f8c0e6351e89b237c0
 apps/zgx/ui/tests/settings_mcp.test.luau,fd38d1c15a9bcf1905b40ddfc7fed6ecd06991f3,pending,,
 apps/zgx/ui/tests/shell_in_place.test.luau,565df5fcd059e773d86826a5789056d378671b8c,pending,,
 apps/zgx/ui/tests/shell_keyboard.test.luau,fa529b5fd888f188551cf0c0680ead4ea83380b4,pending,,
-apps/zgx/ui/tests/shell_relaunch.test.luau,028fa79736d88fad5a8adc147305746afcd7a802,pending,,
+apps/zgx/ui/tests/shell_relaunch.test.luau,028fa79736d88fad5a8adc147305746afcd7a802,mapped,restore active chat,tab_order_and_active_chat_survive_restarts restores local tabs. The Dashboard remains the default start screen.
 apps/zgx/ui/tests/shell_reload.test.luau,197520d6ad3a9e8c4b115514fac667891f708474,pending,,
 apps/zgx/ui/tests/shell_route_history.test.luau,1736c9ce54a1f383450e0951fcdfb2312d788495,mapped,line 4,back_reaches_the_start_after_more_than_a_hundred_moves covers 120 moves. Paired input checks pending.
 apps/zgx/ui/tests/shell_route_motion.test.luau,1e1120a5749aa7014c296418e56f2d8d6b2ec475,pending,,

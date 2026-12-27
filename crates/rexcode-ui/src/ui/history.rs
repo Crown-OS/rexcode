@@ -3,8 +3,16 @@
 //!
 //! Places are recorded from what is published, so every way of getting
 //! somewhere counts, whether it starts here, in the sidebar or elsewhere.
+//!
+//! The tabs, their order and the selected chat outlive the window, through
+//! [`SavedTabs`]. Back and Forward do not.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::mpsc::{self, Sender};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use crownui::ext::{Key, Keybind, Modifiers, NamedKey};
 use crownui::kit::{context_menu_at, menu_item};
@@ -14,7 +22,160 @@ use rexcode_protocol::ConversationId;
 use super::theme::{self, tone};
 use super::{App, set};
 use crate::Controller;
+use crate::index::{Index, Session};
 use crate::model::Screen;
+
+/// How long closing the window waits for the tabs to be written.
+const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
+
+enum Message {
+    Save(Session),
+    Flush(Sender<()>),
+}
+
+/// One thread that writes the session away from the UI thread. Sessions queued
+/// during a write are coalesced into the latest. Dropping it writes what is left.
+struct Writer {
+    jobs: Option<Sender<Message>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Writer {
+    fn start(index: Index) -> std::io::Result<Self> {
+        let (jobs, queue) = mpsc::channel();
+        let thread = thread::Builder::new()
+            .name("chat-tabs".into())
+            .spawn(move || {
+                while let Ok(first) = queue.recv() {
+                    let mut latest = None;
+                    let mut waiting = Vec::new();
+                    for message in std::iter::once(first).chain(queue.try_iter()) {
+                        match message {
+                            Message::Save(session) => latest = Some(session),
+                            Message::Flush(done) => waiting.push(done),
+                        }
+                    }
+                    if let Some(session) = latest {
+                        // A lost tab layout is not worth interrupting anyone;
+                        // the next change writes all of it again.
+                        let _ = index.save_session(&session);
+                    }
+                    for done in waiting {
+                        let _ = done.send(());
+                    }
+                }
+            })?;
+        Ok(Self {
+            jobs: Some(jobs),
+            thread: Some(thread),
+        })
+    }
+
+    fn send(&self, message: Message) {
+        if let Some(jobs) = &self.jobs {
+            let _ = jobs.send(message);
+        }
+    }
+
+    fn flush(&self) {
+        let (done, finished) = mpsc::channel();
+        self.send(Message::Flush(done));
+        let _ = finished.recv_timeout(FLUSH_TIMEOUT);
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.jobs = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+#[derive(Default)]
+struct Saving {
+    writer: Option<Writer>,
+    /// Restored tabs not yet shown. Nothing is saved until they are.
+    restored: Option<Vec<ConversationId>>,
+    /// What was last read or queued.
+    last: Option<Session>,
+}
+
+/// The session kept beside the chat list.
+#[derive(Clone, Default)]
+pub(super) struct SavedTabs(Rc<RefCell<Saving>>);
+
+impl SavedTabs {
+    /// Selects the saved chat, staying on the screen that is showing, and holds
+    /// the saved tabs for the bar. Leave damaged state untouched for recovery.
+    pub(super) fn restore(&self, controller: &mut Controller) {
+        let Some(index) = controller.index().cloned() else {
+            return;
+        };
+        let Ok(last) = index.load_session() else {
+            return;
+        };
+        let mut tabs = Vec::new();
+        if let Some(session) = &last {
+            let model = controller.model();
+            let mut seen = HashSet::new();
+            tabs.extend(
+                session
+                    .tabs
+                    .iter()
+                    .copied()
+                    .filter(|id| model.conversation(*id).is_some() && seen.insert(*id)),
+            );
+            match session.active {
+                None => replace(controller, None),
+                // A chat since removed or archived leaves the default selection.
+                Some(id)
+                    if controller.model().conversation(id).is_some()
+                        && !controller.archived().contains(&id) =>
+                {
+                    replace(controller, Some(id));
+                }
+                Some(_) => {}
+            }
+        }
+        *self.0.borrow_mut() = Saving {
+            writer: Writer::start(index).ok(),
+            restored: Some(tabs),
+            last,
+        };
+    }
+
+    fn take_restored(&self) -> Option<Vec<ConversationId>> {
+        self.0.borrow_mut().restored.take()
+    }
+
+    fn save(&self, tabs: &[ConversationId], active: Option<ConversationId>) {
+        let saving = &mut *self.0.borrow_mut();
+        let Some(writer) = &saving.writer else {
+            return;
+        };
+        let unchanged = saving
+            .last
+            .as_ref()
+            .is_some_and(|last| last.active == active && last.tabs == tabs);
+        if saving.restored.is_some() || unchanged {
+            return;
+        }
+        let session = Session {
+            tabs: tabs.to_vec(),
+            active,
+        };
+        saving.last = Some(session.clone());
+        writer.send(Message::Save(session));
+    }
+
+    fn flush(&self) {
+        if let Some(writer) = &self.0.borrow().writer {
+            writer.flush();
+        }
+    }
+}
 
 /// A place Back and Forward can return to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -196,7 +357,14 @@ struct Bar {
 }
 
 impl Bar {
-    /// Copies the navigation state to what is drawn.
+    /// Puts the tabs from before the restart in place, once.
+    fn adopt(&self, runtime: &mut Runtime) {
+        if let Some(tabs) = self.app.saved_tabs.take_restored() {
+            self.state.update(runtime, |n| n.tabs = tabs);
+        }
+    }
+
+    /// Copies the navigation state to what is drawn, and saves it.
     fn refresh(&self, runtime: &mut Runtime) {
         let ui = self.app.ui;
         let shown = ui
@@ -205,6 +373,14 @@ impl Bar {
         let (back, forward, ids) = self
             .state
             .with(runtime, |n| (n.can_back(), n.can_forward(), n.tabs.clone()));
+        // Asked of the model: the published chrome can lag behind the chats.
+        if let Ok(controller) = self.app.controller.try_borrow()
+            && let Some(controller) = controller.as_ref()
+        {
+            self.app
+                .saved_tabs
+                .save(&ids, controller.model().selected());
+        }
         let tabs: Vec<TabItem> = ui.chats.with_untracked(runtime, |chats| {
             let by_id: HashMap<_, _> = chats.iter().map(|chat| (chat.id, chat)).collect();
             ids.iter()
@@ -285,6 +461,8 @@ pub(super) fn bar(app: App) -> impl View {
             tabs: cx.signal(Vec::new()),
             app,
         };
+        let saved = bar.app.saved_tabs.clone();
+        cx.on_close_requested(move |_, _| saved.flush());
         // Titles, statuses and removals. The chats are published before the
         // chrome, so this must not record a route.
         let listed = bar.clone();
@@ -292,6 +470,7 @@ pub(super) fn bar(app: App) -> impl View {
             let ids: Vec<_> = ui
                 .chats
                 .with(runtime, |chats| chats.iter().map(|chat| chat.id).collect());
+            listed.adopt(runtime);
             listed.state.update(runtime, |n| n.sync(&ids));
             listed.refresh(runtime);
         });
@@ -303,6 +482,7 @@ pub(super) fn bar(app: App) -> impl View {
                     .with_untracked(runtime, |chats| chats.iter().any(|chat| chat.id == id))
             });
             if exists {
+                routed.adopt(runtime);
                 routed.state.update(runtime, |n| n.visit(route));
                 routed.refresh(runtime);
             }
@@ -524,7 +704,18 @@ fn tab(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
+    use anyhow::{Context, anyhow, bail};
+    use crownui::ext::Ui;
+    use rexcode_protocol::{
+        Event, EventEnvelope, PROTOCOL_VERSION, Replay, Request, Response, Sequence,
+    };
+    use semantics::{Role, SemanticId, UiAction};
+    use view::{TaskExecutor, TaskFuture, TaskId};
+
     use super::*;
+    use crate::worker::Transport;
 
     fn chats() -> anyhow::Result<[ConversationId; 4]> {
         let id = |last: char| -> Result<ConversationId, _> {
@@ -611,6 +802,199 @@ mod tests {
         assert_eq!(navigation.step(Step::Last, Some(b)), Some(c));
         assert_eq!(navigation.step(Step::Next, Some(d)), Some(a));
         assert_eq!(Navigation::default().step(Step::Next, None), None);
+        Ok(())
+    }
+
+    /// Titles each chat after the last digit of its ID.
+    struct Daemon;
+
+    impl Transport for Daemon {
+        fn send(&self, request: &Request) -> anyhow::Result<Response> {
+            let Request::Subscribe {
+                conversation,
+                after,
+                ..
+            } = request
+            else {
+                bail!("read only")
+            };
+            let title = conversation.to_string();
+            let event = EventEnvelope {
+                version: PROTOCOL_VERSION,
+                conversation: *conversation,
+                sequence: Sequence(1),
+                event: Event::ConversationCreated {
+                    title: format!("Chat {}", &title[title.len() - 1..]),
+                },
+            };
+            let events = if *after < event.sequence {
+                vec![event]
+            } else {
+                Vec::new()
+            };
+            Ok(Response::Replay(Replay::Events(events)))
+        }
+    }
+
+    struct Timers(mpsc::Sender<TaskId>);
+
+    impl TaskExecutor for Timers {
+        fn spawn(&mut self, id: TaskId, _future: TaskFuture) {
+            let _ = self.0.send(id);
+        }
+
+        fn cancel(&mut self, _id: TaskId) {}
+    }
+
+    struct Window {
+        ui: Ui,
+        timers: mpsc::Receiver<TaskId>,
+        frames: u8,
+    }
+
+    impl Window {
+        /// Launches on `index` and waits until the chats have their titles.
+        fn launch(index: Index) -> anyhow::Result<Self> {
+            let mut ui = Ui::new(crate::ui::root_with_preferences(
+                move || Controller::new(Daemon, index, None),
+                crate::ui::Store::in_memory(),
+            ));
+            let (sender, timers) = mpsc::channel();
+            ui.set_task_executor(Box::new(Timers(sender)));
+            let mut window = Self {
+                ui,
+                timers,
+                frames: 0,
+            };
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let id = window.timers.try_recv()?;
+                window.ui.complete_task(id, Box::new(()));
+                let titled = window
+                    .nodes()
+                    .iter()
+                    .filter(|(_, _, name, _)| name.starts_with("Archive Chat "))
+                    .count();
+                if titled == 3 {
+                    return Ok(window);
+                }
+                anyhow::ensure!(Instant::now() < deadline, "chats never loaded");
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+
+        fn nodes(&mut self) -> Vec<(SemanticId, Role, String, String)> {
+            // Without frames, a resize is what marks the semantic tree stale.
+            self.frames ^= 1;
+            let size = 900.0 + f32::from(self.frames);
+            self.ui.set_viewport(Size::new(size, size));
+            let tree = self.ui.semantic_tree();
+            let mut stack: Vec<SemanticId> = tree.root().into_iter().collect();
+            let mut found = Vec::new();
+            while let Some(id) = stack.pop() {
+                if let Some(node) = tree.get(id) {
+                    if let Some(name) = &node.name {
+                        let value = node.value.clone().unwrap_or_default();
+                        found.push((id, node.role, name.clone(), value));
+                    }
+                    stack.extend(node.children.iter().rev().copied());
+                }
+            }
+            found
+        }
+
+        /// The tab names in order, and the one marked selected.
+        fn tabs(&mut self) -> (Vec<String>, Option<String>) {
+            let mut names = Vec::new();
+            let mut selected = None;
+            for (_, role, name, value) in self.nodes() {
+                if role == Role::Tab {
+                    if value.contains("selected") {
+                        selected = Some(name.clone());
+                    }
+                    names.push(name);
+                }
+            }
+            (names, selected)
+        }
+
+        fn button(&mut self, button: &str) -> anyhow::Result<SemanticId> {
+            self.nodes()
+                .into_iter()
+                .find(|(_, role, name, _)| *role == Role::Button && name == button)
+                .map(|(id, ..)| id)
+                .with_context(|| format!("no {button}"))
+        }
+
+        fn click(&mut self, button: &str) -> anyhow::Result<()> {
+            let id = self.button(button)?;
+            self.ui.perform(id, &UiAction::Click)?;
+            Ok(())
+        }
+
+        /// Presses a window shortcut. `button` is only where it is sent from.
+        fn press(&mut self, button: &str, keys: &str) -> anyhow::Result<()> {
+            let id = self.button(button)?;
+            let keybind = keys.parse().map_err(|error| anyhow!("{error:?}"))?;
+            self.ui.perform(id, &UiAction::PressKey { keybind })?;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn tab_order_and_active_chat_survive_restarts() -> anyhow::Result<()> {
+        let [a, b, c, gone] = chats()?;
+        let directory = tempfile::tempdir()?;
+        let index = Index::new(directory.path().join("list.json"));
+        index.save(&[a, b, c])?;
+        index.save_session(&Session {
+            tabs: vec![c, gone, a, b, c],
+            active: Some(a),
+        })?;
+        let order = ["Tab: Chat 3", "Tab: Chat 1", "Tab: Chat 2"];
+
+        let mut window = Window::launch(index.clone())?;
+        // Restored behind the dashboard: in order, with none shown yet.
+        assert_eq!(window.tabs(), (order.map(String::from).to_vec(), None));
+        window.click("Chats")?;
+        assert_eq!(window.tabs().1.as_deref(), Some("Tab: Chat 1"));
+        window.press("Next tab", "Ctrl+Tab")?;
+        assert_eq!(window.tabs().1.as_deref(), Some("Tab: Chat 2"));
+        window.press("Next tab", "Ctrl+Tab")?;
+        assert_eq!(window.tabs().1.as_deref(), Some("Tab: Chat 3"));
+        window.press("Previous tab", "Ctrl+Shift+Tab")?;
+        assert_eq!(window.tabs().1.as_deref(), Some("Tab: Chat 2"));
+        drop(window);
+        assert_eq!(
+            index.load_session()?,
+            Some(Session {
+                tabs: vec![c, a, b],
+                active: Some(b),
+            })
+        );
+
+        let mut window = Window::launch(index)?;
+        window.click("Chats")?;
+        assert_eq!(window.tabs().0, order);
+        assert_eq!(window.tabs().1.as_deref(), Some("Tab: Chat 2"));
+        Ok(())
+    }
+
+    #[test]
+    fn queued_sessions_coalesce_to_the_latest() -> anyhow::Result<()> {
+        let [a, b, ..] = chats()?;
+        let directory = tempfile::tempdir()?;
+        let index = Index::new(directory.path().join("list.json"));
+        assert_eq!(index.load_session()?, None);
+        let writer = Writer::start(index.clone())?;
+        for i in 0..100 {
+            writer.send(Message::Save(Session {
+                tabs: vec![a, b],
+                active: Some(if i % 2 == 0 { a } else { b }),
+            }));
+        }
+        writer.flush();
+        assert_eq!(index.load_session()?.and_then(|s| s.active), Some(b));
         Ok(())
     }
 
