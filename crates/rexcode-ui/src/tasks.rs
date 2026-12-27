@@ -116,7 +116,12 @@ fn read(path: &Path) -> anyhow::Result<Vec<Task>> {
                 critiques: progress.review.as_ref().map(|r| {
                     r.findings
                         .iter()
-                        .map(|f| format!("{:?} {} {}", f.severity, f.file, f.impact))
+                        .map(|f| {
+                            format!(
+                                "{:?} {} — {}\nReproduce by following these steps\n{}",
+                                f.severity, f.file, f.impact, f.reproduction
+                            )
+                        })
                         .collect()
                 }),
                 merge: run.integration.as_ref().map(|i| i.branch.clone()),

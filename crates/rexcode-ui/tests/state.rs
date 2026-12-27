@@ -299,9 +299,32 @@ fn controller_records_a_chat_and_reports_an_offline_daemon() -> anyhow::Result<(
         controller.tick();
         let chat = controller.model().conversation(id).context("chat")?;
         if chat.submission_error() == Some("offline") {
+            controller.discard();
+            assert!(controller.model().selected().is_none());
+            assert!(Index::new(&path).load()?.is_empty());
             return Ok(());
         }
         ensure!(Instant::now() < deadline, "no update");
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+#[test]
+fn two_open_windows_keep_both_chats() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("list.json");
+    let (first, _a) = recorder();
+    let (second, _b) = recorder();
+    let mut a = Controller::new(first, Index::new(&path), None)?;
+    let mut b = Controller::new(second, Index::new(&path), None)?;
+    a.create("first");
+    b.create("second");
+    assert_eq!(
+        Index::new(path).load()?,
+        vec![
+            a.model().selected().context("a")?,
+            b.model().selected().context("b")?
+        ]
+    );
+    Ok(())
 }

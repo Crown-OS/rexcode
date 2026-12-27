@@ -101,7 +101,18 @@ impl Controller {
     }
 
     pub fn discard(&mut self) {
+        let selected = self.model.selected();
         self.model.discard();
+        if let Some(id) = selected
+            && self.model.conversation(id).is_none()
+        {
+            self.saved = self.saved.min(self.model.conversation_ids().len());
+            if let Some(index) = &self.index
+                && let Err(error) = index.remove(id)
+            {
+                self.error = Some(format!("{error:#}"));
+            }
+        }
     }
 
     pub fn reload_dashboard(&mut self) {
@@ -160,7 +171,7 @@ impl Controller {
             return;
         }
         if let Some(index) = &self.index {
-            match index.save(ids) {
+            match index.save(&ids[self.saved..]) {
                 Ok(()) => self.saved = ids.len(),
                 Err(error) => self.error = Some(format!("{error:#}")),
             }

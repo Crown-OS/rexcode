@@ -382,8 +382,21 @@ impl Model {
 
     /// Gives up on a failed submission. The daemon may still have recorded it.
     pub fn discard(&mut self) {
-        if let Some(conversation) = self.selected_mut() {
-            let _ = conversation.pending.take_if(|p| p.error.is_some());
+        let Some(id) = self.selected else { return };
+        if let Some(conversation) = self.conversations.get_mut(&id)
+            && let Some(pending) = conversation.pending.take_if(|p| p.error.is_some())
+            && matches!(
+                pending.request,
+                Request::Submit(CommandEnvelope {
+                    command: Command::CreateConversation { .. },
+                    ..
+                })
+            )
+            && conversation.title().is_none()
+        {
+            self.conversations.remove(&id);
+            self.order.retain(|other| *other != id);
+            self.selected = self.order.last().copied();
         }
     }
 
