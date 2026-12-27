@@ -16,15 +16,16 @@ use view::{TaskExecutor, TaskFuture, TaskId};
 
 /// Accepts every command. A message starts a turn that stays running.
 struct Daemon {
-    events: Mutex<Vec<EventEnvelope>>,
+    events: Mutex<std::collections::BTreeMap<ConversationId, Vec<EventEnvelope>>>,
     commands: mpsc::Sender<Command>,
 }
 
 impl Transport for Daemon {
     fn send(&self, request: &Request) -> anyhow::Result<Response> {
-        let mut events = self.events.lock().map_err(|_| anyhow!("poisoned"))?;
+        let mut chats = self.events.lock().map_err(|_| anyhow!("poisoned"))?;
         match request {
             Request::Submit(envelope) => {
+                let events = chats.entry(envelope.conversation).or_default();
                 self.commands.send(envelope.command.clone())?;
                 let mut added = Vec::new();
                 match &envelope.command {
@@ -64,7 +65,12 @@ impl Transport for Daemon {
                     sequence: Sequence(events.len() as u64),
                 })))
             }
-            Request::Subscribe { after, .. } => {
+            Request::Subscribe {
+                conversation,
+                after,
+                ..
+            } => {
+                let events = chats.entry(*conversation).or_default();
                 let new = events.iter().filter(|e| e.sequence > *after);
                 Ok(Response::Replay(Replay::Events(new.cloned().collect())))
             }
@@ -174,7 +180,7 @@ fn creates_a_chat_sends_and_offers_interrupt() -> anyhow::Result<()> {
     let index = Index::new(directory.path().join("list.json"));
     let (commands, sent) = mpsc::channel();
     let daemon = Daemon {
-        events: Mutex::new(Vec::new()),
+        events: Mutex::default(),
         commands,
     };
     let mut desktop = Desktop::start(move || Controller::new(daemon, index, None))?;
@@ -226,7 +232,7 @@ fn goes_back_and_forward_and_closes_chat_tabs() -> anyhow::Result<()> {
     let index = Index::new(directory.path().join("list.json"));
     let (commands, _sent) = mpsc::channel();
     let daemon = Daemon {
-        events: Mutex::new(Vec::new()),
+        events: Mutex::default(),
         commands,
     };
     let mut desktop = Desktop::start(move || Controller::new(daemon, index, None))?;
@@ -353,7 +359,7 @@ fn draft_transfer_preserves_the_destination_through_semantic_actions() -> anyhow
     let index = Index::new(directory.path().join("list.json"));
     let (commands, sent) = mpsc::channel();
     let daemon = Daemon {
-        events: Mutex::new(Vec::new()),
+        events: Mutex::default(),
         commands,
     };
     let mut desktop = Desktop::start(move || Controller::new(daemon, index, None))?;
@@ -376,5 +382,118 @@ fn draft_transfer_preserves_the_destination_through_semantic_actions() -> anyhow
     )?;
     assert!(matches!(sent.recv_timeout(Duration::from_secs(5))?,
         Command::SendMessage { text, .. } if text == "First\n\nSecond"));
+    Ok(())
+}
+
+impl Desktop {
+    fn focus(&mut self, role: Role, name: &str) -> anyhow::Result<()> {
+        let id = self.find(role, name)?;
+        self.ui.perform(id, &UiAction::Focus)?;
+        Ok(())
+    }
+
+    fn focused(&mut self, role: Role, name: &str) -> anyhow::Result<bool> {
+        let id = self.find(role, name)?;
+        Ok(self.ui.focused_semantic_id() == Some(id))
+    }
+
+    /// Presses `key` wherever the keyboard is.
+    fn press(&mut self, key: &str) -> anyhow::Result<()> {
+        let id = self.find(Role::TextField, "New chat title")?;
+        let keybind = key.parse().map_err(|error| anyhow!("{error:?}"))?;
+        self.ui.perform(id, &UiAction::PressKey { keybind })?;
+        Ok(())
+    }
+
+    fn new_chat(&mut self, title: &str) -> anyhow::Result<()> {
+        self.type_into("New chat title", title)?;
+        self.click("New chat")?;
+        self.wait_for("No messages yet.")
+    }
+}
+
+/// A connected desktop, and the commands its daemon receives.
+fn connected() -> anyhow::Result<(Desktop, mpsc::Receiver<Command>, tempfile::TempDir)> {
+    let directory = tempfile::tempdir()?;
+    let index = Index::new(directory.path().join("list.json"));
+    let (commands, sent) = mpsc::channel();
+    let daemon = Daemon {
+        events: Mutex::default(),
+        commands,
+    };
+    let desktop = Desktop::start(move || Controller::new(daemon, index, None))?;
+    Ok((desktop, sent, directory))
+}
+
+#[test]
+fn going_to_a_chat_focuses_its_composer() -> anyhow::Result<()> {
+    let (mut desktop, _sent, _directory) = connected()?;
+    desktop.new_chat("First")?;
+    assert!(desktop.focused(Role::TextField, "Message")?);
+
+    desktop.click("Files")?;
+    desktop.click("Back")?;
+    assert!(desktop.focused(Role::TextField, "Message")?);
+
+    desktop.new_chat("Second")?;
+    assert!(desktop.focused(Role::TextField, "Message")?);
+
+    desktop.press("Ctrl+K")?;
+    desktop.click("Open chat First")?;
+    assert!(desktop.focused(Role::TextField, "Message")?);
+    Ok(())
+}
+
+#[test]
+fn ctrl_l_and_blank_room_focus_the_composer_but_its_buttons_do_not() -> anyhow::Result<()> {
+    let (mut desktop, _sent, _directory) = connected()?;
+    desktop.new_chat("Keys")?;
+    assert!(desktop.shows("Ctrl+L to focus"));
+
+    desktop.focus(Role::TextField, "New chat title")?;
+    assert!(!desktop.focused(Role::TextField, "Message")?);
+    desktop.press("Ctrl+L")?;
+    assert!(desktop.focused(Role::TextField, "Message")?);
+
+    desktop.focus(Role::TextField, "New chat title")?;
+    let composer = desktop.find(Role::Group, "Composer")?;
+    desktop.ui.perform(composer, &UiAction::Click)?;
+    assert!(desktop.focused(Role::TextField, "Message")?);
+
+    desktop.type_into("Message", "moved")?;
+    desktop.click("Move draft")?;
+    assert!(!desktop.focused(Role::TextField, "Message")?);
+    Ok(())
+}
+
+#[test]
+fn streamed_text_leaves_the_keyboard_where_it_is() -> anyhow::Result<()> {
+    let (mut desktop, _sent, _directory) = connected()?;
+    desktop.new_chat("Stream")?;
+    desktop.type_into("Message", "hello")?;
+    desktop.click("Send")?;
+    desktop.click("Find")?;
+    assert!(desktop.focused(Role::TextField, "Find")?);
+    desktop.wait_for("Example reply")?;
+    assert!(desktop.focused(Role::TextField, "Find")?);
+
+    desktop.press("Ctrl+L")?;
+    assert!(desktop.focused(Role::TextField, "Message")?);
+    desktop.find(Role::TextField, "Find")?;
+    Ok(())
+}
+
+#[test]
+fn shift_enter_breaks_the_line_and_enter_sends() -> anyhow::Result<()> {
+    let (mut desktop, sent, _directory) = connected()?;
+    desktop.new_chat("Lines")?;
+    sent.recv_timeout(Duration::from_secs(5))?;
+    desktop.type_into("Message", "one")?;
+    desktop.press("Shift+Enter")?;
+    assert!(sent.try_recv().is_err(), "Shift+Enter must not send");
+    desktop.type_into("Message", "two")?;
+    desktop.press("Enter")?;
+    assert!(matches!(sent.recv_timeout(Duration::from_secs(5))?,
+        Command::SendMessage { text, .. } if text == "one\ntwo"));
     Ok(())
 }

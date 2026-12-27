@@ -11,7 +11,7 @@ apps/zgx/ui/chat_fixture.luau,144851581f690c85091928e3049855bfc8562b27,pending,,
 apps/zgx/ui/chimes_fixture.luau,b861df993d1a0a6e2cbf6adb8bc43ee93c1d92fc,pending,,
 apps/zgx/ui/command_palette_order_fixture.luau,e0a43812b23f310f4d71bd8a9c79580981ce1bcd,mapped,search destinations,Ctrl+K semantic tests and search ranking. Other command categories pending.
 apps/zgx/ui/composer_count_fixture.luau,ac03c599f418fe8a0024d281e095643bbaeb1bc8,pending,,
-apps/zgx/ui/composer_fixture.luau,f1aafa6b7a19dcce288c288054c7ae5924b43326,pending,,
+apps/zgx/ui/composer_fixture.luau,f1aafa6b7a19dcce288c288054c7ae5924b43326,mapped,composer input,shift_enter_breaks_the_line_and_enter_sends checks delivery. Focus tests cover navigation and streaming. Other fixture states pending.
 apps/zgx/ui/composer_metrics_fixture.luau,ed634b407813f76f06e9b41184dfb5444f805b17,pending,,
 apps/zgx/ui/composer_place_fixture.luau,0461359c880ed5d3f602359a9e86b29ad2fea477,pending,,
 apps/zgx/ui/composer_transition_fixture.luau,e30875ecf40fda722b18b0f6cdd84d34192a0af2,pending,,
@@ -148,7 +148,7 @@ apps/zgx/ui/tests/composer_in_place.test.luau,002befef4ee2d6fccf7f8ee63f62e4f2cf
 apps/zgx/ui/tests/composer_layout.test.luau,0b88224aae9e670d809084969c039415ae08392e,pending,,
 apps/zgx/ui/tests/composer_motion.test.luau,4500813721c738b070f4a47c65e368b1d3b40aba,pending,,
 apps/zgx/ui/tests/composer_place.test.luau,4ac2c2f58422c9546a8fbc46e7d15225350e7ba3,pending,,
-apps/zgx/ui/tests/composer_press.test.luau,cb08102fff2bebfb7878a57af4d45767a76d938e,pending,,
+apps/zgx/ui/tests/composer_press.test.luau,cb08102fff2bebfb7878a57af4d45767a76d938e,mapped,blank composer space,Desktop semantic test checks blank press and button behavior. Real pointer input pending.
 apps/zgx/ui/tests/date_picker.test.luau,360e87e42ac1232efac015eb150e1b8feb55f8a2,pending,,
 apps/zgx/ui/tests/dropdown_long.test.luau,c9a6d136ed8e82da60d09a9fcbef6e0fac96ebaa,pending,,
 apps/zgx/ui/tests/editor_menu.test.luau,0619f589a56def325332bffc0566daeb0968dcb8,pending,,
@@ -162,7 +162,7 @@ apps/zgx/ui/tests/files_in_place.test.luau,77ad805072c5b3af11b34fea1e461f9ee41fb
 apps/zgx/ui/tests/files_narrow.test.luau,8658e86d7372091726c1959dde81b62d56ed4b78,mapped,tree toggle and pane resize,panes tests cover width decisions and edits_and_saves_a_project_file checks retained edits. Two narrow reference cases passed. Rendered sizing pending.
 apps/zgx/ui/tests/files_settings.test.luau,fcc0bcf90f80319ead7e1baa3f5a9a0b92f37221,pending,,
 apps/zgx/ui/tests/fit.test.luau,6bc2db61dc47bf04b344bd4a0cfc44d5b7ff0892,pending,,
-apps/zgx/ui/tests/focus_composer.test.luau,a97b2d0f73cfd8646e22438f82960709192d2c69,pending,,
+apps/zgx/ui/tests/focus_composer.test.luau,a97b2d0f73cfd8646e22438f82960709192d2c69,mapped,Ctrl+L,ctrl_l_and_blank_room_focus_the_composer_but_its_buttons_do_not covers the shortcut. Physical input pending.
 apps/zgx/ui/tests/forward_in_place.test.luau,2c59a8b7df215a93e2e358fc2699acf4aa373337,pending,,
 apps/zgx/ui/tests/git_changes_scroll.test.luau,95131c9d57641d428174e91e45fd365407b79cc3,pending,,
 apps/zgx/ui/tests/git_diff.test.luau,b20203fcd669ada1d1ab6bfba32f7ad26c449a4b,mapped,hunk labels,numbers_hunk_lines_and_separates_the_context covers hunk headers. Language highlighting and side-by-side pending.

@@ -1,11 +1,13 @@
 //! The transcript and composer of the selected chat.
 
+mod composer;
 mod find;
 pub(super) mod scroll;
 
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
+use self::composer::composer;
 use self::find::Find;
 use self::scroll::{ROW_ESTIMATE, Session, Tracker};
 use super::markdown::mounted;
@@ -249,105 +251,6 @@ fn unconfirmed(app: App) -> impl View {
             .boxed()
         },
     )
-    .shrink(0.0)
-}
-
-fn composer(app: App, follow: Store<bool>) -> impl View {
-    let ui = app.ui;
-    let send = {
-        let app = app.clone();
-        move |cx: &mut Cx| {
-            // The shortcut works while the button is disabled.
-            if ui.chrome.with_untracked(cx, |c| c.can_send) {
-                follow.update(cx, |follow| *follow = true);
-                app.act(cx, Controller::send);
-            }
-        }
-    };
-    let enter_sends =
-        std::env::var_os("REXCODE_SEND_KEY").as_deref() != Some(std::ffi::OsStr::new("ctrl-enter"));
-    let submit = send.clone();
-    let edit = app.clone();
-    let transfer = app.clone();
-    vstack((
-        text_area(ui.draft, "Message the assistant")
-            .configure(move |kind| kind.submit_on_enter(enter_sends))
-            .label("Message")
-            .w_full()
-            .h(96.0)
-            .bg(tone(ui.scheme, |p| p.surface))
-            .border(1.0)
-            .border_color(tone(ui.scheme, |p| p.border))
-            .on_input(move |cx, _| {
-                let draft = ui.draft.get(cx);
-                if let Some(controller) = edit.controller.borrow_mut().as_mut() {
-                    controller.set_draft(draft);
-                    let model = controller.model();
-                    let ready = model
-                        .selected()
-                        .and_then(|id| model.conversation(id))
-                        .is_some_and(|c| c.can_send());
-                    if ui.chrome.with_untracked(cx, |c| c.can_send != ready) {
-                        ui.chrome.update(cx, |c| c.can_send = ready);
-                    }
-                }
-            })
-            .on_submit(move |cx, _| submit(cx)),
-        hstack((
-            text(bind(move |rt| {
-                let running = ui.elapsed.get(rt);
-                ui.chrome.with(rt, |c| {
-                    if c.activity.is_empty() {
-                        if enter_sends {
-                            "Shift+Enter for a new line"
-                        } else {
-                            "Ctrl+Enter sends"
-                        }
-                        .to_owned()
-                    } else {
-                        match running {
-                            Some(seconds) if !c.sending => {
-                                format!("{} {}", c.activity, elapsed(seconds))
-                            }
-                            _ => c.activity.to_owned(),
-                        }
-                    }
-                })
-            }))
-            .text_size(12.0)
-            .text_color(tone(ui.scheme, |p| p.muted)),
-            spacer(),
-            keyed(
-                move |rt| ui.chrome.with(rt, |c| c.lifted),
-                move |_, lifted| {
-                    let transfer = transfer.clone();
-                    button(if lifted { "Insert draft" } else { "Move draft" })
-                        .bg(tone(ui.scheme, |p| p.raised))
-                        .disabled(bind(move |rt| {
-                            ui.chrome.with(rt, |c| c.sending)
-                                || (!lifted && ui.draft.with(rt, |d| d.trim().is_empty()))
-                        }))
-                        .when_disabled(|style| style.opacity(0.45))
-                        .on_click(move |cx, _| transfer.act(cx, Controller::move_draft))
-                },
-            ),
-            button("Interrupt")
-                .bg(tone(ui.scheme, |p| p.raised))
-                .disabled(bind(move |rt| !ui.chrome.with(rt, |c| c.can_interrupt)))
-                .when_disabled(|style| style.opacity(0.45))
-                .on_click(move |cx, _| app.act(cx, Controller::interrupt)),
-            accented(button("Send"), ui.scheme)
-                .disabled(bind(move |rt| !ui.chrome.with(rt, |c| c.can_send)))
-                .on_click(move |cx, _| send(cx)),
-        ))
-        .items_center()
-        .gap(8.0),
-    ))
-    .items_stretch()
-    .gap(8.0)
-    .px(20.0)
-    .pt(8.0)
-    .pb(16.0)
     .shrink(0.0)
 }
 
