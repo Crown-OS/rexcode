@@ -299,7 +299,7 @@ fn conflict(app: App) -> impl View {
                 return vstack(()).display_none().boxed();
             }
             hstack((
-                text("Save conflict.").flex_1().min_w(0.0),
+                text("File changed on disk.").flex_1().min_w(0.0),
                 tool(&app, "Reload from disk", Files::reload),
                 tool(&app, "Overwrite disk", Files::overwrite),
             ))

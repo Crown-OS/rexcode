@@ -2,15 +2,28 @@
 //!
 //! Disk and Git work runs on other threads. Edits live only here until a save
 //! succeeds, and nothing replaces them without the user agreeing.
+//!
+//! The files thread also watches the listed directory and the open file, and
+//! reports them only when they differ from what was last reported. A changed
+//! file replaces the editor's text only if that has no unsaved edits.
 
 use std::collections::BTreeMap;
+use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Context;
 use rexcode_git::{Entry as GitEntry, EntryKind as GitKind, Repository};
 use rexcode_workspace::{Document, EntryKind, Error, Listing, Revision, Saved, Workspace};
+
+/// How often the listed directory and open file are checked.
+const WATCH_INTERVAL: Duration = Duration::from_millis(400);
+/// A write this close to the last one may leave the file's metadata unchanged
+/// on filesystems with coarse timestamps.
+const UNSETTLED: Duration = Duration::from_secs(2);
 
 /// Project-relative paths with a short description of their Git state.
 type GitLabels = BTreeMap<String, &'static str>;
@@ -59,6 +72,8 @@ enum Job {
         text: String,
         expected: Option<Revision>,
     },
+    /// The file now in the editor and the revision it was read at.
+    Watch(Option<(String, Revision)>),
 }
 
 #[derive(Debug)]
@@ -66,6 +81,8 @@ enum Update {
     Listed {
         directory: String,
         result: Result<Listing, String>,
+        /// Found by watching rather than asked for.
+        external: bool,
     },
     Read {
         id: u64,
@@ -76,6 +93,11 @@ enum Update {
         path: String,
         text: String,
         result: Result<Saved, Error>,
+    },
+    /// The watched file changed on disk. `None` means it was removed.
+    Changed {
+        path: String,
+        result: Result<Option<Document>, String>,
     },
     Git(GitLabels),
 }
@@ -95,14 +117,7 @@ impl Worker {
         let results = sender.clone();
         thread::Builder::new()
             .name("project-files".into())
-            .spawn(move || {
-                let mut workspace = None;
-                for job in queue {
-                    if results.send(perform(&root, &mut workspace, job)).is_err() {
-                        break;
-                    }
-                }
-            })
+            .spawn(move || serve(root, &queue, &results))
             .context("cannot start the project files thread")?;
         Ok(Self {
             jobs,
@@ -112,31 +127,244 @@ impl Worker {
     }
 }
 
-fn perform(root: &Path, workspace: &mut Option<Workspace>, job: Job) -> Update {
+/// The metadata that changes when a file is written or replaced, or when a
+/// directory gains, loses or renames an entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    device: u64,
+    inode: u64,
+    mode: u32,
+    size: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+/// What was at a path when it was last examined.
+#[derive(Debug, Default)]
+struct Seen(Option<Option<Stamp>>);
+
+impl Seen {
+    /// Whether `path` has to be read again. Costs one `lstat`, which is only a
+    /// hint: reading still goes through the [`Workspace`] and its checks.
+    fn stale(&mut self, path: &Path) -> bool {
+        let metadata = std::fs::symlink_metadata(path).ok();
+        let recent = metadata
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .is_some_and(|at| {
+                SystemTime::now()
+                    .duration_since(at)
+                    .unwrap_or_else(|ahead| ahead.duration())
+                    < UNSETTLED
+            });
+        let stamp = metadata.map(|m| Stamp {
+            device: m.dev(),
+            inode: m.ino(),
+            mode: m.mode(),
+            size: m.size(),
+            modified: (m.mtime(), m.mtime_nsec()),
+            changed: (m.ctime(), m.ctime_nsec()),
+        });
+        if self.0 == Some(stamp) {
+            return false;
+        }
+        // Not remembered while recent, so that the next check reads it again.
+        self.0 = (!recent).then_some(stamp);
+        true
+    }
+}
+
+/// The parts of a listing that are shown, to tell whether it changed.
+type Shown = Result<(Vec<(String, EntryKind)>, bool, usize), String>;
+
+fn shown(result: &Result<Listing, String>) -> Shown {
+    match result {
+        Ok(listing) => Ok((
+            listing
+                .entries
+                .iter()
+                .map(|entry| (entry.path.clone(), entry.kind))
+                .collect(),
+            listing.truncated,
+            listing.skipped,
+        )),
+        Err(error) => Err(error.clone()),
+    }
+}
+
+#[derive(Debug)]
+struct WatchedDirectory {
+    path: String,
+    seen: Seen,
+    reported: Shown,
+}
+
+#[derive(Debug)]
+struct WatchedFile {
+    path: String,
+    seen: Seen,
+    /// The revision the view knows of, `None` once removed, or why the file
+    /// could not be read.
+    reported: Result<Option<Revision>, String>,
+}
+
+/// The files thread's record of what the view has been told.
+#[derive(Debug)]
+struct Watch {
+    root: PathBuf,
+    directory: Option<WatchedDirectory>,
+    file: Option<WatchedFile>,
+}
+
+impl Watch {
+    /// Lists a directory and watches it from now on.
+    fn list(&mut self, workspace: &Workspace, path: &str) -> Result<Listing, String> {
+        let mut seen = Seen::default();
+        // Examined first, so a change made while listing is not missed.
+        seen.stale(&self.root.join(path));
+        let result = workspace.list(path).map_err(|error| error.to_string());
+        self.directory = Some(WatchedDirectory {
+            path: path.to_owned(),
+            seen,
+            reported: shown(&result),
+        });
+        result
+    }
+
+    /// Watches the file the view has adopted. It is read once at the next check
+    /// in case it changed since.
+    fn file(&mut self, file: Option<(String, Revision)>) {
+        self.file = file.map(|(path, revision)| WatchedFile {
+            path,
+            seen: Seen::default(),
+            reported: Ok(Some(revision)),
+        });
+    }
+
+    /// Takes note of a save, so that it is not reported as an outside change.
+    fn saved(&mut self, path: &str, result: &Result<Saved, Error>) {
+        let Some(file) = self.file.as_mut().filter(|file| file.path == path) else {
+            return;
+        };
+        match result {
+            Ok(saved) => file.reported = Ok(Some(saved.revision.clone())),
+            Err(Error::Conflict { current }) => file.reported = Ok(current.clone()),
+            Err(_) => return,
+        }
+        file.seen = Seen::default();
+    }
+
+    /// Reports what differs from what the view was last told.
+    fn poll(&mut self, workspace: &Workspace) -> [Option<Update>; 2] {
+        [self.poll_directory(workspace), self.poll_file(workspace)]
+    }
+
+    fn poll_directory(&mut self, workspace: &Workspace) -> Option<Update> {
+        let directory = self.directory.as_mut()?;
+        if !directory.seen.stale(&self.root.join(&directory.path)) {
+            return None;
+        }
+        let result = workspace
+            .list(&directory.path)
+            .map_err(|error| error.to_string());
+        let now = shown(&result);
+        if now == directory.reported {
+            return None;
+        }
+        directory.reported = now;
+        Some(Update::Listed {
+            directory: directory.path.clone(),
+            result,
+            external: true,
+        })
+    }
+
+    fn poll_file(&mut self, workspace: &Workspace) -> Option<Update> {
+        let file = self.file.as_mut()?;
+        if !file.seen.stale(&self.root.join(&file.path)) {
+            return None;
+        }
+        let result = match workspace.read(&file.path) {
+            Ok(document) => editable(document).map(Some),
+            Err(Error::Io(error)) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.to_string()),
+        };
+        let now = match &result {
+            Ok(document) => Ok(document.as_ref().map(|d| d.revision.clone())),
+            Err(error) => Err(error.clone()),
+        };
+        if now == file.reported {
+            return None;
+        }
+        file.reported = now;
+        Some(Update::Changed {
+            path: file.path.clone(),
+            result,
+        })
+    }
+}
+
+/// Runs jobs and watches between them until [`Files`] is dropped.
+fn serve(root: PathBuf, queue: &Receiver<Job>, results: &Sender<Update>) {
+    let mut workspace = None;
+    let mut watch = Watch {
+        root,
+        directory: None,
+        file: None,
+    };
+    let mut due = Instant::now() + WATCH_INTERVAL;
+    loop {
+        match queue.recv_timeout(due.saturating_duration_since(Instant::now())) {
+            Ok(job) => {
+                if let Some(update) = perform(&mut workspace, &mut watch, job)
+                    && results.send(update).is_err()
+                {
+                    return;
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        // Checked after jobs too, so that a busy queue cannot starve it.
+        if Instant::now() >= due {
+            if let Some(workspace) = &workspace {
+                for update in watch.poll(workspace).into_iter().flatten() {
+                    if results.send(update).is_err() {
+                        return;
+                    }
+                }
+            }
+            due = Instant::now() + WATCH_INTERVAL;
+        }
+    }
+}
+
+fn perform(workspace: &mut Option<Workspace>, watch: &mut Watch, job: Job) -> Option<Update> {
     // Retried on every job until the root can be opened.
-    let opened = match workspace.take().map_or_else(|| Workspace::open(root), Ok) {
+    let opened = match workspace
+        .take()
+        .map_or_else(|| Workspace::open(&watch.root), Ok)
+    {
         Ok(open) => Ok(&*workspace.insert(open)),
         Err(error) => Err(error),
     };
-    match job {
+    Some(match job {
         Job::List(directory) => {
-            let result = opened
-                .and_then(|w| w.list(&directory))
-                .map_err(|error| error.to_string());
-            Update::Listed { directory, result }
+            let result = match opened {
+                Ok(workspace) => watch.list(workspace, &directory),
+                Err(error) => Err(error.to_string()),
+            };
+            Update::Listed {
+                directory,
+                result,
+                external: false,
+            }
         }
         Job::Read { id, path } => {
             let result = opened
                 .and_then(|w| w.read(&path))
                 .map_err(|error| error.to_string())
-                .and_then(|doc| {
-                    // CrownUI currently mounts the entire text area. Check on
-                    // the worker before handing any rows to the UI thread.
-                    if doc.text.len() > 256 * 1024 || doc.text.split('\n').nth(2000).is_some() {
-                        return Err("Editor limit exceeded (256 KiB or 2,000 lines). Use rexcode-workspace read for larger files.".into());
-                    }
-                    Ok(doc)
-                });
+                .and_then(editable);
             Update::Read { id, path, result }
         }
         Job::Save {
@@ -145,9 +373,23 @@ fn perform(root: &Path, workspace: &mut Option<Workspace>, job: Job) -> Update {
             expected,
         } => {
             let result = opened.and_then(|w| w.save(&path, &text, expected.as_ref()));
+            watch.saved(&path, &result);
             Update::Saved { path, text, result }
         }
+        Job::Watch(file) => {
+            watch.file(file);
+            return None;
+        }
+    })
+}
+
+/// CrownUI currently mounts the entire text area. Check on the worker before
+/// handing any rows to the UI thread.
+fn editable(document: Document) -> Result<Document, String> {
+    if document.text.len() > 256 * 1024 || document.text.split('\n').nth(2000).is_some() {
+        return Err("Editor limit exceeded (256 KiB or 2,000 lines). Use rexcode-workspace read for larger files.".into());
     }
+    Ok(document)
 }
 
 /// Empty outside a repository or when Git cannot answer: status is optional.
@@ -211,7 +453,8 @@ pub struct Files {
     saving: bool,
     /// The file waiting for the user to discard their edits.
     confirm: Option<String>,
-    /// Set after a save conflict to the revision now on disk, if the file exists.
+    /// Set when the disk no longer matches what the editor is based on, to the
+    /// revision now there, if the file exists.
     conflict: Option<Option<Revision>>,
     message: String,
 }
@@ -293,7 +536,7 @@ impl Files {
         self.conflict.is_some()
     }
 
-    /// The outcome of the last load or save.
+    /// The outcome of the last load or save, or news of the file on disk.
     pub fn message(&self) -> &str {
         &self.message
     }
@@ -363,7 +606,9 @@ impl Files {
     pub(crate) fn discard_before_close(&mut self) {
         if !self.saving {
             self.open = None;
+            self.conflict = None;
             self.text_version = self.text_version.wrapping_add(1);
+            self.dispatch(Job::Watch(None));
         }
     }
 
@@ -442,6 +687,10 @@ impl Files {
     }
 
     fn dispatch(&mut self, job: Job) {
+        // Nothing to stop watching before the view was ever shown.
+        if self.worker.is_none() && matches!(job, Job::Watch(None)) {
+            return;
+        }
         let sent = self
             .worker
             .as_ref()
@@ -472,20 +721,33 @@ impl Files {
 
     fn apply(&mut self, update: Update) {
         match update {
-            Update::Listed { directory, result } => {
+            Update::Listed {
+                directory,
+                result,
+                external,
+            } => {
                 if directory == self.directory {
                     self.listed(result);
+                    if external {
+                        self.refresh_git();
+                    }
                 }
             }
             Update::Read { id, path, result } => self.read(id, path, result),
             Update::Saved { path, text, result } => self.saved(&path, text, result),
+            Update::Changed { path, result } => self.changed(&path, result),
             Update::Git(labels) => {
                 self.git_running = false;
                 self.git = labels;
+                let mut relabelled = false;
                 for row in &mut self.listing {
-                    row.git = self.git.get(&row.path).copied().unwrap_or_default();
+                    let label = self.git.get(&row.path).copied().unwrap_or_default();
+                    relabelled |= row.git != label;
+                    row.git = label;
                 }
-                self.listing_version += 1;
+                if relabelled {
+                    self.listing_version += 1;
+                }
                 if std::mem::take(&mut self.git_stale) {
                     self.refresh_git();
                 }
@@ -494,16 +756,18 @@ impl Files {
     }
 
     fn listed(&mut self, result: Result<Listing, String>) {
-        self.listing_version += 1;
         let listing = match result {
             Ok(listing) => listing,
             Err(error) => {
-                self.listing.clear();
+                if !self.listing.is_empty() {
+                    self.listing.clear();
+                    self.listing_version += 1;
+                }
                 self.listing_note = error;
                 return;
             }
         };
-        self.listing = listing
+        let mut rows: Vec<_> = listing
             .entries
             .into_iter()
             .map(|entry| {
@@ -522,7 +786,11 @@ impl Files {
             })
             .collect();
         // Stable, so names stay sorted within each group.
-        self.listing.sort_by_key(|row| !row.directory);
+        rows.sort_by_key(|row| !row.directory);
+        if rows != self.listing {
+            self.listing = rows;
+            self.listing_version += 1;
+        }
         self.listing_note = if listing.truncated {
             "Only part of this directory is shown.".into()
         } else if listing.skipped > 0 {
@@ -551,6 +819,7 @@ impl Files {
             self.confirm = Some(path);
             return;
         }
+        let watched = (path.clone(), document.revision.clone());
         self.open = Some(Open {
             path,
             revision: document.revision,
@@ -559,6 +828,52 @@ impl Files {
         });
         self.conflict = None;
         self.text_version += 1;
+        self.dispatch(Job::Watch(Some(watched)));
+    }
+
+    /// The open file is no longer what the files thread last saw.
+    fn changed(&mut self, path: &str, result: Result<Option<Document>, String>) {
+        let Some(open) = self.open.as_mut().filter(|open| open.path == path) else {
+            return;
+        };
+        let document = match result {
+            Ok(Some(document)) => document,
+            Ok(None) => {
+                self.conflict = Some(None);
+                self.message = removed(path);
+                self.refresh_git();
+                return;
+            }
+            Err(error) => {
+                self.message = format!("{path} changed on disk and cannot be shown: {error}");
+                self.refresh_git();
+                return;
+            }
+        };
+        if document.revision == open.revision {
+            // Put back as it was, or news of what is already here.
+            if self.conflict.take().is_some() {
+                self.message.clear();
+                self.refresh_git();
+            }
+            return;
+        }
+        if open.dirty() && open.text != document.text {
+            self.message = modified(path);
+            self.conflict = Some(Some(document.revision));
+        } else {
+            open.revision = document.revision;
+            if open.text != document.text {
+                open.text.clone_from(&document.text);
+                self.text_version += 1;
+                self.message = format!("Reloaded {path} after it changed on disk.");
+            } else {
+                self.message.clear();
+            }
+            open.saved = document.text;
+            self.conflict = None;
+        }
+        self.refresh_git();
     }
 
     fn saved(&mut self, path: &str, text: String, result: Result<Saved, Error>) {
@@ -580,13 +895,21 @@ impl Files {
             }
             Err(Error::Conflict { current }) if open.is_some() => {
                 self.message = if current.is_some() {
-                    format!("{path} changed on disk. Your edits are not saved.")
+                    modified(path)
                 } else {
-                    format!("{path} was removed from disk. Your edits are not saved.")
+                    removed(path)
                 };
                 self.conflict = Some(current);
             }
             Err(error) => self.message = format!("Could not save {path}: {error}"),
         }
     }
+}
+
+fn modified(path: &str) -> String {
+    format!("{path} changed on disk. Your edits are not saved.")
+}
+
+fn removed(path: &str) -> String {
+    format!("{path} was removed from disk. Your edits are not saved.")
 }

@@ -158,7 +158,7 @@ apps/zgx/ui/tests/error_reporting.test.luau,4348863ea72b03b67149c5e085662447f7f2
 apps/zgx/ui/tests/examples_in_place.test.luau,a87d8457cad9ecb3f171de14cf24d19b6abf49b3,pending,,
 apps/zgx/ui/tests/file_tree_in_place.test.luau,c3583a8eba86b94858946de649bfbd2e31a4af2b,pending,,
 apps/zgx/ui/tests/file_viewer_in_place.test.luau,0d0622da618266132b91d1b93676759c0f691d76,pending,,
-apps/zgx/ui/tests/files_in_place.test.luau,77ad805072c5b3af11b34fea1e461f9ee41fbe4b,mapped,browse and save conflicts,browses_directories_first_and_saves_edits and a_conflict_keeps_both_versions_until_overwritten. Filesystem watching and caret verification pending.
+apps/zgx/ui/tests/files_in_place.test.luau,77ad805072c5b3af11b34fea1e461f9ee41fbe4b,mapped,browse and external changes,tests/files.rs covers directory changes and external edits with conflicts. Caret and paired captures pending.
 apps/zgx/ui/tests/files_narrow.test.luau,8658e86d7372091726c1959dde81b62d56ed4b78,mapped,tree toggle and pane resize,panes tests cover width decisions and edits_and_saves_a_project_file checks retained edits. Two narrow reference cases passed. Rendered sizing pending.
 apps/zgx/ui/tests/files_settings.test.luau,fcc0bcf90f80319ead7e1baa3f5a9a0b92f37221,pending,,
 apps/zgx/ui/tests/fit.test.luau,6bc2db61dc47bf04b344bd4a0cfc44d5b7ff0892,pending,,

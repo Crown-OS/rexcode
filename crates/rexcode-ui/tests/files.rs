@@ -170,6 +170,140 @@ fn a_file_that_is_not_text_leaves_the_editor_alone() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Keeps ticking for long enough for several watch checks.
+fn linger(controller: &mut Controller) {
+    let deadline = Instant::now() + Duration::from_millis(1500);
+    while Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+        controller.tick();
+    }
+}
+
+#[test]
+fn outside_changes_reach_the_listing() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    fs::create_dir(project.path().join("src"))?;
+    let mut controller = start(state.path(), project.path())?;
+    controller.files_mut().enter("src");
+    wait(&mut controller, |files| {
+        files.listing_note() == "This directory is empty."
+    })?;
+
+    fs::write(project.path().join("src/new"), "")?;
+    wait(&mut controller, |files| files.rows().len() == 1)?;
+    fs::rename(
+        project.path().join("src/new"),
+        project.path().join("src/renamed"),
+    )?;
+    wait(&mut controller, |files| {
+        files.rows().first().is_some_and(|r| r.name == "renamed")
+    })?;
+    fs::remove_file(project.path().join("src/renamed"))?;
+    wait(&mut controller, |files| files.rows().is_empty())?;
+    Ok(())
+}
+
+#[test]
+fn an_unedited_file_follows_the_disk() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    let file = project.path().join("a");
+    fs::write(&file, "old")?;
+    let mut controller = start(state.path(), project.path())?;
+    open(&mut controller, "a")?;
+    let version = controller.files().text_version();
+
+    // The same size, soon after the first write.
+    fs::write(&file, "new")?;
+    wait(&mut controller, |files| files.text() == "new")?;
+    assert!(controller.files().text_version() > version);
+    assert!(!controller.files().dirty());
+    assert!(!controller.files().conflicted());
+
+    // Replaced by renaming over it, as many editors do.
+    fs::write(project.path().join("tmp"), "renamed")?;
+    fs::rename(project.path().join("tmp"), &file)?;
+    wait(&mut controller, |files| files.text() == "renamed")?;
+    Ok(())
+}
+
+#[test]
+fn an_outside_change_under_edits_keeps_them_and_conflicts() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    let file = project.path().join("a");
+    fs::write(&file, "old")?;
+    let mut controller = start(state.path(), project.path())?;
+    open(&mut controller, "a")?;
+    controller.files_mut().edit("mine".into());
+    let version = controller.files().text_version();
+
+    fs::write(&file, "theirs")?;
+    wait(&mut controller, Files::conflicted)?;
+    assert_eq!(controller.files().text(), "mine");
+    assert_eq!(controller.files().text_version(), version);
+    assert!(controller.files().message().contains("changed on disk"));
+
+    // Putting the file back settles the question.
+    fs::write(&file, "old")?;
+    wait(&mut controller, |files| !files.conflicted())?;
+    assert!(controller.files().dirty());
+
+    fs::write(&file, "theirs")?;
+    wait(&mut controller, Files::conflicted)?;
+    controller.files_mut().overwrite();
+    wait(&mut controller, |files| !files.saving())?;
+    assert!(!controller.files().conflicted());
+    assert_eq!(fs::read_to_string(&file)?, "mine");
+    Ok(())
+}
+
+#[test]
+fn a_removed_file_keeps_its_text_and_can_be_made_again() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    let file = project.path().join("a");
+    fs::write(&file, "kept")?;
+    let mut controller = start(state.path(), project.path())?;
+    open(&mut controller, "a")?;
+
+    fs::remove_file(&file)?;
+    wait(&mut controller, Files::conflicted)?;
+    assert_eq!(controller.files().text(), "kept");
+    assert!(controller.files().message().contains("removed"));
+    assert!(!file.exists());
+
+    controller.files_mut().overwrite();
+    wait(&mut controller, |files| !files.saving())?;
+    assert!(!controller.files().conflicted());
+    assert_eq!(fs::read_to_string(&file)?, "kept");
+    Ok(())
+}
+
+#[test]
+fn nothing_is_published_again_while_the_disk_is_unchanged() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    fs::write(project.path().join("a"), "a")?;
+    let mut controller = start(state.path(), project.path())?;
+    open(&mut controller, "a")?;
+    controller.files_mut().edit("mine".into());
+    save(&mut controller)?;
+    linger(&mut controller);
+    let files = controller.files();
+    let versions = (files.rows_version(), files.text_version());
+    let message = files.message().to_owned();
+
+    linger(&mut controller);
+    let files = controller.files();
+    assert_eq!((files.rows_version(), files.text_version()), versions);
+    assert_eq!(files.message(), message);
+    assert!(message.starts_with("Saved"));
+    assert!(!files.conflicted());
+    Ok(())
+}
+
 #[test]
 fn many_short_lines_never_reach_the_editor() -> anyhow::Result<()> {
     let state = tempfile::tempdir()?;
