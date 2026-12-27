@@ -58,3 +58,15 @@ See the [capture comparison guide](crates/rexcode-test/README.md) for visual and
 - Use `rexcode-mcp tools -- COMMAND` to discover tools on a trusted server.
   `rexcode-mcp call TOOL -- COMMAND` asks for terminal approval.
   Starting the server itself executes local code.
+
+## Workbench and peers
+
+The desktop **Files** view opens the current project and checks for edits on
+disk before saving. Use [rexcode-workspace](crates/rexcode-workspace/README.md)
+for watches, search and previews. `rexcode-git status` shows repository state.
+Use `rexcode-git diff staged` to inspect a proposed commit.
+
+[Terminal sessions](crates/rexcode-terminal/README.md) use a separate local
+socket. The [optional network service](crates/rexcode-network/README.md)
+requires explicit certificates and project grants. Validation so far used
+loopback. Remote access covers chat creation, prompts and replay only.
