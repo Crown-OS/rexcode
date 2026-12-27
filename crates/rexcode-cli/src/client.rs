@@ -50,6 +50,44 @@ impl Client {
         })?;
         peer::ensure_same_user(&stream)?;
         wire::write_frame(&mut stream, &frame, WRITE_TIMEOUT)?;
-        wire::read_message(&mut stream, wire::MAX_RESPONSE_BYTES, self.response_timeout)
+        // No size limit: the peer is this user's daemon, and a replay that is
+        // refused here could never be fetched by reconnecting.
+        wire::read_message(&mut stream, usize::MAX, self.response_timeout)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::UnixListener;
+    use std::thread;
+
+    use anyhow::ensure;
+    use rexcode_protocol::Sequence;
+
+    use super::*;
+    use crate::request;
+
+    const TIMEOUT: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn receives_responses_beyond_the_old_limit() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let socket = root.path().join("daemon.sock");
+        let listener = UnixListener::bind(&socket)?;
+        let text = "x".repeat(wire::MAX_RESPONSE_BYTES + 1);
+        let response = Response::Error(text);
+        let expected = response.clone();
+        let daemon = thread::spawn(move || -> anyhow::Result<()> {
+            let (mut stream, _) = listener.accept()?;
+            wire::read_message::<Request>(&mut stream, wire::MAX_REQUEST_BYTES, TIMEOUT)?;
+            wire::write_message(&mut stream, &response, TIMEOUT)
+        });
+        let conversation = request::created_conversation(request::new_command_id()?)?;
+        let client = Client::new(socket).with_response_timeout(TIMEOUT);
+        let received = client.send(&request::replay(conversation, Sequence::START))?;
+        // Not assert_eq, which would print both responses on failure.
+        ensure!(received == expected, "the response changed in transit");
+        ensure!(matches!(daemon.join(), Ok(Ok(()))), "the daemon failed");
+        Ok(())
     }
 }

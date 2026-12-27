@@ -113,11 +113,87 @@ fn converse(
         }
         Err(error) => Response::Error(format!("{error:#}")),
     };
-    let frame = wire::encode(&response, wire::MAX_RESPONSE_BYTES).or_else(|error| {
-        wire::encode(
-            &Response::Error(format!("{error:#}")),
-            wire::MAX_RESPONSE_BYTES,
-        )
-    })?;
-    wire::write_frame(&mut stream, &frame, timeout)
+    // Streamed without a size limit, so that a long replay can still be fetched.
+    wire::write_message(&mut stream, &response, timeout)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU128;
+
+    use anyhow::ensure;
+    use rexcode_cli::{Client, request};
+    use rexcode_protocol::{CommandId, Event, Journal, MessageId, Replay, Sequence};
+
+    use super::*;
+
+    const TIMEOUT: Duration = Duration::from_secs(60);
+
+    /// A conversation whose reply alone is longer than the old response limit.
+    fn long_conversation() -> anyhow::Result<Journal> {
+        let value = NonZeroU128::new(1).context("zero test ID")?;
+        let command_id = CommandId::new(value);
+        let conversation = request::created_conversation(command_id)?;
+        let mut journal = Journal::new(conversation);
+        let Request::Submit(envelope) =
+            request::send_message(command_id, conversation, "hi".into())?
+        else {
+            anyhow::bail!("expected a command");
+        };
+        journal.submit(envelope)?;
+        journal.append(Event::AssistantDelta {
+            message_id: MessageId::new(value.saturating_add(1)),
+            command_id,
+            text: "x".repeat(wire::MAX_RESPONSE_BYTES + 1),
+        })?;
+        Ok(journal)
+    }
+
+    /// Fetches the journal twice over a socket, as a reconnecting client would.
+    fn expect_replays(journal: Journal, compacted: bool) -> anyhow::Result<()> {
+        let conversation = journal.head().conversation();
+        let replay = journal.replay_after(Sequence::START)?;
+        ensure!(
+            matches!(replay, Replay::Snapshot { .. }) == compacted,
+            "unexpected kind of replay"
+        );
+        let expected = Response::Replay(replay);
+
+        let root = tempfile::tempdir()?;
+        let socket = root.path().join("daemon.sock");
+        let listener = UnixListener::bind(&socket)?;
+        let limits = Limits {
+            io_timeout: TIMEOUT,
+            ..Limits::default()
+        };
+        // The thread runs until the test process exits.
+        thread::spawn(move || {
+            serve(listener, limits, move |request| match request {
+                Request::Subscribe { after, .. } => {
+                    Ok(Response::Replay(journal.replay_after(after)?))
+                }
+                Request::Submit(_) => Err(anyhow::anyhow!("unexpected command")),
+            })
+        });
+
+        let client = Client::new(socket).with_response_timeout(TIMEOUT);
+        for _ in 0..2 {
+            let received = client.send(&request::replay(conversation, Sequence::START))?;
+            // Not assert_eq, which would print both responses on failure.
+            ensure!(received == expected, "the replay changed in transit");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn replays_events_beyond_the_old_limit() -> anyhow::Result<()> {
+        expect_replays(long_conversation()?, false)
+    }
+
+    #[test]
+    fn replays_a_compacted_snapshot_beyond_the_old_limit() -> anyhow::Result<()> {
+        let mut journal = long_conversation()?;
+        journal.compact(journal.head().through())?;
+        expect_replays(journal, true)
+    }
 }

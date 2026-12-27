@@ -1,6 +1,6 @@
 //! Newline-delimited JSON framing with size limits and whole-message deadlines.
 
-use std::io::{self, Read, Write};
+use std::io::{self, BufWriter, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
@@ -10,8 +10,13 @@ use serde::de::DeserializeOwned;
 
 /// Largest request line, excluding the newline.
 pub const MAX_REQUEST_BYTES: usize = 1 << 20;
-/// Largest response line, excluding the newline. Replays can be long.
+/// Largest response line, excluding the newline, that earlier clients accept.
+///
+/// [`crate::Client`] and the daemon no longer enforce it: a replay can be longer,
+/// and the daemon is a trusted process of the same user.
 pub const MAX_RESPONSE_BYTES: usize = 64 << 20;
+/// Bytes of a streamed message gathered before they are written.
+const WRITE_BUFFER_BYTES: usize = 64 << 10;
 
 /// Encodes one message, including its terminating newline.
 pub fn encode<Message: Serialize>(message: &Message, limit: usize) -> anyhow::Result<Vec<u8>> {
@@ -23,18 +28,58 @@ pub fn encode<Message: Serialize>(message: &Message, limit: usize) -> anyhow::Re
 
 /// Writes a whole frame. The timeout covers all of it, not each system call.
 pub fn write_frame(stream: &mut UnixStream, frame: &[u8], timeout: Duration) -> anyhow::Result<()> {
-    let deadline = Instant::now() + timeout;
-    let mut pending = frame;
-    while !pending.is_empty() {
-        stream.set_write_timeout(Some(remaining(deadline)?))?;
-        match stream.write(pending) {
-            Ok(0) => bail!("connection closed while writing"),
-            Ok(count) => pending = &pending[count..],
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(describe(error, "cannot write message")),
+    DeadlineWriter::new(stream, timeout)
+        .write_all(frame)
+        .map_err(|error| describe(error, "cannot write message"))
+}
+
+/// Encodes one message and its newline straight onto the stream, without first
+/// holding the whole line in memory and without a size limit.
+///
+/// The timeout covers encoding and writing all of it. After a failure the peer
+/// may have received part of a line, so the connection must be closed.
+pub fn write_message<Message: Serialize>(
+    stream: &mut UnixStream,
+    message: &Message,
+    timeout: Duration,
+) -> anyhow::Result<()> {
+    let writer = DeadlineWriter::new(stream, timeout);
+    let mut buffered = BufWriter::with_capacity(WRITE_BUFFER_BYTES, writer);
+    serde_json::to_writer(&mut buffered, message)
+        .map_err(io::Error::from)
+        .and_then(|()| buffered.write_all(b"\n"))
+        .and_then(|()| buffered.flush())
+        .map_err(|error| describe(error, "cannot write message"))
+}
+
+/// Gives every write only the time left before one shared deadline.
+struct DeadlineWriter<'stream> {
+    stream: &'stream mut UnixStream,
+    deadline: Instant,
+}
+
+impl<'stream> DeadlineWriter<'stream> {
+    fn new(stream: &'stream mut UnixStream, timeout: Duration) -> Self {
+        Self {
+            stream,
+            deadline: Instant::now() + timeout,
         }
     }
-    Ok(())
+}
+
+impl Write for DeadlineWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.stream.set_write_timeout(Some(left))?;
+        self.stream.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
+    }
 }
 
 /// Reads and decodes one line. Bytes after the newline are discarded.
@@ -116,6 +161,30 @@ mod tests {
     fn rejects_truncated_and_malformed_messages() {
         assert!(read_from(b"\"partial\"", 64).is_err());
         assert!(read_from(b"not json\n", 64).is_err());
+    }
+
+    #[test]
+    fn streamed_messages_match_encoded_frames() -> anyhow::Result<()> {
+        // Old clients must see the same bytes, across several buffer flushes.
+        let message = vec!["héllo\n世界".to_string(); 10_000];
+        let expected = encode(&message, MAX_RESPONSE_BYTES)?;
+        let (mut sender, mut receiver) = UnixStream::pair()?;
+        let writer = std::thread::spawn(move || write_message(&mut sender, &message, TIMEOUT));
+        let mut received = Vec::new();
+        receiver.set_read_timeout(Some(TIMEOUT))?;
+        receiver.read_to_end(&mut received)?;
+        assert!(matches!(writer.join(), Ok(Ok(()))));
+        assert_eq!(received, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn streaming_to_a_stalled_peer_times_out() -> anyhow::Result<()> {
+        let (mut sender, _receiver) = UnixStream::pair()?;
+        let message = "x".repeat(8 << 20);
+        let result = write_message(&mut sender, &message, Duration::from_millis(50));
+        assert!(result.is_err_and(|error| format!("{error:#}").contains("timed out")));
+        Ok(())
     }
 
     #[test]
