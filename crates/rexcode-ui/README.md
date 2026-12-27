@@ -14,6 +14,12 @@ Impeller library on the dynamic loader path.
 The desktop keeps conversation IDs in `$XDG_STATE_HOME/rexcode/ui-conversations.json`.
 CLI conversations appear only if linked by a task.
 
+## Keyboard
+
+In chats, Enter sends and Shift+Enter adds a line. Set
+`REXCODE_SEND_KEY=ctrl-enter` to reserve Enter for new lines.
+Ctrl+Enter works in both modes. The file editor always uses Enter for new lines.
+
 ## Files
 
 **Files** browses the directory `rexcode` was started in and edits UTF-8 text up to 256 KiB and 2,000 lines. Ctrl+Enter saves. A save that finds the file changed or removed keeps your edits and offers to reload or overwrite. Opening or reloading over unsaved edits asks first. Git status is shown when the directory is in a repository; **Refresh** updates it.

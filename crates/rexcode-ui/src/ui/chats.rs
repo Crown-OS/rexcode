@@ -194,11 +194,14 @@ fn composer(app: App, follow: Store<bool>) -> impl View {
             }
         }
     };
+    let enter_sends =
+        std::env::var_os("REXCODE_SEND_KEY").as_deref() != Some(std::ffi::OsStr::new("ctrl-enter"));
     let submit = send.clone();
     let edit = app.clone();
     let transfer = app.clone();
     vstack((
         text_area(ui.draft, "Message the assistant")
+            .configure(move |kind| kind.submit_on_enter(enter_sends))
             .label("Message")
             .w_full()
             .h(96.0)
@@ -224,7 +227,12 @@ fn composer(app: App, follow: Store<bool>) -> impl View {
             text(bind(move |rt| {
                 ui.chrome.with(rt, |c| {
                     if c.activity.is_empty() {
-                        "Ctrl+Enter sends".to_owned()
+                        if enter_sends {
+                            "Shift+Enter for a new line"
+                        } else {
+                            "Ctrl+Enter sends"
+                        }
+                        .to_owned()
                     } else {
                         c.activity.to_owned()
                     }

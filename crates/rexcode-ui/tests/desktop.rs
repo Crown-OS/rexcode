@@ -278,7 +278,14 @@ fn draft_transfer_preserves_the_destination_through_semantic_actions() -> anyhow
     desktop.click("Move draft")?;
     desktop.type_into("Message", "First")?;
     desktop.click("Insert draft")?;
-    desktop.click("Send")?;
+    let field = desktop.find(Role::TextField, "Message")?;
+    desktop.ui.perform(field, &UiAction::Focus)?;
+    desktop.ui.perform(
+        field,
+        &UiAction::PressKey {
+            keybind: "Enter".parse().map_err(|e| anyhow!("{e:?}"))?,
+        },
+    )?;
     assert!(matches!(sent.recv_timeout(Duration::from_secs(5))?,
         Command::SendMessage { text, .. } if text == "First\n\nSecond"));
     Ok(())
