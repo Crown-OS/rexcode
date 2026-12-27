@@ -3,6 +3,7 @@
 
 mod chats;
 mod dashboard;
+mod files;
 mod theme;
 
 use std::cell::RefCell;
@@ -16,6 +17,7 @@ use rexcode_protocol::ConversationId;
 
 use self::theme::tone;
 use crate::Controller;
+use crate::files::FileRow;
 use crate::model::Screen;
 use crate::present::{ChatItem, Chrome, Entry, Snapshot, TaskCard};
 
@@ -34,6 +36,12 @@ struct Signals {
     /// The composer text of the selected chat.
     draft: Signal<String>,
     new_title: Signal<String>,
+    files: Signal<Vec<FileRow>>,
+    file_text: Signal<String>,
+    close_prompt: Signal<bool>,
+    /// The versions of the two signals above, to copy them only when changed.
+    files_version: Signal<u64>,
+    file_text_version: Signal<u64>,
 }
 
 #[derive(Clone)]
@@ -61,11 +69,38 @@ impl App {
         let Some(snapshot) = snapshot else {
             return;
         };
+        self.publish_files(cx);
         set(cx, self.ui.draft, snapshot.draft);
         set(cx, self.ui.entries, snapshot.entries);
         set(cx, self.ui.chats, snapshot.chats);
         set(cx, self.ui.tasks, snapshot.tasks);
         set(cx, self.ui.chrome, snapshot.chrome);
+    }
+
+    fn publish_files(&self, cx: &mut Cx) {
+        let ui = self.ui;
+        let shown_rows = ui.files_version.get(cx);
+        let shown_text = ui.file_text_version.get(cx);
+        let (rows, text) = {
+            let controller = self.controller.borrow();
+            let Some(files) = controller.as_ref().map(Controller::files) else {
+                return;
+            };
+            (
+                (files.rows_version() != shown_rows)
+                    .then(|| (files.rows_version(), files.rows().to_vec())),
+                (files.text_version() != shown_text)
+                    .then(|| (files.text_version(), files.text().to_owned())),
+            )
+        };
+        if let Some((version, rows)) = rows {
+            ui.files.set(cx, rows);
+            ui.files_version.set(cx, version);
+        }
+        if let Some((version, text)) = text {
+            ui.file_text.set(cx, text);
+            ui.file_text_version.set(cx, version);
+        }
     }
 }
 
@@ -99,11 +134,29 @@ where
             tasks: cx.signal(Vec::new()),
             draft: cx.signal(String::new()),
             new_title: cx.signal(String::new()),
+            files: cx.signal(Vec::new()),
+            file_text: cx.signal(String::new()),
+            close_prompt: cx.signal(false),
+            files_version: cx.signal(0),
+            file_text_version: cx.signal(0),
         };
         let app = App {
             controller: Rc::new(RefCell::new(None)),
             ui,
         };
+        let closing = app.clone();
+        cx.on_close_requested(move |cx, event| {
+            let busy = closing
+                .controller
+                .borrow()
+                .as_ref()
+                .is_some_and(|c| c.files().dirty() || c.files().saving());
+            if busy {
+                event.prevent_default();
+                closing.act(cx, |c| c.show(Screen::Files));
+                ui.close_prompt.set(cx, true);
+            }
+        });
         schedule(cx, app.clone(), Some(connect), 0);
         window(app)
     })
@@ -185,6 +238,7 @@ fn window(app: App) -> impl View {
             move |_, screen| match screen {
                 Screen::Dashboard => dashboard::view(app.clone()).boxed(),
                 Screen::Chats => chats::view(app.clone()).boxed(),
+                Screen::Files => files::view(app.clone()).boxed(),
             }
         })
         .flex_1()
@@ -224,7 +278,8 @@ fn sidebar(app: App) -> impl View {
     vstack((
         text("Rexcode").text_size(20.0).font_bold().p(8.0),
         nav(app.clone(), "Dashboard", Screen::Dashboard),
-        nav(app, "Chats", Screen::Chats),
+        nav(app.clone(), "Chats", Screen::Chats),
+        nav(app, "Files", Screen::Files),
         divider(),
         text_field(ui.new_title, "New chat title")
             .label("New chat title")

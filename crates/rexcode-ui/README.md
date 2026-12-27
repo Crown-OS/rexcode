@@ -14,6 +14,12 @@ Impeller library on the dynamic loader path.
 The desktop keeps conversation IDs in `$XDG_STATE_HOME/rexcode/ui-conversations.json`.
 CLI conversations appear only if linked by a task.
 
+## Files
+
+**Files** browses the directory `rexcode` was started in and edits UTF-8 text up to 4 MiB. Ctrl+Enter saves. A save that finds the file changed or removed keeps your edits and offers to reload or overwrite. Opening or reloading over unsaved edits asks first. Git status is shown when the directory is in a repository; **Refresh** updates it.
+
+Unsaved edits are kept while you switch views, and closing the window prompts you to save or discard them.
+
 ## Run file
 
 Set `REXCODE_RUN_PATH` to the state.json of a rexcode-team run.
@@ -33,8 +39,7 @@ Ctrl+Enter sends. **Retry** resends a command that got no receipt, unchanged. A 
 
 ## Limits
 
-- An unacknowledged submission is retried only within the running app. Drafts and the theme choice are not saved.
+- An unacknowledged submission is retried only within the running app. The draft transfer slot survives restart. Ordinary editor drafts and theme choice are temporary.
 - A turn that fails after its message was added has no retry button.
-- A chat whose creation failed stays in the list without a title.
 - Failure notices are built from events, so those folded into a snapshot are not shown.
 - One thread serves all requests. A stalled request delays the others for up to 30 seconds.

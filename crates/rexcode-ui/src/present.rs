@@ -4,6 +4,7 @@
 use rexcode_protocol::{CommandId, ConversationId, MessageId, Outcome};
 
 use crate::Controller;
+use crate::files::Files;
 use crate::model::{Author, Conversation, Row, Screen};
 use crate::tasks::{Dashboard, Status, Task};
 
@@ -73,6 +74,36 @@ pub struct Chrome {
     pub summary: String,
     /// Shown instead of an empty task list.
     pub board_message: String,
+    pub files: FilesChrome,
+}
+
+/// The Files view apart from its rows and editor text, which are large and are
+/// copied only when their versions change.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FilesChrome {
+    pub directory: String,
+    pub listing_note: String,
+    pub path: Option<String>,
+    pub dirty: bool,
+    pub loading: bool,
+    pub saving: bool,
+    pub confirm: Option<String>,
+    pub conflicted: bool,
+    pub message: String,
+}
+
+fn files_chrome(files: &Files) -> FilesChrome {
+    FilesChrome {
+        directory: files.directory().to_owned(),
+        listing_note: files.listing_note().to_owned(),
+        path: files.path().map(str::to_owned),
+        dirty: files.dirty(),
+        loading: files.loading(),
+        saving: files.saving(),
+        confirm: files.confirm().map(str::to_owned),
+        conflicted: files.conflicted(),
+        message: files.message().to_owned(),
+    }
 }
 
 #[derive(Debug, Default)]
@@ -106,6 +137,7 @@ impl Snapshot {
             screen: model.screen,
             selected,
             error: controller.error().map(str::to_owned),
+            files: files_chrome(controller.files()),
             ..Chrome::default()
         };
         let mut entries = Vec::new();
@@ -135,10 +167,11 @@ impl Snapshot {
                 "Waiting for the daemon…"
             };
         }
-        if model.screen == Screen::Dashboard {
-            chrome.heading = "Dashboard".into();
-        } else if selected.is_none() {
-            chrome.heading = "Chats".into();
+        match model.screen {
+            Screen::Dashboard => chrome.heading = "Dashboard".into(),
+            Screen::Files => chrome.heading = "Files".into(),
+            Screen::Chats if selected.is_none() => chrome.heading = "Chats".into(),
+            Screen::Chats => {}
         }
 
         let tasks = match controller.dashboard() {

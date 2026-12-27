@@ -228,6 +228,29 @@ fn a_failed_submission_offers_retry_and_discard() -> anyhow::Result<()> {
 }
 
 #[test]
+fn edits_and_saves_a_project_file() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    let file = project.path().join("notes.txt");
+    std::fs::write(&file, "")?;
+    let index = Index::new(directory.path().join("list.json"));
+    let root = project.path().to_owned();
+    let mut desktop =
+        Desktop::start(move || Ok(Controller::new(Offline, index, None)?.with_project(root)))?;
+    desktop.click("Files")?;
+    desktop.wait_for("notes.txt")?;
+    desktop.click("notes.txt")?;
+    desktop.wait_for("Ctrl+Enter saves")?;
+    assert!(desktop.click("Save").is_err(), "nothing to save yet");
+    desktop.type_into("File contents", "remember")?;
+    assert!(desktop.shows("Unsaved changes"));
+    desktop.click("Save")?;
+    desktop.wait_for("Saved notes.txt")?;
+    assert_eq!(std::fs::read_to_string(&file)?, "remember");
+    Ok(())
+}
+
+#[test]
 fn switches_theme_and_reports_a_failed_start() -> anyhow::Result<()> {
     let mut desktop = Desktop::start(|| bail!("no runtime directory"))?;
     assert!(desktop.shows("Rexcode could not start: no runtime directory"));

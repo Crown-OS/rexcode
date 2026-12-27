@@ -5,6 +5,7 @@
 //! No method blocks on the daemon.
 
 mod controller;
+pub mod files;
 pub mod index;
 pub mod model;
 pub mod present;

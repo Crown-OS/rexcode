@@ -1,0 +1,171 @@
+//! The Files view's state against a real temporary project.
+
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use anyhow::{bail, ensure};
+use rexcode_protocol::{Request, Response};
+use rexcode_ui::Controller;
+use rexcode_ui::files::Files;
+use rexcode_ui::index::Index;
+use rexcode_ui::model::Screen;
+use rexcode_ui::worker::Transport;
+
+struct Offline;
+
+impl Transport for Offline {
+    fn send(&self, _request: &Request) -> anyhow::Result<Response> {
+        bail!("daemon offline")
+    }
+}
+
+fn wait(controller: &mut Controller, done: impl Fn(&Files) -> bool) -> anyhow::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !done(controller.files()) {
+        ensure!(Instant::now() < deadline, "{:?}", controller.files());
+        std::thread::sleep(Duration::from_millis(2));
+        controller.tick();
+    }
+    Ok(())
+}
+
+fn start(state: &Path, project: &Path) -> anyhow::Result<Controller> {
+    let index = Index::new(state.join("list.json"));
+    let mut controller = Controller::new(Offline, index, None)?.with_project(project);
+    controller.show(Screen::Files);
+    Ok(controller)
+}
+
+fn open(controller: &mut Controller, path: &str) -> anyhow::Result<()> {
+    controller.files_mut().select(path);
+    wait(controller, |files| {
+        !files.loading() && files.path() == Some(path)
+    })
+}
+
+fn save(controller: &mut Controller) -> anyhow::Result<()> {
+    controller.files_mut().save();
+    wait(controller, |files| !files.saving())
+}
+
+#[test]
+fn browses_directories_first_and_saves_edits() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    fs::write(project.path().join("a.txt"), "one")?;
+    fs::create_dir(project.path().join("src"))?;
+    fs::write(project.path().join("src/b.txt"), "two")?;
+    let mut controller = start(state.path(), project.path())?;
+    wait(&mut controller, |files| files.rows().len() == 2)?;
+    let names: Vec<_> = controller.files().rows().iter().map(|r| &r.name).collect();
+    assert_eq!(names, ["src/", "a.txt"]);
+
+    controller.files_mut().enter("src");
+    wait(&mut controller, |files| files.rows().len() == 1)?;
+    open(&mut controller, "src/b.txt")?;
+    controller.files_mut().edit("changed".into());
+    assert!(controller.files().dirty());
+    save(&mut controller)?;
+    assert!(!controller.files().dirty());
+    assert_eq!(
+        fs::read_to_string(project.path().join("src/b.txt"))?,
+        "changed"
+    );
+
+    controller.files_mut().up();
+    assert_eq!(controller.files().directory(), "");
+    Ok(())
+}
+
+#[test]
+fn unsaved_edits_are_replaced_only_after_agreement() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    fs::write(project.path().join("a"), "a")?;
+    fs::write(project.path().join("b"), "b")?;
+    let mut controller = start(state.path(), project.path())?;
+    open(&mut controller, "a")?;
+    controller.files_mut().edit("mine".into());
+
+    controller.files_mut().select("b");
+    assert_eq!(controller.files().confirm(), Some("b"));
+    controller.files_mut().keep();
+    controller.show(Screen::Chats);
+    controller.show(Screen::Files);
+    assert_eq!(controller.files().text(), "mine");
+
+    controller.files_mut().reload();
+    assert_eq!(controller.files().confirm(), Some("a"));
+    controller.files_mut().discard();
+    wait(&mut controller, |files| !files.loading())?;
+    assert_eq!(controller.files().text(), "a");
+    Ok(())
+}
+
+#[test]
+fn typing_while_another_file_loads_asks_again() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    fs::write(project.path().join("a"), "a")?;
+    fs::write(project.path().join("b"), "b")?;
+    let mut controller = start(state.path(), project.path())?;
+    open(&mut controller, "a")?;
+
+    controller.files_mut().select("b");
+    controller.files_mut().edit("late".into());
+    wait(&mut controller, |files| !files.loading())?;
+    assert_eq!(controller.files().path(), Some("a"));
+    assert_eq!(controller.files().text(), "late");
+    assert_eq!(controller.files().confirm(), Some("b"));
+    Ok(())
+}
+
+#[test]
+fn a_conflict_keeps_both_versions_until_overwritten() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    let file = project.path().join("a");
+    fs::write(&file, "old")?;
+    let mut controller = start(state.path(), project.path())?;
+    open(&mut controller, "a")?;
+    controller.files_mut().edit("mine".into());
+    fs::write(&file, "theirs")?;
+
+    save(&mut controller)?;
+    assert!(controller.files().conflicted());
+    assert!(controller.files().dirty());
+    assert_eq!(fs::read_to_string(&file)?, "theirs");
+
+    controller.files_mut().overwrite();
+    wait(&mut controller, |files| !files.saving())?;
+    assert!(!controller.files().conflicted());
+    assert_eq!(fs::read_to_string(&file)?, "mine");
+
+    // A removed file is also a conflict, and overwriting recreates it.
+    controller.files_mut().edit("again".into());
+    fs::remove_file(&file)?;
+    save(&mut controller)?;
+    assert!(controller.files().conflicted());
+    assert!(!file.exists());
+    controller.files_mut().overwrite();
+    wait(&mut controller, |files| !files.saving())?;
+    assert_eq!(fs::read_to_string(&file)?, "again");
+    Ok(())
+}
+
+#[test]
+fn a_file_that_is_not_text_leaves_the_editor_alone() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    fs::write(project.path().join("a"), "a")?;
+    fs::write(project.path().join("binary"), [0xff, 0xfe])?;
+    let mut controller = start(state.path(), project.path())?;
+    open(&mut controller, "a")?;
+
+    controller.files_mut().select("binary");
+    wait(&mut controller, |files| !files.loading())?;
+    assert_eq!(controller.files().path(), Some("a"));
+    assert!(controller.files().message().contains("not UTF-8"));
+    Ok(())
+}

@@ -1,10 +1,12 @@
 //! Connects the model to the daemon worker and the chat list.
 
 use std::ffi::OsString;
+use std::path::PathBuf;
 
 use rexcode_cli::{Client, paths, request};
 use rexcode_protocol::{CommandId, ConversationId};
 
+use crate::files::Files;
 use crate::index::Index;
 use crate::model::{Model, Screen};
 use crate::tasks::{Dashboard, RUN_PATH};
@@ -22,6 +24,7 @@ pub struct Controller {
     run_path: Option<OsString>,
     dashboard: Dashboard,
     error: Option<String>,
+    files: Files,
 }
 
 impl Controller {
@@ -58,7 +61,22 @@ impl Controller {
             dashboard: Dashboard::load(run_path.clone()),
             run_path,
             error,
+            files: Files::new("."),
         })
+    }
+
+    /// Browses `root` in the Files view instead of the current directory.
+    pub fn with_project(mut self, root: impl Into<PathBuf>) -> Self {
+        self.files = Files::new(root);
+        self
+    }
+
+    pub fn files(&self) -> &Files {
+        &self.files
+    }
+
+    pub fn files_mut(&mut self) -> &mut Files {
+        &mut self.files
     }
 
     pub fn model(&self) -> &Model {
@@ -76,6 +94,9 @@ impl Controller {
 
     pub fn show(&mut self, screen: Screen) {
         self.model.screen = screen;
+        if screen == Screen::Files {
+            self.files.start();
+        }
     }
 
     pub fn open(&mut self, conversation: ConversationId) {
@@ -157,8 +178,8 @@ impl Controller {
     /// Applies finished requests and starts due subscriptions. Returns whether
     /// anything arrived, though it may not have changed what is shown.
     pub fn tick(&mut self) -> bool {
-        let mut received = false;
-        self.tail_only = self.model.screen == Screen::Chats;
+        let mut received = self.files.tick();
+        self.tail_only = !received && self.model.screen == Screen::Chats;
         while let Some(update) = self.worker.try_update() {
             if let crate::worker::Update::Polled {
                 conversation,

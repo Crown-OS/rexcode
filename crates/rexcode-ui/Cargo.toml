@@ -21,6 +21,8 @@ path = "src/main.rs"
 anyhow = "1.0.100"
 crownui = { path = "../../../crownui/crownui", default-features = false, features = ["wayland", "impeller", "tokio", "accessibility"] }
 rexcode-cli = { path = "../rexcode-cli" }
+rexcode-workspace = {path="../rexcode-workspace"}
+rexcode-git = {path="../rexcode-git"}
 rexcode-teams = { path = "../rexcode-teams" }
 rexcode-protocol = { path = "../rexcode-protocol" }
 serde = { version = "1.0.228", features = ["derive"] }
