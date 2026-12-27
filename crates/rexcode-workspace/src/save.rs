@@ -137,7 +137,11 @@ fn replace(
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
 
-    check(directory, name, path, expected)?;
+    if check(directory, name, path, expected)? != mode {
+        return Err(Error::Conflict {
+            current: expected.cloned(),
+        });
+    }
     if expected.is_some() {
         directory.rename(temporary, directory, name)?;
         return Ok(());

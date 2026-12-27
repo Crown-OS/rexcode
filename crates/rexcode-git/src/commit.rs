@@ -89,6 +89,8 @@ impl Repository {
         }
         command.arg("-F").arg(path);
         let commit = process::line(process::success("git commit-tree", &mut command)?)?;
+        self.refuse_operation_in_progress()?;
+        self.expect_revision(expected)?;
 
         // An empty old value requires that the ref does not exist yet.
         let old = expected.head.as_deref().unwrap_or_default();

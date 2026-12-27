@@ -122,3 +122,20 @@ fn revision_tokens_round_trip() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn hook_switching_branch_invalidates_review() -> TestResult {
+    let fixture = Fixture::committed()?;
+    git(&fixture.root, &["branch", "other"])?;
+    let revision = staged(&fixture, "edited")?;
+    fixture.hook("pre-commit", "git symbolic-ref HEAD refs/heads/other")?;
+    assert!(matches!(
+        fixture.repository.commit("fix: edit", &revision),
+        Err(Error::Stale { .. })
+    ));
+    assert_eq!(
+        git(&fixture.root, &["rev-parse", "main"])?,
+        git(&fixture.root, &["rev-parse", "other"])?
+    );
+    Ok(())
+}
