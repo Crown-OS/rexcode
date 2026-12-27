@@ -13,3 +13,9 @@ jobs:
       - run: rexcode/scripts/toolkit.sh
       - run: scripts/check.sh
         working-directory: rexcode
+      - name: Test installation and rollback
+        working-directory: rexcode
+        run: |
+          python3 -m unittest discover -s packaging/tests -v
+          python3 packaging/package.py headless --debug
+          python3 packaging/smoke.py target/packages/rexcode-headless-*-debug.tar.gz

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Rexcode
+Comment=Workspace for coding agents
+Exec="@BINDIR@/rexcode"
+Terminal=false
+Categories=Development;
