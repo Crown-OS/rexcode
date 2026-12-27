@@ -280,6 +280,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rexcode-chat"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "rexcode-cli",
+ "rexcode-protocol",
+ "rusqlite",
+ "tempfile",
+]
+
+[[package]]
 name = "rexcode-cli"
 version = "0.0.0"
 dependencies = [
@@ -301,6 +312,16 @@ dependencies = [
  "rexcode-agents",
  "rexcode-protocol",
  "rexcode-store",
+ "tempfile",
+]
+
+[[package]]
+name = "rexcode-mcp"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "rustix",
+ "serde_json",
  "tempfile",
 ]
 

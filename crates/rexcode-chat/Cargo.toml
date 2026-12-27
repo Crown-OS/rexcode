@@ -1,0 +1,19 @@
+[package]
+name = "rexcode-chat"
+description = "Durable chat drafts, offline queue, forks and delegation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+rexcode-cli = { path = "../rexcode-cli" }
+rexcode-protocol = { path = "../rexcode-protocol" }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true
