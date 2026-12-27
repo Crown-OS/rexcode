@@ -30,6 +30,11 @@ systemctl --user start rexcoded
 
 Rollback keeps your current messages. If the older version cannot read them, add `--restore-state`. This returns the state from before the upgrade and moves the current state to `rexcode.replaced-*` beside it. Messages written since the upgrade are only in that directory.
 
+If you already rolled back the programs, stop the daemon and use
+`~/.local/lib/rexcode-install/install.sh --state-from 000002` with the backup
+number printed by the rollback. This restores only the matching data and
+keeps the displaced state beside the state directory.
+
 ## Remove
 
 ```sh

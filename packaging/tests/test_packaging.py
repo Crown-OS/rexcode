@@ -197,6 +197,30 @@ class PackagingTest(unittest.TestCase):
         self.assertEqual(self.version(), "one")
         self.assertTrue(self.unit.exists())
 
+    def test_failed_upgrade_restores_manager_scripts(self):
+        self.install(self.unpack("headless", "one"))
+        old = (self.meta / "install.sh").read_bytes()
+        broken = self.unpack("headless", "two")
+        with (broken / "install.sh").open("a") as script:
+            script.write("\n# new manager\n")
+        (broken / "uninstall.sh").unlink()
+        self.install(broken, ok=False)
+        self.assertEqual((self.meta / "install.sh").read_bytes(), old)
+        self.assertTrue((self.meta / "uninstall.sh").is_file())
+
+    def test_restore_matching_state_after_rollback(self):
+        self.install(self.unpack("headless", "one"))
+        self.state.mkdir(parents=True)
+        data = self.state / "journal"
+        data.write_text("old")
+        self.install(self.unpack("headless", "two"))
+        data.write_text("new")
+        self.installed("--rollback")
+        self.assertEqual(data.read_text(), "new")
+        self.installed("--state-from", "000002")
+        self.assertEqual(data.read_text(), "old")
+        self.assertEqual(self.version(), "one")
+
     def test_refuses_while_daemon_holds_the_lock(self):
         package = self.unpack("headless")
         state = self.home / ".local/state/rexcode"

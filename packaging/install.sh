@@ -12,6 +12,7 @@ usage() {
   cat <<'EOF'
 usage: install.sh [--prefix DIR] [--provider mock|claude]
        install.sh --rollback [--restore-state] [--prefix DIR]
+       install.sh --state-from BACKUP_ID [--prefix DIR]
        install.sh --uninstall [--prefix DIR]
 EOF
 }
@@ -26,6 +27,7 @@ while (($#)); do
     --prefix) prefix=${2:?--prefix needs a directory} && shift ;;
     --provider) provider=${2:?--provider needs a value} && shift ;;
     --rollback) mode=rollback ;;
+    --state-from) mode=state; selected=${2:?--state-from needs the backup number}; shift ;;
     --uninstall) mode=uninstall ;;
     --restore-state) restore_state=1 ;;
     -h | --help) usage && exit 0 ;;
@@ -114,6 +116,9 @@ make_backup() {
   (umask 077 && mkdir -p "$partial/files")
   : >"$partial/manifest"
   : >"$partial/saved"
+  for path in "$meta/install.sh" "$meta/uninstall.sh"; do
+    if [[ -f $path ]]; then cp -a "$path" "$partial/"; fi
+  done
   [[ ! -f $manifest ]] || cp "$manifest" "$partial/manifest"
   while IFS= read -r path; do
     [[ -e $path || -L $path ]] || continue
@@ -143,6 +148,9 @@ remove_installed() {
 restore_files() {
   local from=$1 path
   remove_installed
+  for path in "$from/install.sh" "$from/uninstall.sh"; do
+    if [[ -f $path ]]; then place "$path" "$meta/${path##*/}" 755; fi
+  done
   while IFS= read -r path; do
     mkdir -p "${path%/*}"
     rm -f "$path"
@@ -249,6 +257,10 @@ EOF
     echo "Removed Rexcode. Messages in $state_dir and backups in $meta were kept."
     echo "Run: systemctl --user disable rexcoded; systemctl --user daemon-reload"
     ;;
+  state)
+    [[ $selected =~ ^[0-9]{6,}$ ]] || die "expected a numeric backup ID"
+    replace_state "$meta/backups/used-$selected"
+    ;;
   rollback)
     backups=("$meta"/backups/[0-9]*)
     ((${#backups[@]})) || die "there is no backup to roll back to"
@@ -258,6 +270,9 @@ EOF
     ((!restore_state)) || replace_state "$previous"
     # Kept for manual recovery, but not offered to the next rollback.
     mv "$previous" "$meta/backups/used-${previous##*/}"
-    echo "Rolled back. Run: systemctl --user daemon-reload"
+    echo "Rolled back using backup ${previous##*/}. Run systemctl --user daemon-reload"
+    if ((!restore_state)) && [[ -d $meta/backups/used-${previous##*/}/state ]]; then
+      echo "Restore matching data later with install.sh --state-from ${previous##*/}"
+    fi
     ;;
 esac
