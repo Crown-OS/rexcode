@@ -32,7 +32,10 @@ pub struct Engine {
 
 impl Engine {
     pub fn open(path: impl AsRef<Path>, provider: &str) -> Result<Self> {
-        ensure!(matches!(provider, "mock" | "claude"), "unknown provider");
+        ensure!(
+            matches!(provider, "mock" | "claude" | "codex"),
+            "unknown provider"
+        );
         let mut store = Store::open(path)?;
         store.recover()?;
         Ok(Self {

@@ -20,6 +20,7 @@ pub(super) fn start(
         .spawn(move || {
             let agent: Box<dyn Provider> = match provider.as_str() {
                 "claude" => Box::new(ClaudeProvider::default()),
+                "codex" => Box::new(rexcode_agents::CodexProvider::default()),
                 _ => Box::new(MockProvider::default()),
             };
             let result = agent.run(&PromptRequest::new(text), &control, &mut |event| {

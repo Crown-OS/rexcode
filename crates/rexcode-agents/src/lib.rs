@@ -5,6 +5,9 @@
 //! cancel from another thread through a [`CancelToken`].
 
 mod claude;
+mod codex;
+mod guard;
+pub use codex::CodexProvider;
 mod contract;
 mod error;
 mod mock;
@@ -30,6 +33,7 @@ pub fn run(
     let provider: Box<dyn Provider> = match provider {
         "mock" => Box::new(MockProvider::default()),
         "claude" => Box::new(ClaudeProvider::default()),
+        "codex" => Box::new(CodexProvider::default()),
         other => return Err(AgentError::UnknownProvider(other.to_owned()).into()),
     };
     let outcome = provider.run(

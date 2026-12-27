@@ -8,12 +8,12 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::process::CommandExt;
-use std::process::{Child, ChildStderr, ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{ChildStderr, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
+use crate::guard::ChildGuard;
 
 use super::decode::Decoder;
 use crate::{AgentError, EventSink, RunControl};
@@ -28,58 +28,6 @@ const MAX_LINE_BYTES: u64 = 16 * 1024 * 1024;
 const QUEUED_LINES: usize = 64;
 
 type Line = Result<String, String>;
-
-/// Kills the process group and reaps the child on every exit path.
-///
-/// The group is only signalled while the child is unreaped, because until then
-/// its process ID, which names the group, cannot be reused.
-struct ChildGuard {
-    child: Child,
-    group: Pid,
-    reaped: bool,
-}
-
-impl ChildGuard {
-    fn new(child: Child) -> Self {
-        let group = Pid::from_child(&child);
-        Self {
-            child,
-            group,
-            reaped: false,
-        }
-    }
-
-    /// Checks for exit without reaping.
-    fn has_exited(&self) -> Result<bool, AgentError> {
-        let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-        waitid(WaitId::Pid(self.group), options)
-            .map(|status| status.is_some())
-            .map_err(|error| AgentError::Failed(format!("could not wait: {error}")))
-    }
-
-    fn kill_group(&self) {
-        // Fails harmlessly when nothing in the group is still running.
-        let _ = kill_process_group(self.group, Signal::KILL);
-    }
-
-    fn reap(&mut self) -> std::io::Result<ExitStatus> {
-        self.kill_group();
-        // Covers a child that has left its group. Fails harmlessly otherwise.
-        let _ = self.child.kill();
-        let status = self.child.wait()?;
-        self.reaped = true;
-        Ok(status)
-    }
-}
-
-impl Drop for ChildGuard {
-    fn drop(&mut self) {
-        if !self.reaped {
-            // A destructor has no way to report a failed wait.
-            let _ = self.reap();
-        }
-    }
-}
 
 pub(super) fn run(
     mut command: Command,

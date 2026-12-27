@@ -1,12 +1,13 @@
 use anyhow::{Context, bail, ensure};
 
-pub const USAGE: &str = "usage: rexcoded [--provider mock|claude]";
+pub const USAGE: &str = "usage: rexcoded [--provider mock|claude|codex]";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Provider {
     #[default]
     Mock,
     Claude,
+    Codex,
 }
 
 impl Provider {
@@ -14,6 +15,7 @@ impl Provider {
         match self {
             Self::Mock => "mock",
             Self::Claude => "claude",
+            Self::Codex => "codex",
         }
     }
 
@@ -27,6 +29,7 @@ impl Provider {
         let provider = match arguments.next().context(USAGE)?.as_str() {
             "mock" => Self::Mock,
             "claude" => Self::Claude,
+            "codex" => Self::Codex,
             _ => bail!(USAGE),
         };
         ensure!(arguments.next().is_none(), USAGE);
