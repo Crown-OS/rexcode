@@ -1,0 +1,706 @@
+//! Block-level Markdown for assistant replies.
+//!
+//! Replies are untrusted. Everything is shown as plain text: nothing is
+//! clickable or fetched, and HTML and inline markers appear as written.
+//!
+//! A reply streams in, so [`Document`] keeps the blocks which later text cannot
+//! change and reparses only the tail. Long code, paragraphs and tables are
+//! divided into several blocks to keep that tail short.
+
+use std::rc::Rc;
+
+use crownui::prelude::*;
+
+use super::theme::tone;
+use crate::present::Entry;
+
+/// The most lines one code or paragraph block holds.
+const BLOCK_LINES: usize = 64;
+// Virtualization is per message. Bound the number of mounted descendants.
+const MAX_BLOCKS: usize = 256;
+/// Wider tables are shown as written.
+const MAX_COLUMNS: usize = 16;
+/// Deeper list items are indented no further.
+const MAX_DEPTH: usize = 6;
+
+#[derive(Debug, PartialEq, Eq)]
+enum Block {
+    Paragraph {
+        text: String,
+        continued: bool,
+    },
+    Heading {
+        level: u8,
+        text: String,
+    },
+    Item {
+        depth: usize,
+        marker: String,
+        text: String,
+    },
+    Code {
+        language: String,
+        text: String,
+        continued: bool,
+    },
+    /// One table row. Columns share the width equally, so rows line up without
+    /// knowing about each other.
+    Row {
+        header: bool,
+        cells: Vec<String>,
+    },
+    Rule,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Fence {
+    mark: u8,
+    length: usize,
+    indent: usize,
+}
+
+/// What the parser is inside of between two blocks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum State {
+    #[default]
+    Normal,
+    Paragraph,
+    Fence(Fence),
+    Table(usize),
+}
+
+#[derive(Debug)]
+struct Parsed {
+    /// Where parsing of this block began, and in which state.
+    start: usize,
+    state: State,
+    block: Rc<Block>,
+}
+
+#[derive(Debug, Default)]
+struct Document {
+    source: String,
+    blocks: Vec<Parsed>,
+}
+
+impl Document {
+    /// Returns whether the source changed.
+    fn update(&mut self, text: &str) -> bool {
+        let Some(added) = text.strip_prefix(self.source.as_str()) else {
+            self.source.clear();
+            self.source.push_str(text);
+            self.blocks.clear();
+            parse(&self.source, 0, State::Normal, &mut self.blocks);
+            return true;
+        };
+        if added.is_empty() {
+            return false;
+        }
+        // Where a block begins depends on at most its first two lines. Once
+        // both are complete, appended text cannot move that boundary.
+        let restart = self.blocks.iter().rposition(|parsed| {
+            self.source[parsed.start..]
+                .match_indices('\n')
+                .nth(1)
+                .is_some()
+        });
+        let (start, state) = match restart {
+            Some(index) => {
+                let Parsed { start, state, .. } = self.blocks[index];
+                self.blocks.truncate(index);
+                (start, state)
+            }
+            None => {
+                self.blocks.clear();
+                (0, State::Normal)
+            }
+        };
+        self.source.push_str(added);
+        parse(&self.source, start, state, &mut self.blocks);
+        true
+    }
+
+    fn rows(&self) -> Vec<(usize, Rc<Block>)> {
+        self.blocks
+            .iter()
+            .map(|parsed| Rc::clone(&parsed.block))
+            .enumerate()
+            .collect()
+    }
+}
+
+/// The line at `position` without its ending, and where the next one starts.
+fn line_at(source: &str, position: usize) -> Option<(&str, usize)> {
+    let rest = source.get(position..).filter(|rest| !rest.is_empty())?;
+    let (line, used) = match rest.find('\n') {
+        Some(end) => (&rest[..end], end + 1),
+        None => (rest, rest.len()),
+    };
+    Some((line.strip_suffix('\r').unwrap_or(line), position + used))
+}
+
+fn indentation(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+/// The fence a line opens, and the language named after it.
+fn opening(line: &str) -> Option<(Fence, &str)> {
+    let indent = indentation(line);
+    let rest = &line[indent..];
+    let mark = *rest.as_bytes().first()?;
+    if indent > 3 || !matches!(mark, b'`' | b'~') {
+        return None;
+    }
+    let length = rest.bytes().take_while(|byte| *byte == mark).count();
+    let info = &rest[length..];
+    if length < 3 || (mark == b'`' && info.contains('`')) {
+        return None;
+    }
+    let fence = Fence {
+        mark,
+        length,
+        indent,
+    };
+    Some((fence, info.split_whitespace().next().unwrap_or_default()))
+}
+
+fn closes(line: &str, fence: Fence) -> bool {
+    let rest = line.trim_start_matches(' ').trim_end();
+    indentation(line) <= 3
+        && rest.len() >= fence.length
+        && rest.bytes().all(|byte| byte == fence.mark)
+}
+
+fn heading(line: &str) -> Option<(u8, &str)> {
+    let rest = line.trim_start_matches(' ');
+    let after = rest.trim_start_matches('#');
+    let level = rest.len() - after.len();
+    if indentation(line) > 3
+        || !(1..=6).contains(&level)
+        || !(after.is_empty() || after.starts_with([' ', '\t']))
+    {
+        return None;
+    }
+    let mut text = after.trim();
+    let open = text.trim_end_matches('#');
+    if open.is_empty() || open.ends_with(' ') {
+        text = open.trim_end();
+    }
+    Some((u8::try_from(level).ok()?, text))
+}
+
+fn rule(line: &str) -> bool {
+    let mut marks = line.bytes().filter(|byte| !matches!(byte, b' ' | b'\t'));
+    let Some(first @ (b'-' | b'*' | b'_')) = marks.next() else {
+        return false;
+    };
+    let mut count = 1;
+    indentation(line) <= 3
+        && marks.all(|mark| {
+            count += 1;
+            mark == first
+        })
+        && count >= 3
+}
+
+/// A list item as its depth, marker and text.
+fn item(line: &str) -> Option<(usize, String, &str)> {
+    let rest = line.trim_start_matches([' ', '\t']);
+    let depth = ((line.len() - rest.len()) / 2).min(MAX_DEPTH);
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let (marker, text) = if let Some(text) = rest.strip_prefix(['-', '*', '+']) {
+        ("•".to_owned(), text)
+    } else if (1..=9).contains(&digits) {
+        let text = rest[digits..].strip_prefix(['.', ')'])?;
+        (rest[..=digits].to_owned(), text)
+    } else {
+        return None;
+    };
+    let text = text.strip_prefix([' ', '\t'])?.trim_start();
+    if let Some(done) = text.strip_prefix("[ ] ") {
+        return Some((depth, "☐".to_owned(), done));
+    }
+    if let Some(done) = text
+        .strip_prefix("[x] ")
+        .or_else(|| text.strip_prefix("[X] "))
+    {
+        return Some((depth, "☑".to_owned(), done));
+    }
+    Some((depth, marker, text))
+}
+
+/// The cells of a line with at least one unescaped `|`.
+fn cells(line: &str) -> Option<Vec<String>> {
+    if !line.contains('|') {
+        return None;
+    }
+    let line = line.trim();
+    let mut cells = Vec::new();
+    let mut cell = String::new();
+    let mut characters = line.chars().peekable();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' if characters.peek() == Some(&'|') => cell.extend(characters.next()),
+            '|' if cells.len() > MAX_COLUMNS => return None,
+            '|' => cells.push(std::mem::take(&mut cell)),
+            _ => cell.push(character),
+        }
+    }
+    if cells.is_empty() {
+        return None;
+    }
+    cells.push(cell);
+    // The empty pieces outside the outer pipes are not columns.
+    if line.ends_with('|') && cells.last().is_some_and(String::is_empty) {
+        cells.pop();
+    }
+    if line.starts_with('|') {
+        cells.remove(0);
+    }
+    for cell in &mut cells {
+        let trimmed = cell.trim();
+        if trimmed.len() != cell.len() {
+            *cell = trimmed.to_owned();
+        }
+    }
+    Some(cells)
+}
+
+/// The header cells, if `line` and the one at `next` begin a table.
+fn table(source: &str, line: &str, next: usize) -> Option<(Vec<String>, usize)> {
+    let header = cells(line)?;
+    let (delimiter, end) = line_at(source, next)?;
+    let delimiter = cells(delimiter)?;
+    let valid = (1..=MAX_COLUMNS).contains(&header.len())
+        && header.len() == delimiter.len()
+        && delimiter.iter().all(|cell| {
+            let dashes = cell.strip_prefix(':').unwrap_or(cell);
+            let dashes = dashes.strip_suffix(':').unwrap_or(dashes);
+            !dashes.is_empty() && dashes.bytes().all(|byte| byte == b'-')
+        });
+    valid.then_some((header, end))
+}
+
+fn interrupts_paragraph(source: &str, line: &str, next: usize) -> bool {
+    line.trim().is_empty()
+        || opening(line).is_some()
+        || heading(line).is_some()
+        || rule(line)
+        || item(line).is_some()
+        || table(source, line, next).is_some()
+}
+
+/// The lines of a code block from `position`, stopping before a closing fence.
+fn code(source: &str, mut position: usize, fence: Fence) -> (String, usize) {
+    let mut text = String::new();
+    let mut lines = 0;
+    while lines < BLOCK_LINES
+        && let Some((line, next)) = line_at(source, position)
+        && !closes(line, fence)
+    {
+        if lines > 0 {
+            text.push('\n');
+        }
+        text.push_str(&line[indentation(line).min(fence.indent)..]);
+        lines += 1;
+        position = next;
+    }
+    (text, position)
+}
+
+fn parse(source: &str, mut position: usize, mut state: State, blocks: &mut Vec<Parsed>) {
+    while let Some((line, mut next)) = line_at(source, position) {
+        if blocks.len() >= MAX_BLOCKS {
+            blocks.push(Parsed {
+                start: position,
+                state,
+                block: Rc::new(Block::Paragraph {
+                    text: source[position..].to_owned(),
+                    continued: false,
+                }),
+            });
+            break;
+        }
+        let (start, before) = (position, state);
+        let block = match state {
+            State::Fence(fence) if closes(line, fence) => {
+                state = State::Normal;
+                position = next;
+                continue;
+            }
+            State::Fence(fence) => {
+                let (text, end) = code(source, position, fence);
+                next = end;
+                Block::Code {
+                    language: String::new(),
+                    text,
+                    continued: true,
+                }
+            }
+            State::Table(columns) => {
+                let row = cells(line).filter(|row| row.len() <= columns && opening(line).is_none());
+                let Some(mut cells) = row else {
+                    state = State::Normal;
+                    continue;
+                };
+                cells.resize(columns, String::new());
+                Block::Row {
+                    header: false,
+                    cells,
+                }
+            }
+            State::Normal | State::Paragraph => {
+                if line.trim().is_empty() {
+                    state = State::Normal;
+                    position = next;
+                    continue;
+                }
+                state = State::Normal;
+                if let Some((fence, language)) = opening(line) {
+                    let (text, end) = code(source, next, fence);
+                    next = end;
+                    state = State::Fence(fence);
+                    Block::Code {
+                        language: language.to_owned(),
+                        text,
+                        continued: false,
+                    }
+                } else if let Some((level, text)) = heading(line) {
+                    Block::Heading {
+                        level,
+                        text: text.to_owned(),
+                    }
+                } else if rule(line) {
+                    Block::Rule
+                } else if let Some((header, end)) = table(source, line, next) {
+                    next = end;
+                    state = State::Table(header.len());
+                    Block::Row {
+                        header: true,
+                        cells: header,
+                    }
+                } else if let Some((depth, marker, text)) = item(line) {
+                    Block::Item {
+                        depth,
+                        marker,
+                        text: text.to_owned(),
+                    }
+                } else {
+                    let mut text = line.to_owned();
+                    let mut lines = 1;
+                    while lines < BLOCK_LINES
+                        && let Some((line, end)) = line_at(source, next)
+                        && !interrupts_paragraph(source, line, end)
+                    {
+                        text.push('\n');
+                        text.push_str(line);
+                        lines += 1;
+                        next = end;
+                    }
+                    if lines == BLOCK_LINES {
+                        state = State::Paragraph;
+                    }
+                    Block::Paragraph {
+                        text,
+                        continued: before == State::Paragraph,
+                    }
+                }
+            }
+        };
+        blocks.push(Parsed {
+            start,
+            state: before,
+            block: Rc::new(block),
+        });
+        position = next;
+    }
+}
+
+/// What decides the views of a row. The rest of a block is bound text.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Shape {
+    Paragraph { continued: bool },
+    Heading(u8),
+    Item(usize),
+    Code { continued: bool },
+    Row { header: bool, columns: usize },
+    Rule,
+}
+
+fn shape(block: &Block) -> Shape {
+    match *block {
+        Block::Paragraph { continued, .. } => Shape::Paragraph { continued },
+        Block::Heading { level, .. } => Shape::Heading(level),
+        Block::Item { depth, .. } => Shape::Item(depth),
+        Block::Code { continued, .. } => Shape::Code { continued },
+        Block::Row { header, ref cells } => Shape::Row {
+            header,
+            columns: cells.len(),
+        },
+        Block::Rule => Shape::Rule,
+    }
+}
+
+type BlockRow = (usize, Rc<Block>);
+
+fn row_key(row: &BlockRow) -> (usize, Shape) {
+    (row.0, shape(&row.1))
+}
+
+/// A binding to one string of a block.
+fn content(row: Signal<BlockRow>, pick: fn(&Block) -> Option<&str>) -> impl IntoProp<String> {
+    bind(move |rt| row.with(rt, |row| pick(&row.1).unwrap_or_default().to_owned()))
+}
+
+fn body(block: &Block) -> Option<&str> {
+    match block {
+        Block::Paragraph { text, .. }
+        | Block::Heading { text, .. }
+        | Block::Item { text, .. }
+        | Block::Code { text, .. } => Some(text),
+        Block::Row { .. } | Block::Rule => None,
+    }
+}
+
+fn block_view(
+    cx: &mut Cx,
+    row: Signal<BlockRow>,
+    scheme: Signal<ColorScheme>,
+) -> impl View + use<> {
+    let shape = row.with_untracked(cx, |row| shape(&row.1));
+    match shape {
+        Shape::Paragraph { continued } => vstack(text(content(row, body)).leading(1.4))
+            .items_stretch()
+            .pt(if continued { 0.0 } else { 8.0 })
+            .boxed(),
+        Shape::Heading(level) => vstack(
+            text(content(row, body))
+                .text_size(match level {
+                    1 => 22.0,
+                    2 => 19.0,
+                    3 => 17.0,
+                    _ => 15.0,
+                })
+                .font_bold(),
+        )
+        .items_stretch()
+        .pt(12.0)
+        .boxed(),
+        Shape::Item(depth) => hstack((
+            text(content(row, |block| match block {
+                Block::Item { marker, .. } => Some(marker),
+                _ => None,
+            }))
+            .shrink(0.0),
+            text(content(row, body)).leading(1.4).flex_1().min_w(0.0),
+        ))
+        .gap(8.0)
+        .pl(8.0 + 16.0 * depth as f32)
+        .pt(4.0)
+        .boxed(),
+        Shape::Code { continued } => {
+            let language = row.with_untracked(
+                cx,
+                |row| matches!(&*row.1, Block::Code { language, .. } if !language.is_empty()),
+            );
+            let label = (!continued && language).then(|| {
+                text(content(row, |block| match block {
+                    Block::Code { language, .. } => Some(language),
+                    _ => None,
+                }))
+                .text_size(11.0)
+                .text_color(tone(scheme, |p| p.muted))
+            });
+            let code = vstack((
+                label,
+                text(content(row, body))
+                    .font_family("monospace")
+                    .text_size(13.0),
+            ))
+            .items_stretch()
+            .gap(4.0)
+            .px(10.0)
+            .bg(tone(scheme, |p| p.window));
+            // Continuations join the block above without a seam.
+            vstack(if continued { code } else { code.pt(8.0) })
+                .items_stretch()
+                .pt(if continued { 0.0 } else { 8.0 })
+                .boxed()
+        }
+        Shape::Row { header, columns } => {
+            let cell = |column: usize| {
+                let cell = text(bind(move |rt| {
+                    row.with(rt, |row| match &*row.1 {
+                        Block::Row { cells, .. } => cells.get(column).cloned().unwrap_or_default(),
+                        _ => String::new(),
+                    })
+                }));
+                let cell = if header { cell.font_semibold() } else { cell };
+                vstack(cell)
+                    .items_stretch()
+                    .flex_1()
+                    .min_w(0.0)
+                    .p(6.0)
+                    .border(1.0)
+                    .border_color(tone(scheme, |p| p.border))
+            };
+            hstack((0..columns).map(cell).collect::<Vec<_>>())
+                .items_stretch()
+                .pt(if header { 8.0 } else { 0.0 })
+                .boxed()
+        }
+        Shape::Rule => vstack(divider()).items_stretch().pt(8.0).boxed(),
+    }
+}
+
+/// The text of a transcript entry as Markdown blocks.
+pub(super) fn reply(
+    cx: &mut Cx,
+    item: Signal<Entry>,
+    scheme: Signal<ColorScheme>,
+) -> impl View + use<> {
+    let blocks = cx.signal(Vec::new());
+    let mut document = Document::default();
+    // Runs now, and again whenever the entry changes.
+    cx.effect(move |runtime| {
+        if item.with(runtime, |entry| document.update(&entry.text)) {
+            blocks.set(runtime, document.rows());
+        }
+    });
+    for_each(blocks, row_key, move |cx, row| block_view(cx, row, scheme))
+        .flex_col()
+        .items_stretch()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blocks(source: &str) -> Vec<Rc<Block>> {
+        let mut document = Document::default();
+        document.update(source);
+        document.blocks.into_iter().map(|p| p.block).collect()
+    }
+
+    fn paragraph(text: &str) -> Block {
+        Block::Paragraph {
+            text: text.into(),
+            continued: false,
+        }
+    }
+
+    fn row(header: bool, cells: &[&str]) -> Block {
+        Block::Row {
+            header,
+            cells: cells.iter().map(|&cell| cell.to_owned()).collect(),
+        }
+    }
+
+    fn assert_blocks(source: &str, expected: &[Block]) {
+        let found = blocks(source);
+        let found: Vec<&Block> = found.iter().map(|block| &**block).collect();
+        assert_eq!(found, expected.iter().collect::<Vec<_>>(), "{source:?}");
+    }
+
+    #[test]
+    fn reads_headings_lists_and_rules() {
+        assert_blocks(
+            "## Title ##\n- one\n  2) two\n- [x] done\n* * *\n#tag\n-1",
+            &[
+                Block::Heading {
+                    level: 2,
+                    text: "Title".into(),
+                },
+                Block::Item {
+                    depth: 0,
+                    marker: "•".into(),
+                    text: "one".into(),
+                },
+                Block::Item {
+                    depth: 1,
+                    marker: "2)".into(),
+                    text: "two".into(),
+                },
+                Block::Item {
+                    depth: 0,
+                    marker: "☑".into(),
+                    text: "done".into(),
+                },
+                Block::Rule,
+                paragraph("#tag\n-1"),
+            ],
+        );
+    }
+
+    #[test]
+    fn fences_keep_markdown_and_html_literal() {
+        assert_blocks(
+            "````rust\n# no\n```\n<b>\n````\nafter",
+            &[
+                Block::Code {
+                    language: "rust".into(),
+                    text: "# no\n```\n<b>".into(),
+                    continued: false,
+                },
+                paragraph("after"),
+            ],
+        );
+    }
+
+    #[test]
+    fn reads_tables_and_leaves_lone_pipes_alone() {
+        assert_blocks(
+            "a | b\n|:--|--:|\n| x\\|y |\n1 | 2 | 3\n\nc | d",
+            &[
+                row(true, &["a", "b"]),
+                row(false, &["x|y", ""]),
+                paragraph("1 | 2 | 3"),
+                paragraph("c | d"),
+            ],
+        );
+    }
+
+    #[test]
+    fn oversized_input_keeps_the_content_with_bounded_views() {
+        let text = "- entry\n".repeat(10000);
+        let mut doc = Document::default();
+        doc.update(&text);
+        doc.update(&format!("{text}tail"));
+        assert_eq!(doc.blocks.len(), MAX_BLOCKS + 1);
+        assert_eq!(
+            *doc.blocks[MAX_BLOCKS].block,
+            paragraph(&format!("{}tail", &text[8 * MAX_BLOCKS..]))
+        );
+        assert!(cells(&"|".repeat(100000)).is_none());
+        assert_eq!(*blocks("a|b\n---|---\n1|2|3")[1], paragraph("1|2|3"));
+    }
+
+    #[test]
+    fn streaming_matches_reading_the_whole_reply() {
+        let long_code: String = (0..150).map(|line| format!("line {line}\n")).collect();
+        let long_text: String = (0..140).map(|line| format!("word {line}\n")).collect();
+        let source = format!(
+            "# Héading\r\ntext\n#\n#x\n\n- a\n\n| h | i |\n|---|---|\n| 1 | 2 |\nend\n\
+             p\nq | r\n-|-\n\n~~~sh\n{long_code}~~~\n{long_text}***\n```\nopen"
+        );
+        let mut grown = Document::default();
+        let ends = source.char_indices().map(|(at, c)| at + c.len_utf8());
+        for end in ends {
+            grown.update(&source[..end]);
+            let found: Vec<_> = grown.blocks.iter().map(|p| p.block.clone()).collect();
+            assert_eq!(found, blocks(&source[..end]), "at byte {end}");
+        }
+    }
+
+    #[test]
+    fn settled_blocks_are_kept_and_replaced_text_is_reread() {
+        let mut document = Document::default();
+        document.update("# One\n\ntwo\nthree\n");
+        let first = Rc::clone(&document.blocks[0].block);
+        assert!(document.update("# One\n\ntwo\nthree\nfour"));
+        assert!(Rc::ptr_eq(&first, &document.blocks[0].block));
+        assert!(!document.update("# One\n\ntwo\nthree\nfour"));
+        assert!(document.update("other"));
+        assert_eq!(document.blocks.len(), 1);
+    }
+}

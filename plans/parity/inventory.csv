@@ -47,7 +47,7 @@ apps/zgx/ui/markdown_window_fixture.luau,3f80b63c387361c506a7ef1117622cc33bb3b65
 apps/zgx/ui/math_fixture.luau,5b9d64a9bd0904b172fb91d4f238329605d11676,pending,,
 apps/zgx/ui/math_live_fixture.luau,5022e7a6733fbe5485221778eece977a886648cb,pending,,
 apps/zgx/ui/mcp_page_fixture.luau,4a238676e8e0f0729c23b0efbd712103d7cd8ae8,pending,,
-apps/zgx/ui/md_blocks_fixture.luau,d173d20935223102183ff3885e662e97cbaf9971,pending,,
+apps/zgx/ui/md_blocks_fixture.luau,d173d20935223102183ff3885e662e97cbaf9971,mapped,heading and fenced code,creates_a_chat_sends_and_offers_interrupt checks styled reply content. Inline styles and math pending.
 apps/zgx/ui/mermaid_fixture.luau,7970b5c80461a787d45102cb6a26b5be987d9ccf,pending,,
 apps/zgx/ui/panel_context_fixture.luau,fe26ad98454cdda726f2e774d5067ebf7bffe7e1,pending,,
 apps/zgx/ui/panel_fixture.luau,18176929a59d4d9b7ad4011b696a085f16d9edd3,pending,,
@@ -78,7 +78,7 @@ apps/zgx/ui/sent_pictures_fixture.luau,705d666b68eca00c6cb2185c1738ce83e994add0,
 apps/zgx/ui/shell_fixture.luau,5139c2bd8b01f1455b3b8953486fe61ecc09d096,pending,,
 apps/zgx/ui/sidebar_defaults_fixture.luau,b5053ea889ebcf8d63f6481d6fafba43af678244,pending,,
 apps/zgx/ui/sidebar_fixture.luau,737437713be3bc4724b4b65070b65757bc6d99b6,pending,,
-apps/zgx/ui/table_fixture.luau,5f0756aeab810ff8cfeff4bb9fb85b99ad8ce89d,pending,,
+apps/zgx/ui/table_fixture.luau,5f0756aeab810ff8cfeff4bb9fb85b99ad8ce89d,mapped,header and escaped pipes,reads_tables_and_leaves_lone_pipes_alone. Tables use equal columns. Scrolling and sizing comparisons pending.
 apps/zgx/ui/tall_reply_fixture.luau,607cf117b05603d6e171534eb81a106317d6d850,pending,,
 apps/zgx/ui/template_consent_fixture.luau,e64c2d1ac6ea5c5064c0dc8a1df4f49ab132d12f,pending,,
 apps/zgx/ui/templates_fixture.luau,f912d75a5070ba2a07e7a807ecd508e62d275a54,pending,,
@@ -180,7 +180,7 @@ apps/zgx/ui/tests/lightbox.test.luau,2f0748a7912d87e54783d2964a74dcce44c59f2e,pe
 apps/zgx/ui/tests/link_menus.test.luau,888db272a534b8e7e5230896651f68d598d5123d,pending,,
 apps/zgx/ui/tests/markdown_edit.test.luau,99f8f1d4f6198dc1bfd1758f899c655d2c91e2fa,pending,,
 apps/zgx/ui/tests/markdown_pictures.test.luau,86a46e216a0ffc3e9b1d37b03720710d5e3bde01,pending,,
-apps/zgx/ui/tests/markdown_streaming.test.luau,b80bfe819acd58d3a59e423e7dce24403f81d06a,pending,,
+apps/zgx/ui/tests/markdown_streaming.test.luau,b80bfe819acd58d3a59e423e7dce24403f81d06a,mapped,lines 19 and 23,streaming_matches_reading_the_whole_reply and settled_blocks_are_kept_and_replaced_text_is_reread. Math remains literal.
 apps/zgx/ui/tests/markdown_table.test.luau,95ce9eecf0d4fd128022fd47ad74b9463732b5db,pending,,
 apps/zgx/ui/tests/markdown_window.test.luau,0a33627de0b08d1a38b7f74b19b99bfd9af63185,pending,,
 apps/zgx/ui/tests/math_in_place.test.luau,9f7c516ba6775dcdc9aa70735670fe7f7619ba11,pending,,

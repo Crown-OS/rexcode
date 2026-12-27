@@ -42,6 +42,11 @@ impl Transport for Daemon {
                             message_id: *message_id,
                             text: text.clone(),
                         });
+                        added.push(Event::AssistantDelta {
+                            command_id: envelope.id,
+                            message_id: "0000000000000000000000000000000a".parse()?,
+                            text: "# Example reply\n\n```rust\nlet n = 3;\n```".into(),
+                        });
                     }
                     _ => {}
                 }
@@ -190,6 +195,9 @@ fn creates_a_chat_sends_and_offers_interrupt() -> anyhow::Result<()> {
     desktop.click("Send")?;
     desktop.wait_for("Assistant is working… 0s")?;
     assert!(desktop.shows("hello there"));
+    assert!(desktop.shows("Example reply"));
+    assert!(!desktop.shows("# Example reply"));
+    assert!(desktop.shows("let n = 3;"));
     assert!(matches!(
         sent.recv_timeout(Duration::from_secs(5))?,
         Command::SendMessage { text, .. } if text == "hello there"

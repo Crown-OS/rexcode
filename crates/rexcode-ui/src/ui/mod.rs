@@ -5,6 +5,7 @@ mod chat_filter;
 mod chats;
 mod dashboard;
 mod files;
+mod markdown;
 mod theme;
 
 use std::cell::RefCell;

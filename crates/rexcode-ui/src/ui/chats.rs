@@ -121,7 +121,13 @@ fn entry(cx: &mut Cx, app: App, item: Signal<Entry>) -> impl View + use<> {
                 .text_size(11.0)
                 .font_semibold()
                 .text_color(tone(ui.scheme, |p| p.muted)),
-            text(bind(move |rt| item.with(rt, |entry| entry.text.clone()))).leading(1.4),
+            if speaker == Speaker::Assistant {
+                super::markdown::reply(cx, item, ui.scheme).boxed()
+            } else {
+                text(bind(move |rt| item.with(rt, |entry| entry.text.clone())))
+                    .leading(1.4)
+                    .boxed()
+            },
             restore,
         ))
         .items_stretch()
