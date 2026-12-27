@@ -15,7 +15,17 @@ const LOCK_NAME: &str = "daemon.lock";
 #[derive(Debug)]
 pub struct Instance {
     socket: PathBuf,
-    _locks: [File; 2],
+    locks: [File; 2],
+}
+
+impl Drop for Instance {
+    fn drop(&mut self) {
+        // A concurrent fork can keep a reference to the open file description
+        // until exec. Release ownership now, even if that child has yet to run.
+        for file in &self.locks {
+            let _ = file.unlock();
+        }
+    }
 }
 
 impl Instance {
@@ -27,7 +37,7 @@ impl Instance {
         );
         Ok(Self {
             socket: paths::socket_path(runtime_dir),
-            _locks: [lock(runtime_dir)?, lock(state_dir)?],
+            locks: [lock(runtime_dir)?, lock(state_dir)?],
         })
     }
 
@@ -95,6 +105,22 @@ mod tests {
 
     fn mode(path: &Path) -> io::Result<u32> {
         Ok(std::fs::symlink_metadata(path)?.permissions().mode() & 0o777)
+    }
+
+    #[test]
+    fn closing_an_instance_releases_locks_even_with_inherited_handles() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let runtime = root.path().join("run");
+        let state = root.path().join("state");
+        let owner = Instance::acquire(&runtime, &state)?;
+        let inherited = [owner.locks[0].try_clone()?, owner.locks[1].try_clone()?];
+        assert!(Instance::acquire(&runtime, &state).is_err());
+        drop(owner);
+        let next = Instance::acquire(&runtime, &state)?;
+        drop(inherited);
+        assert!(Instance::acquire(&runtime, &state).is_err());
+        drop(next);
+        Ok(())
     }
 
     #[test]
