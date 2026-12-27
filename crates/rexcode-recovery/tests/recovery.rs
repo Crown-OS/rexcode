@@ -285,3 +285,21 @@ fn upgrading_a_populated_v1_journal_preserves_the_old_database() -> Result<()> {
     assert_eq!(migrate(&fixture.state)?, Migration::AlreadyCurrent);
     Ok(())
 }
+
+#[test]
+fn reject_missing_schema_before_publication_or_replacement() -> Result<()> {
+    let fixture = Fixture::new()?;
+    fs::write(fixture.journal(), "")?;
+    let copy = fixture.path("empty-copy");
+    assert!(backup(&fixture.state, &copy).is_err());
+    assert!(!copy.exists());
+    fixture.send(1)?;
+    Connection::open(fixture.journal())?.execute_batch("DROP TABLE provider_sessions")?;
+    assert!(migrate(&fixture.state).is_err());
+    assert!(verify(&fixture.journal()).is_err());
+    let destination = Fixture::new()?;
+    destination.send(1)?;
+    assert!(restore(&destination.state, &fixture.journal()).is_err());
+    assert_eq!(events(&destination.journal())?, 1);
+    Ok(())
+}

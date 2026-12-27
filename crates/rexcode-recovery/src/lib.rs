@@ -62,6 +62,7 @@ pub fn backup(state_dir: &Path, destination: &Path) -> Result<()> {
     let staging = staging_in(&parent)?;
     let staged = staging.path().join("backup");
     snapshot(&state_dir.join(JOURNAL_NAME), &staged)?;
+    require_store(&staged)?;
     // Verification opens the store, which may rewrite it, so check a copy.
     let scratch = staging.path().join("scratch");
     fs::copy(&staged, &scratch)?;
@@ -174,6 +175,24 @@ fn schema_version(connection: &Connection) -> Result<i64> {
             connection.query_row("SELECT COUNT(*) FROM sqlite_schema", [], |row| row.get(0))?;
         ensure!(objects == 0, "the database is not a Rexcode store");
     }
+    if version >= 1 {
+        for sql in [
+            "SELECT conversation_id,snapshot FROM snapshots LIMIT 0",
+            "SELECT conversation_id,sequence,envelope FROM events LIMIT 0",
+            "SELECT command_id,conversation_id,sequence,pending FROM commands LIMIT 0",
+        ] {
+            connection
+                .prepare(sql)
+                .context("incomplete journal schema")?;
+        }
+    }
+    if version >= 2 {
+        connection
+            .prepare("SELECT conversation_id,provider,session_id FROM provider_sessions LIMIT 0")?;
+    }
+    if version >= 3 {
+        connection.prepare("SELECT cwd FROM provider_sessions LIMIT 0")?;
+    }
     Ok(version)
 }
 
@@ -194,6 +213,7 @@ fn check(path: &Path) -> Result<()> {
     drop(connection);
 
     let store = Store::open(path)?;
+    require_store(path)?;
     for conversation in conversations(path)? {
         let replay = store.replay(conversation, Sequence::START)?;
         ConversationState::new(conversation)
