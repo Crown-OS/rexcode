@@ -1,7 +1,9 @@
-//! The sidebar chat filter, driven through the semantic tree of the real views.
+//! The sidebar chat filter and archive, driven through the semantic tree of the
+//! real views.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, mpsc};
+use std::num::NonZeroU128;
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, ensure};
@@ -15,8 +17,8 @@ use semantics::{Role, SemanticId, UiAction};
 use view::{TaskExecutor, TaskFuture, TaskId};
 
 /// Records created chats, each with its own history.
-#[derive(Default)]
-struct Daemon(Mutex<BTreeMap<ConversationId, Vec<EventEnvelope>>>);
+#[derive(Clone, Default)]
+struct Daemon(Arc<Mutex<BTreeMap<ConversationId, Vec<EventEnvelope>>>>);
 
 impl Transport for Daemon {
     fn send(&self, request: &Request) -> anyhow::Result<Response> {
@@ -73,8 +75,12 @@ struct Desktop {
 
 impl Desktop {
     fn start(index: Index) -> anyhow::Result<Self> {
+        Self::connect(Daemon::default(), index)
+    }
+
+    fn connect(daemon: Daemon, index: Index) -> anyhow::Result<Self> {
         let mut ui = Ui::new(rexcode_ui::ui::root(move || {
-            Controller::new(Daemon::default(), index, None)
+            Controller::new(daemon, index, None)
         }));
         let (sender, timers) = mpsc::channel();
         ui.set_task_executor(Box::new(Timers(sender)));
@@ -196,6 +202,106 @@ fn hiding_the_selected_chat_keeps_it_selected() -> anyhow::Result<()> {
     desktop.find(Role::Button, "Insert draft")?;
     desktop.click("Dashboard")?;
     assert!(!desktop.shows("Release notes"));
+    Ok(())
+}
+
+#[test]
+fn archiving_hides_a_chat_and_restoring_keeps_its_draft() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::start(Index::new(directory.path().join("list.json")))?;
+    desktop.create("Parser work")?;
+    desktop.create("Release notes")?;
+    desktop.type_into("Message", "unsent words")?;
+
+    desktop.click("Archive Release notes")?;
+    // Still open and sendable, only gone from the list.
+    desktop.find(Role::Button, "Send")?;
+    desktop.click("Dashboard")?;
+    assert!(desktop.shows("Parser work"));
+    assert!(!desktop.shows("Release notes"));
+
+    desktop.click("Show archived")?;
+    assert!(desktop.shows("Release notes"));
+    assert!(!desktop.shows("Parser work"));
+    desktop.click("Restore Release notes")?;
+    assert!(desktop.shows("Nothing archived"));
+
+    desktop.click("Show active")?;
+    assert!(desktop.shows("Parser work"));
+    desktop.find(Role::Button, "Archive Release notes")?;
+    // Sending is possible only if the draft survived.
+    desktop.click("Chats")?;
+    desktop.click("Move draft")?;
+    desktop.find(Role::Button, "Insert draft")?;
+    Ok(())
+}
+
+#[test]
+fn the_archive_survives_a_restart() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let index = Index::new(directory.path().join("list.json"));
+    let daemon = Daemon::default();
+    let mut desktop = Desktop::connect(daemon.clone(), index.clone())?;
+    desktop.create("Parser work")?;
+    desktop.create("Release notes")?;
+    desktop.click("Archive Release notes")?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while index.load_archived()?.is_empty() {
+        ensure!(Instant::now() < deadline, "the archive was never written");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    drop(desktop);
+    // Nothing is removed from the chat list.
+    assert_eq!(index.load()?.len(), 2);
+
+    let mut desktop = Desktop::connect(daemon, index)?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !desktop.shows("Parser work") {
+        ensure!(Instant::now() < deadline, "the chats never loaded");
+        std::thread::sleep(Duration::from_millis(5));
+        desktop.tick()?;
+    }
+    assert!(!desktop.shows("Release notes"));
+    desktop.click("Show archived")?;
+    // Each chat loads by its own request, so this one may still be on the way.
+    while !desktop.shows("Release notes") {
+        ensure!(Instant::now() < deadline, "the archived chat never loaded");
+        std::thread::sleep(Duration::from_millis(5));
+        desktop.tick()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn archive_changes_from_two_windows_are_merged() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("list.json");
+    let (first, second) = (Index::new(&path), Index::new(&path));
+    let a = ConversationId::new(NonZeroU128::MIN);
+    let b = ConversationId::new(NonZeroU128::MAX);
+    first.set_archived(a, true)?;
+    second.set_archived(b, true)?;
+    assert_eq!(first.load_archived()?, vec![a, b]);
+    first.set_archived(a, false)?;
+    assert_eq!(second.load_archived()?, vec![b]);
+    Ok(())
+}
+
+#[test]
+fn a_failed_write_is_undone_and_reported() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let index = Index::new(directory.path().join("list.json"));
+    // A directory in the way makes the archive unreadable and unwritable.
+    std::fs::create_dir(directory.path().join("list.archive"))?;
+    let mut controller = Controller::new(Daemon::default(), index, None)?;
+    assert!(controller.error().is_some());
+    controller.create("Parser work");
+    let id = controller.model().selected().context("no chat")?;
+    controller.set_archived(id, true);
+    assert!(controller.archived().contains(&id));
+    assert!(!controller.flush_archive());
+    assert!(controller.archived().is_empty());
+    assert!(controller.error().is_some());
     Ok(())
 }
 

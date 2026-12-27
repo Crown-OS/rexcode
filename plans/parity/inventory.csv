@@ -235,7 +235,7 @@ apps/zgx/ui/tests/sent_pictures.test.luau,2901cd927060b65fffcf425ec02ecad119de60
 apps/zgx/ui/tests/session_card_place.test.luau,107174fcc094551ba92d6c73c1f63ab4344c701f,pending,,
 apps/zgx/ui/tests/session_opening.test.luau,25452d1995095eb9684d0c6615dd8a928e7b9024,pending,,
 apps/zgx/ui/tests/session_tabs.test.luau,8e3e17f79fe3f1b4066735efaf057e0ca28d6a23,pending,,
-apps/zgx/ui/tests/settings_archived.test.luau,8f1bb439c03960d1f3f6bb4057067cf127a2bd95,pending,,
+apps/zgx/ui/tests/settings_archived.test.luau,8f1bb439c03960d1f3f6bb4057067cf127a2bd95,mapped,filter and restore,Archive toggle and search are in the sidebar. Grouping by date and deletion are pending.
 apps/zgx/ui/tests/settings_cloud_projects.test.luau,814761a8a1e8057a03b2e937a33c1d6e73efb36a,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/settings_devices_projects.test.luau,070e25f33a237c47e35d65ec12c7338a6c0a494a,pending,,
 apps/zgx/ui/tests/settings_in_place.test.luau,8da5717c627c5577f8c0e6351e89b237c0023b25,pending,,
@@ -250,7 +250,7 @@ apps/zgx/ui/tests/side_chat_attach.test.luau,ce355c00111bf4c013c728f554f898d29bc
 apps/zgx/ui/tests/side_chat_parity.test.luau,313d820f3a893750f8d9d3aaafa44fe15dba1ed6,pending,,
 apps/zgx/ui/tests/side_chat_queue.test.luau,3688d6666682917a9303c53f8ea16b60d4ea2b12,pending,,
 apps/zgx/ui/tests/sidebar_activity.test.luau,16e27de1e440417e3ec882de64d240c14dd1438e,pending,,
-apps/zgx/ui/tests/sidebar_archived.test.luau,d94b4ec3cf1efad33a7462d597bebe5c978d7c60,pending,,
+apps/zgx/ui/tests/sidebar_archived.test.luau,d94b4ec3cf1efad33a7462d597bebe5c978d7c60,mapped,reversible archive,tests/sidebar.rs covers draft retention and restart. Open windows reload changes on restart.
 apps/zgx/ui/tests/sidebar_defaults.test.luau,7f5111138185a02e618f1c8d469c428a49cacf52,pending,,
 apps/zgx/ui/tests/sidebar_delete_children.test.luau,851865c38f29d275f9db8c5e21e06fa089290fb8,pending,,
 apps/zgx/ui/tests/sidebar_delete_refused.test.luau,028b5b9947c8ec5b6eacd92adb5271d5f713fb94,pending,,

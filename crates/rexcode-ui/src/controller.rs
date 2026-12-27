@@ -1,8 +1,12 @@
 //! Connects the model to the daemon worker and the chat list.
 
+use std::collections::{BTreeSet, VecDeque};
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::{self, JoinHandle};
 
+use anyhow::Context;
 use rexcode_cli::{Client, paths, request};
 use rexcode_protocol::{CommandId, ConversationId};
 
@@ -25,6 +29,61 @@ pub struct Controller {
     dashboard: Dashboard,
     error: Option<String>,
     files: Files,
+    /// What the sidebar hides, including changes still being written.
+    archived: BTreeSet<ConversationId>,
+    /// The archive as last known to be on disk.
+    stored: BTreeSet<ConversationId>,
+    /// Unanswered writes, oldest first.
+    writes: VecDeque<(ConversationId, bool)>,
+    /// `None` without a readable chat list.
+    archive: Option<ArchiveWriter>,
+}
+
+/// One thread that writes archive changes in order, away from the UI thread.
+/// Dropping it waits for the writes already queued.
+struct ArchiveWriter {
+    jobs: Option<Sender<(ConversationId, bool)>>,
+    results: Receiver<Result<(), String>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl ArchiveWriter {
+    fn start(index: Index) -> anyhow::Result<Self> {
+        let (jobs, queue) = mpsc::channel();
+        let (sender, results) = mpsc::channel();
+        let thread = thread::Builder::new()
+            .name("chat-archive".into())
+            .spawn(move || {
+                for (id, archived) in queue {
+                    let result = index.set_archived(id, archived);
+                    // Keep writing even if nobody waits for the answer.
+                    let _ = sender.send(result.map_err(|error| format!("{error:#}")));
+                }
+            })
+            .context("cannot start the chat archive thread")?;
+        Ok(Self {
+            jobs: Some(jobs),
+            results,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for ArchiveWriter {
+    fn drop(&mut self) {
+        self.jobs = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn mark(set: &mut BTreeSet<ConversationId>, id: ConversationId, present: bool) {
+    if present {
+        set.insert(id);
+    } else {
+        set.remove(&id);
+    }
 }
 
 impl Controller {
@@ -44,16 +103,29 @@ impl Controller {
         index: Index,
         run_path: Option<OsString>,
     ) -> anyhow::Result<Self> {
-        let (known, index, error) = match index.load() {
+        let (known, index, mut error) = match index.load() {
             Ok(known) => (known, Some(index), None),
             Err(error) => (Vec::new(), None, Some(format!("{error:#}"))),
         };
+        let mut archived = BTreeSet::new();
+        let mut archive = None;
+        if let Some(index) = &index {
+            match index.load_archived() {
+                Ok(ids) => archived.extend(ids),
+                Err(failure) => error = Some(format!("{failure:#}")),
+            }
+            archive = Some(ArchiveWriter::start(index.clone())?);
+        }
         let mut model = Model::new(known);
         if let Some(index) = &index {
             model.lifted = index.transfer()?;
         }
-        Ok(Self {
+        let mut controller = Self {
             tail_only: false,
+            stored: archived.clone(),
+            archived,
+            writes: VecDeque::new(),
+            archive,
             saved: model.conversation_ids().len(),
             model,
             worker: Worker::start(transport)?,
@@ -62,7 +134,90 @@ impl Controller {
             run_path,
             error,
             files: Files::new("."),
-        })
+        };
+        controller.avoid_archived_selection();
+        Ok(controller)
+    }
+
+    /// Chats hidden from the sidebar.
+    pub fn archived(&self) -> &BTreeSet<ConversationId> {
+        &self.archived
+    }
+
+    /// Hides or restores a chat on this desktop. The daemon, the selection and
+    /// the chat's draft are untouched. The change shows at once and is undone
+    /// if it cannot be written.
+    pub fn set_archived(&mut self, id: ConversationId, archived: bool) {
+        if self.model.conversation(id).is_none() || self.archived.contains(&id) == archived {
+            return;
+        }
+        // Bound optimistic state and queued writes if storage falls behind.
+        if self.writes.len() >= 64 {
+            self.error = Some("Archive busy. Try again after changes are saved.".into());
+            return;
+        }
+        let queued = self
+            .archive
+            .as_ref()
+            .and_then(|writer| writer.jobs.as_ref())
+            .is_some_and(|jobs| jobs.send((id, archived)).is_ok());
+        if queued {
+            self.error = None;
+            self.writes.push_back((id, archived));
+            mark(&mut self.archived, id, archived);
+        } else {
+            self.error = Some("cannot save the chat archive".into());
+        }
+    }
+
+    /// Waits for queued archive writes, for use when closing. Returns whether
+    /// all of them succeeded.
+    pub fn flush_archive(&mut self) -> bool {
+        let mut saved = true;
+        while !self.writes.is_empty() {
+            let result = match &self.archive {
+                Some(writer) => writer.results.recv().map_err(|error| error.to_string()),
+                None => return false,
+            };
+            saved &= self.finish_write(result.and_then(|result| result));
+        }
+        saved
+    }
+
+    fn finish_write(&mut self, result: Result<(), String>) -> bool {
+        let Some((id, archived)) = self.writes.pop_front() else {
+            return true;
+        };
+        match result {
+            Ok(()) => {
+                mark(&mut self.stored, id, archived);
+                true
+            }
+            Err(error) => {
+                self.error = Some(error);
+                // A later change to the same chat still decides what is shown.
+                if !self.writes.iter().any(|(other, _)| *other == id) {
+                    let stored = self.stored.contains(&id);
+                    mark(&mut self.archived, id, stored);
+                }
+                false
+            }
+        }
+    }
+
+    /// Moves a selection made by default, not by the user, off an archived chat.
+    /// It stays if every chat is archived.
+    fn avoid_archived_selection(&mut self) {
+        let selected = self.model.selected();
+        if !selected.is_some_and(|id| self.archived.contains(&id)) {
+            return;
+        }
+        let ids = self.model.conversation_ids();
+        if let Some(id) = ids.iter().rev().find(|id| !self.archived.contains(id)) {
+            let screen = self.model.screen;
+            self.model.open(*id);
+            self.model.screen = screen;
+        }
     }
 
     /// Browses `root` in the Files view instead of the current directory.
@@ -163,6 +318,7 @@ impl Controller {
             && self.model.conversation(id).is_none()
         {
             self.saved = self.saved.min(self.model.conversation_ids().len());
+            self.avoid_archived_selection();
             if let Some(index) = &self.index
                 && let Err(error) = index.remove(id)
             {
@@ -202,6 +358,17 @@ impl Controller {
                 received = true;
             }
             self.model.apply(update);
+        }
+        while let Some(result) = self
+            .archive
+            .as_ref()
+            .and_then(|writer| writer.results.try_recv().ok())
+        {
+            // Only a failure changes what is shown.
+            if !self.finish_write(result) {
+                self.tail_only = false;
+                received = true;
+            }
         }
         for job in self.model.polls() {
             self.dispatch(job);

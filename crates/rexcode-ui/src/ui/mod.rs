@@ -9,6 +9,7 @@ mod markdown;
 mod theme;
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -34,6 +35,7 @@ struct Signals {
     chrome: Signal<Chrome>,
     elapsed: Signal<Option<u64>>,
     chats: Signal<Vec<ChatItem>>,
+    archived: Signal<BTreeSet<ConversationId>>,
     entries: Signal<Vec<Entry>>,
     history_version: Signal<u64>,
     tasks: Signal<Vec<TaskCard>>,
@@ -80,6 +82,13 @@ impl App {
         }
         if let Some(controller) = self.controller.borrow().as_ref() {
             self.update_elapsed(cx, controller);
+            if self
+                .ui
+                .archived
+                .with_untracked(cx, |shown| shown != controller.archived())
+            {
+                self.ui.archived.set(cx, controller.archived().clone());
+            }
         }
         self.publish_files(cx);
         set(cx, self.ui.draft, snapshot.draft);
@@ -163,6 +172,7 @@ where
                 ..Chrome::default()
             }),
             chats: cx.signal(Vec::new()),
+            archived: cx.signal(BTreeSet::new()),
             entries: cx.signal(Vec::new()),
             history_version: cx.signal(0),
             tasks: cx.signal(Vec::new()),
@@ -181,6 +191,16 @@ where
         };
         let closing = app.clone();
         cx.on_close_requested(move |cx, event| {
+            let archive_saved = closing
+                .controller
+                .borrow_mut()
+                .as_mut()
+                .is_none_or(Controller::flush_archive);
+            if !archive_saved {
+                // Stay open once, so that the failure can be read.
+                event.prevent_default();
+                closing.publish(cx);
+            }
             let busy = closing
                 .controller
                 .borrow()
@@ -294,7 +314,8 @@ fn sidebar(app: App) -> impl View {
     component(move |cx| {
         let ui = app.ui;
         let query = cx.signal(String::new());
-        let shown = chat_filter::matching(cx, ui.chats, query);
+        let archive_view = cx.signal(false);
+        let shown = chat_filter::matching(cx, ui.chats, ui.archived, archive_view, query);
         let create = {
             let app = app.clone();
             move |cx: &mut Cx| {
@@ -305,6 +326,7 @@ fn sidebar(app: App) -> impl View {
                 ui.new_title.set(cx, String::new());
                 // The new chat must not be hidden by an earlier search.
                 query.set(cx, String::new());
+                archive_view.set(cx, false);
                 app.act(cx, |controller| controller.create(&title));
             }
         };
@@ -331,7 +353,7 @@ fn sidebar(app: App) -> impl View {
                     ui.new_title.with(rt, |title| title.trim().is_empty())
                 }))
                 .on_click(move |cx, _| create(cx)),
-            chat_filter::controls(query, shown, ui.scheme),
+            chat_filter::controls(query, archive_view, shown, ui.scheme),
             list,
             button(bind(move |rt| match ui.scheme.get(rt) {
                 ColorScheme::Dark => "Use light theme".to_owned(),
@@ -377,30 +399,67 @@ fn chat_key(item: &ChatItem) -> ConversationId {
 
 fn chat_row(app: App, item: Signal<ChatItem>) -> impl View {
     let ui = app.ui;
+    let archive = app.clone();
+    let is_archived = move |rt: &mut Runtime| {
+        let id = item.with(rt, |i| i.id);
+        ui.archived.with(rt, |ids| ids.contains(&id))
+    };
+    let toggle = button(bind(move |rt| {
+        if is_archived(rt) {
+            "Restore".to_owned()
+        } else {
+            "Archive".to_owned()
+        }
+    }))
+    // Name the chat, so the buttons of different rows can be told apart.
+    .label(bind(move |rt| {
+        let action = if is_archived(rt) {
+            "Restore"
+        } else {
+            "Archive"
+        };
+        item.with(rt, |i| format!("{action} {}", i.title))
+    }))
+    .text_size(11.0)
+    .shrink(0.0)
+    .bg(tone(ui.scheme, |p| p.sidebar))
+    .text_color(tone(ui.scheme, |p| p.muted))
+    .on_click(move |cx, _| {
+        let id = item.with_untracked(cx, |i| i.id);
+        let restore = ui.archived.with_untracked(cx, |ids| ids.contains(&id));
+        archive.act(cx, |controller| controller.set_archived(id, !restore));
+    });
     vstack(
-        vstack((
-            text(bind(move |rt| item.with(rt, |i| i.title.clone()))).truncate(),
-            text(bind(move |rt| item.with(rt, |i| i.status.to_owned())))
-                .text_size(11.0)
-                .text_color(tone(ui.scheme, |p| p.muted)),
+        hstack((
+            vstack((
+                text(bind(move |rt| item.with(rt, |i| i.title.clone()))).truncate(),
+                text(bind(move |rt| item.with(rt, |i| i.status.to_owned())))
+                    .text_size(11.0)
+                    .text_color(tone(ui.scheme, |p| p.muted)),
+            ))
+            .items_stretch()
+            .px(10.0)
+            .py(6.0)
+            .gap(2.0)
+            .flex_1()
+            .min_w(0.0)
+            .rounded(8.0)
+            .bg(bind(move |rt| {
+                let palette = theme::palette(ui.scheme.get(rt));
+                if item.with(rt, |i| i.selected) {
+                    palette.raised
+                } else {
+                    palette.sidebar
+                }
+            }))
+            .on_click(move |cx, _| {
+                let id = item.with_untracked(cx, |i| i.id);
+                app.act(cx, |controller| controller.open(id));
+            }),
+            toggle,
         ))
-        .items_stretch()
-        .px(10.0)
-        .py(6.0)
-        .gap(2.0)
-        .rounded(8.0)
-        .bg(bind(move |rt| {
-            let palette = theme::palette(ui.scheme.get(rt));
-            if item.with(rt, |i| i.selected) {
-                palette.raised
-            } else {
-                palette.sidebar
-            }
-        }))
-        .on_click(move |cx, _| {
-            let id = item.with_untracked(cx, |i| i.id);
-            app.act(cx, |controller| controller.open(id));
-        }),
+        .items_center()
+        .gap(4.0),
     )
     .items_stretch()
     .pb(4.0)

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 use rexcode_protocol::ConversationId;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Index {
     path: PathBuf,
 }
@@ -20,13 +20,24 @@ impl Index {
 
     /// A missing file is an empty index. A damaged one is an error.
     pub fn load(&self) -> anyhow::Result<Vec<ConversationId>> {
-        let bytes = match fs::read(&self.path) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(error).context("cannot read the chat list"),
-        };
-        serde_json::from_slice(&bytes)
-            .with_context(|| format!("invalid chat list {}", self.path.display()))
+        read_ids(&self.path, "chat list")
+    }
+
+    /// Chats hidden from the sidebar. Kept beside the chat list, so archiving
+    /// only ever changes what this desktop shows.
+    pub fn load_archived(&self) -> anyhow::Result<Vec<ConversationId>> {
+        read_ids(&self.path.with_extension("archive"), "chat archive")
+    }
+
+    /// Archives or restores one chat, keeping changes made by other windows.
+    pub fn set_archived(&self, id: ConversationId, archived: bool) -> anyhow::Result<()> {
+        let _lock = self.lock()?;
+        let mut ids = self.load_archived()?;
+        ids.retain(|other| *other != id);
+        if archived {
+            ids.push(id);
+        }
+        self.replace(&self.path.with_extension("archive"), "archive.tmp", &ids)
     }
 
     /// Merge additions under a stable sidecar lock across atomic renames.
@@ -43,25 +54,54 @@ impl Index {
         additions: &[ConversationId],
         removed: Option<ConversationId>,
     ) -> anyhow::Result<()> {
-        let parent = self.path.parent().unwrap_or(Path::new("."));
-        fs::create_dir_all(parent).context("cannot create the state directory")?;
+        let _lock = self.lock()?;
+        let mut ids = self.load()?;
+        ids.retain(|id| Some(*id) != removed);
+        let mut known: std::collections::BTreeSet<_> = ids.iter().copied().collect();
+        ids.extend(additions.iter().copied().filter(|id| known.insert(*id)));
+        self.replace(&self.path, "tmp", &ids)
+    }
+
+    fn parent(&self) -> &Path {
+        self.path.parent().unwrap_or(Path::new("."))
+    }
+
+    /// Held until the returned file is dropped.
+    fn lock(&self) -> anyhow::Result<fs::File> {
+        fs::create_dir_all(self.parent()).context("cannot create the state directory")?;
         let lock = fs::File::options()
             .create(true)
             .append(true)
             .open(self.path.with_extension("lock"))?;
         lock.lock()?;
-        let mut ids = self.load()?;
-        ids.retain(|id| Some(*id) != removed);
-        let mut known: std::collections::BTreeSet<_> = ids.iter().copied().collect();
-        ids.extend(additions.iter().copied().filter(|id| known.insert(*id)));
-        let temporary = self.path.with_extension("tmp");
+        Ok(lock)
+    }
+
+    /// Atomically replaces `target`, a file beside the chat list, by way of the
+    /// sibling with the `temporary` extension. The lock must be held.
+    fn replace(
+        &self,
+        target: &Path,
+        temporary: &str,
+        ids: &[ConversationId],
+    ) -> anyhow::Result<()> {
+        let temporary = self.path.with_extension(temporary);
         let mut file = fs::File::create(&temporary).context("cannot write the chat list")?;
-        file.write_all(&serde_json::to_vec(&ids)?)?;
+        file.write_all(&serde_json::to_vec(ids)?)?;
         file.sync_all()?;
-        fs::rename(&temporary, &self.path).context("cannot replace the chat list")?;
-        fs::File::open(parent)?.sync_all()?;
+        fs::rename(&temporary, target).context("cannot replace the chat list")?;
+        fs::File::open(self.parent())?.sync_all()?;
         Ok(())
     }
+}
+
+fn read_ids(path: &Path, what: &str) -> anyhow::Result<Vec<ConversationId>> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error).with_context(|| format!("cannot read the {what}")),
+    };
+    serde_json::from_slice(&bytes).with_context(|| format!("invalid {what} {}", path.display()))
 }
 
 impl Index {
