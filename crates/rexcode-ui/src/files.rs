@@ -844,7 +844,7 @@ impl Files {
         let document = match result {
             Ok(Some(document)) => document,
             Ok(None) => {
-                self.conflict = Some(None);
+                self.conflict.get_or_insert(None);
                 self.message = removed(path);
                 self.refresh_git();
                 return;
@@ -865,7 +865,8 @@ impl Files {
         }
         if open.dirty() && open.text != document.text {
             self.message = modified(path);
-            self.conflict = Some(Some(document.revision));
+            // Overwrite must still compare against the version first shown.
+            self.conflict.get_or_insert(Some(document.revision));
         } else {
             open.revision = document.revision;
             if open.text != document.text {

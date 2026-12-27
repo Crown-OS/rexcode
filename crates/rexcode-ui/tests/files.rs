@@ -252,6 +252,13 @@ fn an_outside_change_under_edits_keeps_them_and_conflicts() -> anyhow::Result<()
 
     fs::write(&file, "theirs")?;
     wait(&mut controller, Files::conflicted)?;
+    fs::write(&file, "newer")?;
+    linger(&mut controller);
+    controller.files_mut().overwrite();
+    wait(&mut controller, |files| !files.saving())?;
+    assert!(controller.files().conflicted());
+    assert_eq!(fs::read_to_string(&file)?, "newer");
+    assert_eq!(controller.files().text(), "mine");
     controller.files_mut().overwrite();
     wait(&mut controller, |files| !files.saving())?;
     assert!(!controller.files().conflicted());
