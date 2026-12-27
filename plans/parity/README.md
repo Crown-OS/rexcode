@@ -23,3 +23,19 @@ Use pending, mapped, failing, passed or excluded. Record scenario IDs and a sani
 ## CrownUI work
 
 Contribute reusable multiline editing, IME, selection, caret layout, rich selectable text, variable-height virtualization, anchored scrolling, split panes, draggable tabs, terminal primitives and capture support upstream. Keep application behavior in Rexcode. Verify existing CrownUI applications before consuming a new toolkit revision.
+
+## Verify the reference
+
+Keep the source tree outside Rexcode and run the inventory check before capture.
+
+```sh
+git clone --filter=blob:none https://github.com/zeronsh/zeron.git ../zeron
+git -C ../zeron checkout --detach 1b961e6398c3ed952794c395682431f7bb188429
+python3 scripts/check-reference.py
+```
+
+This verifies the 295 tracked paths and blob IDs. It does not run the scenarios.
+The desktop draft transfer test follows the empty and append cases in
+`apps/zgx/ui/tests/chat_draft_lift.test.luau`. Rich chat references and paired
+captures remain open. The Rust transcript uses local indexes for IDs and replies,
+informed by the lookup tables in `crates/client/src/session/transcript.rs`.
