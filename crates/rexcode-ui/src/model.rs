@@ -54,6 +54,8 @@ struct Notice {
 
 #[derive(Debug)]
 struct Running {
+    // The wire format has no timestamps. On reconnect, count from observation.
+    observed: std::time::Instant,
     /// Set until the daemon appends the message to the transcript.
     unsent: Option<(MessageId, String)>,
 }
@@ -111,6 +113,12 @@ impl Conversation {
 
     pub fn sync_error(&self) -> Option<&str> {
         self.sync_error.as_deref()
+    }
+
+    pub(crate) fn running_seconds(&self) -> Option<u64> {
+        self.running
+            .first_key_value()
+            .map(|(_, turn)| turn.observed.elapsed().as_secs())
     }
 
     /// The turn that can be interrupted.
@@ -228,7 +236,13 @@ impl Conversation {
                         },
                 } => {
                     let unsent = Some((*message_id, text.clone()));
-                    self.running.insert(*command_id, Running { unsent });
+                    self.running.insert(
+                        *command_id,
+                        Running {
+                            unsent,
+                            observed: std::time::Instant::now(),
+                        },
+                    );
                 }
                 Event::MessageAppended { message_id, .. } => {
                     for turn in self.running.values_mut() {

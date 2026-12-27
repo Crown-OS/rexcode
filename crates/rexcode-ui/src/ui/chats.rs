@@ -225,6 +225,7 @@ fn composer(app: App, follow: Store<bool>) -> impl View {
             .on_submit(move |cx, _| submit(cx)),
         hstack((
             text(bind(move |rt| {
+                let running = ui.elapsed.get(rt);
                 ui.chrome.with(rt, |c| {
                     if c.activity.is_empty() {
                         if enter_sends {
@@ -234,7 +235,12 @@ fn composer(app: App, follow: Store<bool>) -> impl View {
                         }
                         .to_owned()
                     } else {
-                        c.activity.to_owned()
+                        match running {
+                            Some(seconds) if !c.sending => {
+                                format!("{} {}", c.activity, elapsed(seconds))
+                            }
+                            _ => c.activity.to_owned(),
+                        }
                     }
                 })
             }))
@@ -273,4 +279,32 @@ fn composer(app: App, follow: Store<bool>) -> impl View {
     .pt(8.0)
     .pb(16.0)
     .shrink(0.0)
+}
+
+fn elapsed(seconds: u64) -> String {
+    match seconds {
+        0..60 => format!("{seconds}s"),
+        60..3600 => format!("{}m {}s", seconds / 60, seconds % 60),
+        _ => format!(
+            "{}h {}m {}s",
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60
+        ),
+    }
+}
+
+#[test]
+fn running_timer_always_shows_seconds() {
+    for (seconds, label) in [
+        (0, "0s"),
+        (42, "42s"),
+        (60, "1m 0s"),
+        (202, "3m 22s"),
+        (3600, "1h 0m 0s"),
+        (3922, "1h 5m 22s"),
+        (86400, "24h 0m 0s"),
+    ] {
+        assert_eq!(elapsed(seconds), label);
+    }
 }

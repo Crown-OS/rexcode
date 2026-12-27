@@ -188,7 +188,7 @@ fn creates_a_chat_sends_and_offers_interrupt() -> anyhow::Result<()> {
     assert!(desktop.click("Send").is_err(), "an empty draft cannot send");
     desktop.type_into("Message", "hello there")?;
     desktop.click("Send")?;
-    desktop.wait_for("Assistant is working")?;
+    desktop.wait_for("Assistant is working… 0s")?;
     assert!(desktop.shows("hello there"));
     assert!(matches!(
         sent.recv_timeout(Duration::from_secs(5))?,

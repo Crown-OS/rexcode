@@ -30,6 +30,7 @@ const DASHBOARD_TICKS: u32 = 20;
 struct Signals {
     scheme: Signal<ColorScheme>,
     chrome: Signal<Chrome>,
+    elapsed: Signal<Option<u64>>,
     chats: Signal<Vec<ChatItem>>,
     entries: Signal<Vec<Entry>>,
     tasks: Signal<Vec<TaskCard>>,
@@ -72,12 +73,25 @@ impl App {
         if !snapshot.chrome.files.dirty && !snapshot.chrome.files.saving {
             set(cx, self.ui.close_prompt, false);
         }
+        if let Some(controller) = self.controller.borrow().as_ref() {
+            self.update_elapsed(cx, controller);
+        }
         self.publish_files(cx);
         set(cx, self.ui.draft, snapshot.draft);
         set(cx, self.ui.entries, snapshot.entries);
         set(cx, self.ui.chats, snapshot.chats);
         set(cx, self.ui.tasks, snapshot.tasks);
         set(cx, self.ui.chrome, snapshot.chrome);
+    }
+
+    // Update only the timer label. A clock tick must never rebuild history.
+    fn update_elapsed(&self, cx: &mut Cx, controller: &Controller) {
+        let model = controller.model();
+        let seconds = model
+            .selected()
+            .and_then(|id| model.conversation(id))
+            .and_then(crate::model::Conversation::running_seconds);
+        set(cx, self.ui.elapsed, seconds);
     }
 
     fn publish_files(&self, cx: &mut Cx) {
@@ -127,6 +141,7 @@ where
         });
         let ui = Signals {
             scheme,
+            elapsed: cx.signal(None),
             chrome: cx.signal(Chrome {
                 heading: "Dashboard".into(),
                 board_message: "Starting…".into(),
@@ -186,6 +201,7 @@ where
         let mut changed = ticks == 0;
         if let Some(controller) = app.controller.borrow_mut().as_mut() {
             let tick = controller.tick();
+            app.update_elapsed(cx, controller);
             let mut patched = false;
             if tick
                 && !changed
