@@ -6,7 +6,7 @@ apps/zgx/ui/auto_access_fixture.luau,a6a1883054062e0b55f3e12fb49689a359126a64,pe
 apps/zgx/ui/boundary_fixture.luau,5c67d492c07853d9faf003ce0b0ca5a2b27537c6,pending,,
 apps/zgx/ui/browser_fixture.luau,79adc8c257e4c2d8656011c590f83f48828ff001,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.
 apps/zgx/ui/cargo_fixture.luau,53e2cc4ec7f88a4ec824b8c8c326e976433f5714,pending,,
-apps/zgx/ui/chart_fixture.luau,2ef4830e92e7fffe75c2d134447525ba47c9621b,pending,,
+apps/zgx/ui/chart_fixture.luau,2ef4830e92e7fffe75c2d134447525ba47c9621b,mapped,line and bar charts,chart.rs covers validation and axis bounds. Other chart types render as source.
 apps/zgx/ui/chat_fixture.luau,144851581f690c85091928e3049855bfc8562b27,pending,,
 apps/zgx/ui/chimes_fixture.luau,b861df993d1a0a6e2cbf6adb8bc43ee93c1d92fc,pending,,
 apps/zgx/ui/command_palette_order_fixture.luau,e0a43812b23f310f4d71bd8a9c79580981ce1bcd,mapped,search destinations,Ctrl+K semantic tests and search ranking. Other command categories pending.
@@ -114,7 +114,7 @@ apps/zgx/ui/tests/browser_in_place.test.luau,6365d34205b9ba186694f09743d03337007
 apps/zgx/ui/tests/browser_load_error.test.luau,f913bc6b6497739eac044b37bc29b43aeab73963,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.
 apps/zgx/ui/tests/browser_settings.test.luau,6dc2af599d760a09d0f1e3aee39b0bb33a222144,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.
 apps/zgx/ui/tests/card_seed.test.luau,234d3df3a82adb675ba7c9f161fb1ca0747262ba,pending,,
-apps/zgx/ui/tests/chart_hover.test.luau,60f81c6bca302a68bc15110f315a05137048404f,pending,,
+apps/zgx/ui/tests/chart_hover.test.luau,60f81c6bca302a68bc15110f315a05137048404f,mapped,pointer hover,hovering_names_the_values_without_moving_the_plot tests grouped bars with Taffy layout. Line and horizontal bar comparisons pending.
 apps/zgx/ui/tests/chat_actions.test.luau,f5b2f6ff1d1d7c8149e8e0db3914f5f290f71777,pending,,
 apps/zgx/ui/tests/chat_catalog_device.test.luau,0d69ab9adda6ae0cd7fc4617092069b999df45ae,pending,,
 apps/zgx/ui/tests/chat_comments.test.luau,a15d22924e463fb66929176b6def6a229f40e517,pending,,
@@ -181,7 +181,7 @@ apps/zgx/ui/tests/link_menus.test.luau,888db272a534b8e7e5230896651f68d598d5123d,
 apps/zgx/ui/tests/markdown_edit.test.luau,99f8f1d4f6198dc1bfd1758f899c655d2c91e2fa,pending,,
 apps/zgx/ui/tests/markdown_pictures.test.luau,86a46e216a0ffc3e9b1d37b03720710d5e3bde01,pending,,
 apps/zgx/ui/tests/markdown_streaming.test.luau,b80bfe819acd58d3a59e423e7dce24403f81d06a,mapped,lines 19 and 23,streaming_matches_reading_the_whole_reply and settled_blocks_are_kept_and_replaced_text_is_reread. Math remains literal.
-apps/zgx/ui/tests/markdown_table.test.luau,95ce9eecf0d4fd128022fd47ad74b9463732b5db,pending,,
+apps/zgx/ui/tests/markdown_table.test.luau,95ce9eecf0d4fd128022fd47ad74b9463732b5db,mapped,column sizing and horizontal scroll,table.rs tests wide characters and wheel routing. Full wheel interaction and layout comparison pending.
 apps/zgx/ui/tests/markdown_window.test.luau,0a33627de0b08d1a38b7f74b19b99bfd9af63185,pending,,
 apps/zgx/ui/tests/math_in_place.test.luau,9f7c516ba6775dcdc9aa70735670fe7f7619ba11,pending,,
 apps/zgx/ui/tests/mention_launcher.test.luau,eb32c304844d50615f1963ed59d9d88068f638a5,pending,,

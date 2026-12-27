@@ -26,6 +26,7 @@ const MAX_DEPTH: usize = 6;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Block {
+    Table(Vec<Vec<String>>),
     Paragraph {
         text: String,
         continued: bool,
@@ -149,11 +150,29 @@ impl Document {
     }
 
     fn rows(&self) -> Vec<(usize, Rc<Block>)> {
-        self.blocks
-            .iter()
-            .map(|parsed| Rc::clone(&parsed.block))
-            .enumerate()
-            .collect()
+        // Keep parser rows separate so a streamed cell only reparses the tail.
+        // Group adjacent rows into a shared viewport for layout and panning.
+        let mut items: Vec<BlockRow> = Vec::with_capacity(self.blocks.len());
+        let mut rows = self.blocks.iter().enumerate().peekable();
+        while let Some((index, parsed)) = rows.next() {
+            if let Block::Row { cells, .. } = &*parsed.block {
+                let mut table = vec![cells.clone()];
+                while table.len() < 200
+                    && let Some((_, next)) = rows.peek()
+                    && let Block::Row {
+                        header: false,
+                        cells,
+                    } = &*next.block
+                {
+                    table.push(cells.clone());
+                    rows.next();
+                }
+                items.push((index, Rc::new(Block::Table(table))));
+            } else {
+                items.push((index, Rc::clone(&parsed.block)));
+            }
+        }
+        items
     }
 }
 
@@ -319,10 +338,10 @@ fn interrupts_paragraph(source: &str, line: &str, next: usize) -> bool {
 }
 
 /// The lines of a code block from `position`, stopping before a closing fence.
-fn code(source: &str, mut position: usize, fence: Fence) -> (String, usize) {
+fn code(source: &str, mut position: usize, fence: Fence, chart: bool) -> (String, usize) {
     let mut text = String::new();
     let mut lines = 0;
-    while lines < BLOCK_LINES
+    while (lines < BLOCK_LINES || (chart && text.len() < 32768))
         && let Some((line, next)) = line_at(source, position)
         && !closes(line, fence)
     {
@@ -357,7 +376,7 @@ fn parse(source: &str, mut position: usize, mut state: State, blocks: &mut Vec<P
                 continue;
             }
             State::Fence(fence) => {
-                let (text, end) = code(source, position, fence);
+                let (text, end) = code(source, position, fence, false);
                 next = end;
                 Block::Code {
                     language: String::new(),
@@ -385,7 +404,8 @@ fn parse(source: &str, mut position: usize, mut state: State, blocks: &mut Vec<P
                 }
                 state = State::Normal;
                 if let Some((fence, language)) = opening(line) {
-                    let (text, end) = code(source, next, fence);
+                    let (text, end) =
+                        code(source, next, fence, language.eq_ignore_ascii_case("chart"));
                     next = end;
                     state = State::Fence(fence);
                     Block::Code {
@@ -445,13 +465,14 @@ fn parse(source: &str, mut position: usize, mut state: State, blocks: &mut Vec<P
 }
 
 /// What decides the views of a row. The rest of a block is bound text.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Shape {
     Paragraph { continued: bool },
     Heading(u8),
     Item(usize),
     Code { continued: bool },
-    Row { header: bool, columns: usize },
+    Table,
+    Chart,
     Rule,
 }
 
@@ -460,11 +481,9 @@ fn shape(block: &Block) -> Shape {
         Block::Paragraph { continued, .. } => Shape::Paragraph { continued },
         Block::Heading { level, .. } => Shape::Heading(level),
         Block::Item { depth, .. } => Shape::Item(depth),
+        Block::Code { ref language, .. } if language.eq_ignore_ascii_case("chart") => Shape::Chart,
         Block::Code { continued, .. } => Shape::Code { continued },
-        Block::Row { header, ref cells } => Shape::Row {
-            header,
-            columns: cells.len(),
-        },
+        Block::Table(_) | Block::Row { .. } => Shape::Table,
         Block::Rule => Shape::Rule,
     }
 }
@@ -486,7 +505,7 @@ fn body(block: &Block) -> Option<&str> {
         | Block::Heading { text, .. }
         | Block::Item { text, .. }
         | Block::Code { text, .. } => Some(text),
-        Block::Row { .. } | Block::Rule => None,
+        Block::Row { .. } | Block::Table(_) | Block::Rule => None,
     }
 }
 
@@ -569,27 +588,24 @@ fn block_view(
                 .pt(if continued { 0.0 } else { 8.0 })
                 .boxed()
         }
-        Shape::Row { header, columns } => {
-            let cell = |column: usize| {
-                let cell = text(bind(move |rt| {
-                    row.with(rt, |row| match &*row.1 {
-                        Block::Row { cells, .. } => cells.get(column).cloned().unwrap_or_default(),
-                        _ => String::new(),
-                    })
-                }));
-                let cell = if header { cell.font_semibold() } else { cell };
-                vstack(mounted(cell, hooked(column)))
-                    .items_stretch()
-                    .flex_1()
-                    .min_w(0.0)
-                    .p(6.0)
-                    .border(1.0)
-                    .border_color(tone(scheme, |p| p.border))
-            };
-            hstack((0..columns).map(cell).collect::<Vec<_>>())
-                .items_stretch()
-                .pt(if header { 8.0 } else { 0.0 })
-                .boxed()
+        Shape::Table => {
+            let rows = cx.signal(Vec::new());
+            cx.effect(move |rt| {
+                let values = row.with(rt, |row| match &*row.1 {
+                    Block::Table(values) => values.clone(),
+                    _ => Vec::new(),
+                });
+                super::set(rt, rows, values);
+            });
+            super::table::table(rows, scheme, index, hook.clone()).boxed()
+        }
+        Shape::Chart => {
+            let source = cx.signal(String::new());
+            cx.effect(move |rt| {
+                let value = row.with(rt, |row| body(&row.1).unwrap_or_default().to_owned());
+                super::set(rt, source, value);
+            });
+            super::chart::chart(source, scheme).boxed()
         }
         Shape::Rule => vstack(divider()).items_stretch().pt(8.0).boxed(),
     }
@@ -692,6 +708,19 @@ mod tests {
                 ((3, 1), "b"),
             ],
         );
+    }
+
+    #[test]
+    fn table_rows_share_a_viewport_and_chart_fences_keep_long_json() {
+        let mut doc = Document::default();
+        doc.update("a|b\n---|---\n1|2\n3|4");
+        let rows = doc.rows();
+        assert_eq!(rows.len(), 1);
+        assert!(matches!(&*rows[0].1,Block::Table(t) if t.len()==3));
+        let chart = format!("~~~chart\n{}{}\n~~~", "\n".repeat(80), "{}");
+        doc.update(&chart);
+        assert_eq!(doc.rows().len(), 1);
+        assert_eq!(shape(&doc.rows()[0].1), Shape::Chart);
     }
 
     #[test]

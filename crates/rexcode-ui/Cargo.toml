@@ -30,6 +30,8 @@ serde_json = "1.0.145"
 tokio = { version = "1.47.1", features = ["time"] }
 
 [dev-dependencies]
+graphics = { path = "../../../crownui/graphics" }
+taffy-layout = { path = "../../../crownui/taffy-layout" }
 # The toolkit crates behind crownui, to drive the views without a window.
 semantics = { path = "../../../crownui/semantics" }
 tempfile = "3.23.0"

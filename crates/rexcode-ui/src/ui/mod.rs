@@ -1,6 +1,7 @@
 //! The CrownUI views. They show a [`Snapshot`] and forward actions to the
 //! [`Controller`].
 
+mod chart;
 mod chat_filter;
 mod chats;
 mod dashboard;
@@ -10,6 +11,7 @@ mod markdown;
 mod palette;
 mod running;
 mod sidebar_layout;
+mod table;
 mod theme;
 
 use std::cell::RefCell;
