@@ -259,3 +259,9 @@ fn missing_program_and_empty_prompt_are_errors() {
     assert!(matches!(run("hello"), Err(AgentError::Spawn(_))));
     assert!(matches!(run(" "), Err(AgentError::EmptyPrompt)));
 }
+
+#[test]
+fn exited_server_with_inherited_pipes_is_detected() {
+    let (_, outcome) = run_script("sleep 30 & exit 1", "hello", &limited(3000));
+    assert!(matches!(outcome, Err(AgentError::Failed(_))));
+}

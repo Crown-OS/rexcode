@@ -92,7 +92,12 @@ fn converse(
         control.check(deadline)?;
         let line = match server.lines.recv_timeout(POLL) {
             Ok(line) => line.map_err(AgentError::Protocol)?,
-            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Timeout) => {
+                if server.child.has_exited()? {
+                    server.child.kill_group();
+                }
+                continue;
+            }
             Err(RecvTimeoutError::Disconnected) => break,
         };
         let step = session.decode(&line)?;
