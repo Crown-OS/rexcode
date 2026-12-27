@@ -275,6 +275,7 @@ name = "rexcode-agents"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "rustix",
  "serde_json",
 ]
 
