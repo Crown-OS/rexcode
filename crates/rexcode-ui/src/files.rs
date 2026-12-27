@@ -483,6 +483,11 @@ impl Files {
         }
     }
 
+    /// The project directory.
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// The listed directory, relative to the project. Empty is the root.
     pub fn directory(&self) -> &str {
         &self.directory

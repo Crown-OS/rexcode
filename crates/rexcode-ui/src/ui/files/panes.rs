@@ -67,7 +67,8 @@ impl<V: View> View for Measured<V> {
         let panes = self.panes;
         cx.effect(move |rt| {
             let width = size.get(rt).width;
-            if panes.with_untracked(rt, |p| p.width != width) {
+            // Zero is a hidden view, which says nothing about the room.
+            if width > 0.0 && panes.with_untracked(rt, |p| p.width != width) {
                 panes.update(rt, |p| p.resize(width));
             }
         });

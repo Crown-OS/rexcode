@@ -273,6 +273,35 @@ fn edits_and_saves_a_project_file() -> anyhow::Result<()> {
 }
 
 #[test]
+fn lists_git_changes_and_shows_a_diff() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    // The least that Git accepts as an empty repository.
+    let git = project.path().join(".git");
+    std::fs::create_dir_all(git.join("objects"))?;
+    std::fs::create_dir_all(git.join("refs/heads"))?;
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n")?;
+    std::fs::write(project.path().join("notes.txt"), "remember\n")?;
+    let index = Index::new(directory.path().join("list.json"));
+    let root = project.path().to_owned();
+    let mut desktop =
+        Desktop::start(move || Ok(Controller::new(Offline, index, None)?.with_project(root)))?;
+    desktop.click("Files")?;
+    desktop.click("Show Changes")?;
+    desktop.wait_for("notes.txt · untracked")?;
+    desktop.click("notes.txt · untracked")?;
+    desktop.wait_for("+remember")?;
+
+    std::fs::write(project.path().join("notes.txt"), "forget\n")?;
+    desktop.click("Refresh changes")?;
+    desktop.wait_for("+forget")?;
+
+    desktop.click("Show Files")?;
+    assert!(!desktop.shows("+forget"));
+    Ok(())
+}
+
+#[test]
 fn switches_theme_and_reports_a_failed_start() -> anyhow::Result<()> {
     let mut desktop = Desktop::start(|| bail!("no runtime directory"))?;
     assert!(desktop.shows("Rexcode could not start: no runtime directory"));

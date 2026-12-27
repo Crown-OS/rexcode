@@ -1,5 +1,6 @@
-//! The project's files and an editor for one of them.
+//! The project's files and an editor for one of them, or its Git changes.
 
+mod changes;
 mod filter;
 mod panes;
 
@@ -43,7 +44,16 @@ pub(super) fn view(app: App) -> impl View {
             panes,
             tree,
         };
+        let changing = cx.signal(false);
+        // The question about unsaved edits is asked in the editor.
+        cx.effect(move |rt| {
+            if ui.close_prompt.get(rt) {
+                set(rt, changing, false);
+            }
+        });
+        let changes_app = app.clone();
 
+        // Only hidden under the changes, so the editor keeps its place.
         let row = hstack((browser(app.clone(), local), editor(app, local)))
             .items_stretch()
             .gap(bind(move |rt| {
@@ -56,18 +66,42 @@ pub(super) fn view(app: App) -> impl View {
             .flex_1()
             .min_w(0.0)
             .min_h(0.0)
-            .overflow_hidden();
+            .overflow_hidden()
+            .hidden(bind(move |rt| changing.get(rt)));
 
         vstack((
-            hstack(
+            hstack((
                 button("Toggle File Tree")
                     .bg(tone(ui.scheme, |p| p.raised))
                     .on_click(move |cx, _| {
                         let shown = tree.get(cx);
                         panes.update(cx, |p| p.toggle(shown));
-                    }),
-            ),
+                    })
+                    .hidden(bind(move |rt| changing.get(rt))),
+                button(bind(move |rt| {
+                    if changing.get(rt) {
+                        "Show Files".to_owned()
+                    } else {
+                        "Show Changes".to_owned()
+                    }
+                }))
+                .bg(tone(ui.scheme, |p| p.raised))
+                .on_click(move |cx, _| changing.update(cx, |c| *c = !*c)),
+            ))
+            .gap(8.0),
             Measured { view: row, panes },
+            keyed(
+                move |rt| changing.get(rt),
+                move |_, shown| {
+                    if shown {
+                        changes::view(changes_app.clone()).boxed()
+                    } else {
+                        vstack(()).display_none().boxed()
+                    }
+                },
+            )
+            .flex_1()
+            .min_h(0.0),
         ))
         .items_stretch()
         .gap(8.0)
