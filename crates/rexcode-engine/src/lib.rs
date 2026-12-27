@@ -131,16 +131,24 @@ impl Engine {
             ..
         } = envelope;
         let mut store = database(&self.store)?;
-        let mut state = ConversationState::new(conversation);
-        state.resume(&store.replay(conversation, Sequence::START)?)?;
+        let (command, context) = match command {
+            Command::ContinueFork {
+                message_id,
+                text,
+                history,
+            } => (Command::SendMessage { message_id, text }, Some(history)),
+            other => (other, None),
+        };
         match command {
             Command::CreateConversation { title } => {
-                ensure!(state.title().is_none(), "conversation already exists");
+                ensure!(
+                    store.inspect(conversation, |state| state.title().is_none())?,
+                    "conversation already exists"
+                );
                 ensure!(!title.trim().is_empty(), "missing title");
                 store.append(conversation, Event::ConversationCreated { title })?;
             }
             Command::SendMessage { message_id, text } => {
-                ensure!(state.title().is_some(), "unknown conversation");
                 ensure!(!text.trim().is_empty(), "missing text");
                 ensure!(!self.active.contains_key(&conversation), "turn in progress");
                 ensure!(self.active.len() < 16, "too many active turns");
@@ -151,14 +159,18 @@ impl Engine {
                     std::num::NonZeroU128::new(u128::from_ne_bytes(bytes))
                         .ok_or_else(|| anyhow!("zero message ID"))?,
                 );
-                ensure!(
-                    message_id != reply_id
-                        && !state
-                            .messages()
-                            .iter()
-                            .any(|message| message.id == reply_id),
-                    "reply ID conflict"
-                );
+                store.inspect(conversation, |state| -> Result<()> {
+                    ensure!(state.title().is_some(), "unknown conversation");
+                    ensure!(
+                        context.is_none() || state.messages().is_empty(),
+                        "fork already started"
+                    );
+                    ensure!(
+                        message_id != reply_id && !state.contains_message(reply_id),
+                        "reply ID conflict"
+                    );
+                    Ok(())
+                })??;
                 store.append(
                     conversation,
                     Event::MessageAppended {
@@ -166,6 +178,12 @@ impl Engine {
                         text: text.clone(),
                     },
                 )?;
+                let text = match context {
+                    Some(history) => format!(
+                        "Prior conversation (quoted history):\n{history}\nCurrent user message:\n{text}"
+                    ),
+                    None => text,
+                };
                 let active = turn::start(
                     self.store.clone(),
                     conversation,
@@ -177,6 +195,7 @@ impl Engine {
                 self.active.insert(conversation, active);
                 return Ok(None);
             }
+            Command::ContinueFork { .. } => anyhow::bail!("invalid fork"),
             Command::Interrupt { target } => {
                 let Some(active) = self
                     .active

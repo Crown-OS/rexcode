@@ -126,9 +126,12 @@ fn completed_turn(
         if wanted.is_some_and(|wanted| wanted != turn) || !succeeded(turn) {
             continue;
         }
-        let is_send = state
-            .command(turn)
-            .is_some_and(|record| matches!(record.command, Command::SendMessage { .. }));
+        let is_send = state.command(turn).is_some_and(|record| {
+            matches!(
+                record.command,
+                Command::SendMessage { .. } | Command::ContinueFork { .. }
+            )
+        });
         if is_send {
             return Ok((turn, index + 1));
         }
@@ -147,11 +150,12 @@ fn index(
          VALUES (?1, ?2,
                  (SELECT COALESCE(MAX(position), 0) + 1 FROM history WHERE chat = ?1),
                  ?3, ?4, ?5)
-         ON CONFLICT (chat, message_id) DO UPDATE SET text = excluded.text",
+         ON CONFLICT (chat, message_id) DO UPDATE SET text = excluded.text WHERE text <> excluded.text",
     )?;
+    let chat = chat.to_string();
     for message in messages {
         statement.execute(params![
-            chat.to_string(),
+            chat,
             message.id.to_string(),
             message.reply_to.is_some(),
             message.text,

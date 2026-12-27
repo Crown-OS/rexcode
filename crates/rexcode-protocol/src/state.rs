@@ -122,6 +122,10 @@ impl ConversationState {
         self.title.as_deref()
     }
 
+    pub fn contains_message(&self, id: MessageId) -> bool {
+        self.messages.ids.contains(&id)
+    }
+
     pub fn messages(&self) -> &[Message] {
         &self.messages.rows
     }

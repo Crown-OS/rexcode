@@ -2,9 +2,22 @@ use crate::{CommandId, ConversationId, MessageId, ProtocolVersion, Sequence};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Command {
-    CreateConversation { title: String },
-    SendMessage { message_id: MessageId, text: String },
-    Interrupt { target: CommandId },
+    CreateConversation {
+        title: String,
+    },
+    SendMessage {
+        message_id: MessageId,
+        text: String,
+    },
+    /// First turn of a fork. Keep the inherited prompt out of the new message.
+    ContinueFork {
+        message_id: MessageId,
+        text: String,
+        history: String,
+    },
+    Interrupt {
+        target: CommandId,
+    },
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]

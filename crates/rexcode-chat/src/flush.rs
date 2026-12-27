@@ -152,7 +152,27 @@ impl ChatStore {
         if claimed == 0 {
             return Ok(());
         }
-        let message = request::send_message(head.command_id, head.chat, head.text.clone())?;
+        let message = if state.messages().is_empty() && self.chat(head.chat)?.forked_from.is_some()
+        {
+            use std::fmt::Write;
+            let mut history = String::new();
+            for row in self.history(head.chat)? {
+                let role = if row.assistant { "Assistant" } else { "User" };
+                writeln!(history, "{role}: {}", row.text)?;
+            }
+            Request::Submit(rexcode_protocol::CommandEnvelope {
+                version: rexcode_protocol::PROTOCOL_VERSION,
+                id: head.command_id,
+                conversation: head.chat,
+                command: rexcode_protocol::Command::ContinueFork {
+                    message_id: head.command_id.to_string().parse()?,
+                    text: head.text.clone(),
+                    history,
+                },
+            })
+        } else {
+            request::send_message(head.command_id, head.chat, head.text.clone())?
+        };
         match transport.send(&message)? {
             Response::Error(message) => {
                 report.blocked = Some(self.block(head.command_id, &message)?);

@@ -88,7 +88,10 @@ impl Transport for Daemon {
                                 outcome: Outcome::Succeeded,
                             })?;
                         }
-                        Command::SendMessage { message_id, text } => {
+                        Command::SendMessage { message_id, text }
+                        | Command::ContinueFork {
+                            message_id, text, ..
+                        } => {
                             journal.append(Event::MessageAppended {
                                 message_id: *message_id,
                                 text: text.clone(),

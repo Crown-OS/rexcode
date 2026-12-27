@@ -119,6 +119,13 @@ impl ChatStore {
                 params![child, new_id()?.to_string()],
             )?;
         }
+        if !open.is_empty()
+            && let Some(cancelled) = load(&transaction, chat)?
+            && let Some(parent) = load(&transaction, cancelled.parent)?
+            && let Some(reply) = parent.result
+        {
+            complete_if_idle(&transaction, parent.child, &reply)?;
+        }
         transaction.commit()?;
         open.iter().map(|child| Ok(child.parse()?)).collect()
     }
@@ -141,6 +148,11 @@ pub(crate) fn complete_if_idle(
     )?;
     if delegation.status == DelegationStatus::Open && !busy {
         hand_over(connection, &delegation, new_id()?, reply)?;
+    } else if delegation.status == DelegationStatus::Open {
+        connection.execute(
+            "UPDATE delegations SET result=?2 WHERE child=?1",
+            params![child.to_string(), reply],
+        )?;
     }
     Ok(())
 }

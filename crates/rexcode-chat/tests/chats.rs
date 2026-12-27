@@ -44,7 +44,12 @@ fn fork_stops_at_the_last_completed_turn() -> Result<()> {
 
     // A fork of a fork keeps the inherited history.
     store.enqueue(fork, "three")?;
+    let id = store.queue(fork)?[0].command_id;
     turn(&mut store, &daemon, fork, "third", Outcome::Succeeded)?;
+    assert!(
+        matches!(&daemon.state(fork)?.command(id).ok_or_else(|| anyhow::anyhow!("missing turn"))?.command,
+        rexcode_protocol::Command::ContinueFork {history, ..} if history == "User: one\nAssistant: first\n")
+    );
     let again: ConversationId = new_id()?.to_string().parse()?;
     store.fork(&daemon.state(fork)?, None, again, "again")?;
     assert_eq!(texts(&store, again)?, ["one", "first", "three", "third"]);
@@ -176,5 +181,21 @@ fn command_line_round_trip() -> Result<()> {
     ensure!(run(&["flush", &id]).is_err());
     ensure!(run(&["list", "--turn"]).is_err());
     ensure!(run(&["nonsense"]).is_err());
+    Ok(())
+}
+
+#[test]
+fn cancelling_the_last_child_delivers_the_deferred_reply() -> Result<()> {
+    let (_directory, mut store) = store()?;
+    let daemon = Daemon::default();
+    let parent = chat(&mut store, "parent")?;
+    let child = store.delegate(parent, "split")?;
+    let grandchild = store.delegate(child, "part")?;
+    turn(&mut store, &daemon, child, "finished", Outcome::Succeeded)?;
+    store.cancel(grandchild)?;
+    store.cancel(grandchild)?;
+    let results = store.queue(parent)?;
+    assert_eq!(results.len(), 1);
+    assert!(results[0].text.ends_with("finished"));
     Ok(())
 }

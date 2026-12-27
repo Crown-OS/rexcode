@@ -4,7 +4,8 @@ use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, TransactionBehavior};
 
 /// Applied in order; released entries must never change.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE chats (
         id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
@@ -51,7 +52,9 @@ const MIGRATIONS: &[&str] = &["
         status TEXT NOT NULL,
         result TEXT
     ) STRICT;
-"];
+",
+    "CREATE INDEX history_order ON history(chat, position);",
+];
 
 pub(crate) fn prepare(connection: &mut Connection) -> Result<()> {
     connection.busy_timeout(Duration::from_secs(5))?;
