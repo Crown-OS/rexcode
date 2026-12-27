@@ -80,6 +80,21 @@ def license_files(package):
         declared = directory / package["license_file"]
         if declared.is_file():
             found.add(declared)
+    if not found and directory.parent.name == "crownui" and (directory.parent / "Cargo.toml").exists():
+        found.update(directory.parent.glob("LICENSE-*"))
+    if not found:
+        # Exact crate revisions from Cargo's .cargo_vcs_info.json.
+        source = {
+            ("accesskit", "0.25.2"): "accesskit-f3026222",
+            ("accesskit_atspi_common", "0.21.2"): "accesskit-6d0a5fef",
+            ("accesskit_unix", "0.24.2"): "accesskit-6d0a5fef",
+            ("accesskit_consumer", "0.39.3"): "accesskit-6d0a5fef",
+            ("blinc_icons", "0.5.1"): "Blinc-4e0cfe76",
+            ("taffy", "0.14.0"): "taffy-77f38568",
+            ("impellers", "0.4.3"): "impellers-4aa4d8d6",
+        }.get((package["name"], package["version"]))
+        if source:
+            found.add(PACKAGING / "licenses" / f"{source}.txt")
     return sorted(found)
 
 

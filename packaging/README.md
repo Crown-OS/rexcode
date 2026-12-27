@@ -35,3 +35,11 @@ dynamic library dependencies. Use a locally built archive. The smoke test runs
 its installer in a temporary home, starts six concurrent mock chats, backs up
 the live store, reinstalls, rolls back, restores, checks all six histories and
 uninstalls. It never registers a service or contacts a provider.
+
+The desktop builder uses the CrownUI workspace license files and supplemental
+texts in `packaging/licenses` where crates omit them. AccessKit, Blinc and
+Taffy texts are from the Git revisions recorded in their crates. The Impellers
+crate declares MIT but omits a license file, so its notice identifies the
+source and reproduces the standard terms. Review attribution before publishing.
+Include the matching Flutter engine's `sky_engine/LICENSE` from the URL in
+`target/.impeller_cache/linux_x64/LICENSE.sdk.md` under the desktop workspace.
