@@ -1,0 +1,42 @@
+//! IDs of the chats this desktop knows about. The protocol cannot list them.
+//! Titles and messages are always read from the daemon.
+
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use anyhow::Context;
+use rexcode_protocol::ConversationId;
+
+#[derive(Debug)]
+pub struct Index {
+    path: PathBuf,
+}
+
+impl Index {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    /// A missing file is an empty index. A damaged one is an error.
+    pub fn load(&self) -> anyhow::Result<Vec<ConversationId>> {
+        let bytes = match fs::read(&self.path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error).context("cannot read the chat list"),
+        };
+        serde_json::from_slice(&bytes)
+            .with_context(|| format!("invalid chat list {}", self.path.display()))
+    }
+
+    /// Replaces the file atomically.
+    pub fn save(&self, ids: &[ConversationId]) -> anyhow::Result<()> {
+        let parent = self.path.parent().unwrap_or(Path::new("."));
+        fs::create_dir_all(parent).context("cannot create the state directory")?;
+        let temporary = self.path.with_extension("tmp");
+        let mut file = fs::File::create(&temporary).context("cannot write the chat list")?;
+        file.write_all(&serde_json::to_vec(ids)?)?;
+        file.sync_all()?;
+        fs::rename(&temporary, &self.path).context("cannot replace the chat list")
+    }
+}

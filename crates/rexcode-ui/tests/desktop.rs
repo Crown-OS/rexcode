@@ -1,0 +1,237 @@
+//! Drives the real views without a window, through their semantic tree. The
+//! daemon is a test double behind the same transport the desktop uses.
+
+use std::sync::{Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, anyhow, bail, ensure};
+use crownui::ext::Ui;
+use crownui::prelude::Size;
+use rexcode_protocol::*;
+use rexcode_ui::Controller;
+use rexcode_ui::index::Index;
+use rexcode_ui::worker::Transport;
+use semantics::{Role, SemanticId, UiAction};
+use view::{TaskExecutor, TaskFuture, TaskId};
+
+/// Accepts every command. A message starts a turn that stays running.
+struct Daemon {
+    events: Mutex<Vec<EventEnvelope>>,
+    commands: mpsc::Sender<Command>,
+}
+
+impl Transport for Daemon {
+    fn send(&self, request: &Request) -> anyhow::Result<Response> {
+        let mut events = self.events.lock().map_err(|_| anyhow!("poisoned"))?;
+        match request {
+            Request::Submit(envelope) => {
+                self.commands.send(envelope.command.clone())?;
+                let mut added = Vec::new();
+                match &envelope.command {
+                    Command::CreateConversation { title } => {
+                        added.push(Event::ConversationCreated {
+                            title: title.clone(),
+                        });
+                    }
+                    Command::SendMessage { message_id, text } => {
+                        added.push(Event::CommandAccepted {
+                            command_id: envelope.id,
+                            command: envelope.command.clone(),
+                        });
+                        added.push(Event::MessageAppended {
+                            message_id: *message_id,
+                            text: text.clone(),
+                        });
+                    }
+                    _ => {}
+                }
+                for event in added {
+                    let sequence = Sequence(events.len() as u64 + 1);
+                    events.push(EventEnvelope {
+                        version: PROTOCOL_VERSION,
+                        conversation: envelope.conversation,
+                        sequence,
+                        event,
+                    });
+                }
+                Ok(Response::Submitted(Submission::Accepted(Receipt {
+                    command_id: envelope.id,
+                    sequence: Sequence(events.len() as u64),
+                })))
+            }
+            Request::Subscribe { after, .. } => {
+                let new = events.iter().filter(|e| e.sequence > *after);
+                Ok(Response::Replay(Replay::Events(new.cloned().collect())))
+            }
+        }
+    }
+}
+
+struct Timers(mpsc::Sender<TaskId>);
+
+impl TaskExecutor for Timers {
+    fn spawn(&mut self, id: TaskId, _future: TaskFuture) {
+        let _ = self.0.send(id);
+    }
+
+    fn cancel(&mut self, _id: TaskId) {}
+}
+
+struct Desktop {
+    ui: Ui,
+    timers: mpsc::Receiver<TaskId>,
+    frames: u8,
+}
+
+impl Desktop {
+    fn start(
+        connect: impl FnOnce() -> anyhow::Result<Controller> + 'static,
+    ) -> anyhow::Result<Self> {
+        let mut ui = Ui::new(rexcode_ui::ui::root(connect));
+        let (sender, timers) = mpsc::channel();
+        ui.set_task_executor(Box::new(Timers(sender)));
+        let mut desktop = Self {
+            ui,
+            timers,
+            frames: 0,
+        };
+        desktop.tick()?;
+        Ok(desktop)
+    }
+
+    /// Fires the view's pending timer.
+    fn tick(&mut self) -> anyhow::Result<()> {
+        let id = self.timers.try_recv().context("no timer is scheduled")?;
+        self.ui.complete_task(id, Box::new(()));
+        Ok(())
+    }
+
+    /// Every named node in reading order.
+    fn nodes(&mut self) -> Vec<(SemanticId, Role, String)> {
+        // Without frames, a resize is what marks the semantic tree stale.
+        self.frames ^= 1;
+        let size = 800.0 + f32::from(self.frames);
+        self.ui.set_viewport(Size::new(size, size));
+        let tree = self.ui.semantic_tree();
+        let mut stack: Vec<SemanticId> = tree.root().into_iter().collect();
+        let mut found = Vec::new();
+        while let Some(id) = stack.pop() {
+            if let Some(node) = tree.get(id) {
+                if let Some(name) = &node.name {
+                    found.push((id, node.role, name.clone()));
+                }
+                stack.extend(node.children.iter().rev().copied());
+            }
+        }
+        found
+    }
+
+    fn shows(&mut self, text: &str) -> bool {
+        self.nodes().iter().any(|(_, _, name)| name.contains(text))
+    }
+
+    fn find(&mut self, role: Role, name: &str) -> anyhow::Result<SemanticId> {
+        self.nodes()
+            .into_iter()
+            .find(|(_, found, label)| *found == role && label == name)
+            .map(|(id, _, _)| id)
+            .with_context(|| format!("no {name}"))
+    }
+
+    fn click(&mut self, name: &str) -> anyhow::Result<()> {
+        let id = self.find(Role::Button, name)?;
+        self.ui.perform(id, &UiAction::Click)?;
+        Ok(())
+    }
+
+    fn type_into(&mut self, field: &str, text: &str) -> anyhow::Result<()> {
+        let id = self.find(Role::TextField, field)?;
+        self.ui
+            .perform(id, &UiAction::TypeText { text: text.into() })?;
+        Ok(())
+    }
+
+    fn wait_for(&mut self, text: &str) -> anyhow::Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !self.shows(text) {
+            ensure!(Instant::now() < deadline, "never showed {text}");
+            std::thread::sleep(Duration::from_millis(5));
+            self.tick()?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn creates_a_chat_sends_and_offers_interrupt() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let index = Index::new(directory.path().join("list.json"));
+    let (commands, sent) = mpsc::channel();
+    let daemon = Daemon {
+        events: Mutex::new(Vec::new()),
+        commands,
+    };
+    let mut desktop = Desktop::start(move || Controller::new(daemon, index, None))?;
+    assert!(desktop.shows("No run loaded"));
+
+    desktop.click("Chats")?;
+    assert!(desktop.shows("Select a chat"));
+    desktop.type_into("New chat title", "Parser work")?;
+    desktop.click("New chat")?;
+    desktop.wait_for("No messages yet.")?;
+    assert!(desktop.shows("Parser work"));
+    assert!(matches!(
+        sent.recv_timeout(Duration::from_secs(5))?,
+        Command::CreateConversation { title } if title == "Parser work"
+    ));
+
+    assert!(desktop.click("Send").is_err(), "an empty draft cannot send");
+    desktop.type_into("Message", "hello there")?;
+    desktop.click("Send")?;
+    desktop.wait_for("Assistant is working")?;
+    assert!(desktop.shows("hello there"));
+    assert!(matches!(
+        sent.recv_timeout(Duration::from_secs(5))?,
+        Command::SendMessage { text, .. } if text == "hello there"
+    ));
+
+    desktop.click("Interrupt")?;
+    assert!(matches!(
+        sent.recv_timeout(Duration::from_secs(5))?,
+        Command::Interrupt { .. }
+    ));
+    Ok(())
+}
+
+struct Offline;
+
+impl Transport for Offline {
+    fn send(&self, _request: &Request) -> anyhow::Result<Response> {
+        bail!("daemon offline")
+    }
+}
+
+#[test]
+fn a_failed_submission_offers_retry_and_discard() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let index = Index::new(directory.path().join("list.json"));
+    let mut desktop = Desktop::start(move || Controller::new(Offline, index, None))?;
+    desktop.click("Chats")?;
+    desktop.type_into("New chat title", "Lost")?;
+    desktop.click("New chat")?;
+    desktop.wait_for("Not confirmed: daemon offline")?;
+    desktop.click("Retry")?;
+    desktop.wait_for("Not confirmed: daemon offline")?;
+    desktop.click("Discard")?;
+    assert!(desktop.click("Retry").is_err());
+    Ok(())
+}
+
+#[test]
+fn switches_theme_and_reports_a_failed_start() -> anyhow::Result<()> {
+    let mut desktop = Desktop::start(|| bail!("no runtime directory"))?;
+    assert!(desktop.shows("Rexcode could not start: no runtime directory"));
+    desktop.click("Use dark theme")?;
+    desktop.click("Use light theme")?;
+    Ok(())
+}

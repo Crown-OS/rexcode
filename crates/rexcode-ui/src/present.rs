@@ -1,0 +1,292 @@
+//! What the views show, derived from a [`Controller`]. Plain values that can be
+//! compared, so that only changes reach the toolkit.
+
+use rexcode_protocol::{CommandId, ConversationId, MessageId, Outcome};
+
+use crate::Controller;
+use crate::model::{Author, Conversation, Row, Screen};
+use crate::tasks::{Dashboard, Status, Task};
+
+/// One row of the sidebar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatItem {
+    pub id: ConversationId,
+    pub title: String,
+    /// Empty when there is nothing to report.
+    pub status: &'static str,
+    pub selected: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EntryKey {
+    Message(MessageId),
+    Notice(CommandId),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Speaker {
+    You,
+    Assistant,
+    Notice,
+}
+
+/// One row of the transcript.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub key: EntryKey,
+    pub speaker: Speaker,
+    pub text: String,
+    /// Text the daemon never added, offered back to the composer.
+    pub unsent: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskCard {
+    /// The position keeps list keys unique if a run file repeats an ID.
+    pub position: usize,
+    pub id: String,
+    pub title: String,
+    pub status: &'static str,
+    /// One line for each field the run file reports.
+    pub details: String,
+    pub conversation: Option<ConversationId>,
+}
+
+/// Everything outside the lists and the composer text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Chrome {
+    pub screen: Screen,
+    pub selected: Option<ConversationId>,
+    pub heading: String,
+    /// Shown instead of an empty transcript.
+    pub transcript_hint: &'static str,
+    pub can_send: bool,
+    pub can_interrupt: bool,
+    /// Progress of the selected chat, or empty.
+    pub activity: &'static str,
+    pub submission_error: Option<String>,
+    pub sync_error: Option<String>,
+    pub error: Option<String>,
+    /// Task counts for the dashboard header.
+    pub summary: String,
+    /// Shown instead of an empty task list.
+    pub board_message: String,
+}
+
+#[derive(Debug, Default)]
+pub struct Snapshot {
+    pub chrome: Chrome,
+    pub chats: Vec<ChatItem>,
+    pub entries: Vec<Entry>,
+    pub tasks: Vec<TaskCard>,
+    pub draft: String,
+}
+
+impl Snapshot {
+    pub fn of(controller: &Controller) -> Self {
+        let model = controller.model();
+        let selected = model.selected();
+        let chats = model
+            .conversation_ids()
+            .iter()
+            .filter_map(|id| {
+                let conversation = model.conversation(*id)?;
+                Some(ChatItem {
+                    id: *id,
+                    title: title(conversation),
+                    status: list_status(conversation),
+                    selected: selected == Some(*id),
+                })
+            })
+            .collect();
+
+        let mut chrome = Chrome {
+            screen: model.screen,
+            selected,
+            error: controller.error().map(str::to_owned),
+            ..Chrome::default()
+        };
+        let mut entries = Vec::new();
+        let mut draft = String::new();
+        if let Some(conversation) = selected.and_then(|id| model.conversation(id)) {
+            entries = conversation.rows().into_iter().map(entry).collect();
+            draft = conversation.draft().to_owned();
+            chrome.heading = title(conversation);
+            chrome.can_send = conversation.can_send();
+            chrome.can_interrupt = conversation.can_interrupt();
+            chrome.activity = if conversation.is_sending() {
+                "Sending…"
+            } else if conversation.running_turn().is_some() {
+                "Assistant is working…"
+            } else {
+                ""
+            };
+            chrome.submission_error = conversation.submission_error().map(str::to_owned);
+            chrome.sync_error = conversation.sync_error().map(str::to_owned);
+            chrome.transcript_hint = if !entries.is_empty() {
+                ""
+            } else if conversation.loaded() {
+                "No messages yet."
+            } else {
+                "Waiting for the daemon…"
+            };
+        }
+        if model.screen == Screen::Dashboard {
+            chrome.heading = "Dashboard".into();
+        } else if selected.is_none() {
+            chrome.heading = "Chats".into();
+        }
+
+        let tasks = match controller.dashboard() {
+            Dashboard::NoRun => {
+                chrome.board_message =
+                    "No run loaded. Set REXCODE_RUN_PATH to a run file to see its tasks.".into();
+                Vec::new()
+            }
+            Dashboard::Unreadable(error) => {
+                chrome.board_message = format!("The run file could not be read.\n{error}");
+                Vec::new()
+            }
+            Dashboard::Loaded(tasks) => {
+                if tasks.is_empty() {
+                    chrome.board_message = "The run has no tasks.".into();
+                }
+                chrome.summary = summary(tasks);
+                tasks
+                    .iter()
+                    .enumerate()
+                    .map(|(position, task)| card(position, task))
+                    .collect()
+            }
+        };
+
+        Self {
+            chrome,
+            chats,
+            entries,
+            tasks,
+            draft,
+        }
+    }
+}
+
+fn title(conversation: &Conversation) -> String {
+    match conversation.title() {
+        Some(title) => title.to_owned(),
+        None if conversation.submission_error().is_some() => "Not created".into(),
+        None if conversation.loaded() => "Untitled chat".into(),
+        None => "Loading…".into(),
+    }
+}
+
+fn list_status(conversation: &Conversation) -> &'static str {
+    if conversation.submission_error().is_some() {
+        "Not confirmed"
+    } else if conversation.running_turn().is_some() {
+        "Working…"
+    } else {
+        ""
+    }
+}
+
+fn entry(row: Row<'_>) -> Entry {
+    match row {
+        Row::Message { id, author, text } => Entry {
+            key: EntryKey::Message(id),
+            speaker: match author {
+                Author::User => Speaker::You,
+                Author::Assistant => Speaker::Assistant,
+            },
+            text: text.to_owned(),
+            unsent: None,
+        },
+        Row::Notice {
+            command,
+            outcome,
+            unsent,
+        } => {
+            let mut text = match outcome {
+                Outcome::Succeeded => "Done".to_owned(),
+                Outcome::Failed(failure) => format!("Failed: {}", failure.message),
+                Outcome::Cancelled => "Interrupted".to_owned(),
+                Outcome::Unresolved { reason } => format!(
+                    "Outcome unknown: {reason}\nIt may have completed. Check before sending again."
+                ),
+            };
+            if let Some(unsent) = unsent {
+                text.push_str("\n\nNot added to the chat:\n");
+                text.push_str(unsent);
+            }
+            Entry {
+                key: EntryKey::Notice(command),
+                speaker: Speaker::Notice,
+                text,
+                unsent: unsent.map(str::to_owned),
+            }
+        }
+    }
+}
+
+fn status_label(status: Status) -> &'static str {
+    match status {
+        Status::Pending => "Pending",
+        Status::Ready => "Ready",
+        Status::Running => "Running",
+        Status::Review => "In review",
+        Status::Blocked => "Blocked",
+        Status::Integrated => "Integrated",
+        Status::Verified => "Verified",
+    }
+}
+
+fn summary(tasks: &[Task]) -> String {
+    let mut parts = vec![match tasks.len() {
+        1 => "1 task".to_owned(),
+        count => format!("{count} tasks"),
+    }];
+    for status in [
+        Status::Running,
+        Status::Review,
+        Status::Blocked,
+        Status::Verified,
+    ] {
+        let count = tasks.iter().filter(|task| task.status == status).count();
+        if count > 0 {
+            parts.push(format!("{count} {}", status_label(status).to_lowercase()));
+        }
+    }
+    parts.join(" · ")
+}
+
+fn card(position: usize, task: &Task) -> TaskCard {
+    let mut details = Vec::new();
+    let mut field = |name: &str, value: &Option<String>| {
+        if let Some(value) = value {
+            details.push(format!("{name}: {value}"));
+        }
+    };
+    field("Waiting for input", &task.pending_input);
+    field("Owner", &task.owner);
+    field("Agent", &task.agent);
+    field("Worktree", &task.worktree);
+    field("Tests", &task.tests);
+    field("Merge", &task.merge);
+    if !task.dependencies.is_empty() {
+        details.push(format!("Depends on: {}", task.dependencies.join(", ")));
+    }
+    match task.critiques.as_deref() {
+        Some([]) => details.push("Critiques: none".into()),
+        Some(critiques) => {
+            details.extend(critiques.iter().map(|text| format!("Critique: {text}")));
+        }
+        None => {}
+    }
+    TaskCard {
+        position,
+        id: task.id.clone(),
+        title: task.title.clone(),
+        status: status_label(task.status),
+        details: details.join("\n"),
+        conversation: task.conversation,
+    }
+}

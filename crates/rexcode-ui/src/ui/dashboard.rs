@@ -1,0 +1,99 @@
+//! Tasks of the current run.
+
+use crownui::prelude::*;
+
+use super::theme::tone;
+use super::{App, accented};
+use crate::Controller;
+use crate::present::TaskCard;
+
+pub(super) fn view(app: App) -> impl View {
+    let ui = app.ui;
+    let reload = app.clone();
+    let list = variable_list(ui.tasks, task_key, 120.0, {
+        let app = app.clone();
+        move |_, item| card(app.clone(), item)
+    })
+    .flex_1()
+    .min_h(0.0);
+
+    vstack((
+        hstack((
+            text(bind(move |rt| ui.chrome.with(rt, |c| c.summary.clone())))
+                .text_color(tone(ui.scheme, |p| p.muted))
+                .flex_1()
+                .min_w(0.0),
+            button("Reload")
+                .bg(tone(ui.scheme, |p| p.raised))
+                .on_click(move |cx, _| reload.act(cx, Controller::reload_dashboard)),
+        ))
+        .items_center()
+        .gap(8.0),
+        text(bind(move |rt| {
+            ui.chrome.with(rt, |c| c.board_message.clone())
+        }))
+        .text_color(tone(ui.scheme, |p| p.muted)),
+        list,
+    ))
+    .items_stretch()
+    .gap(12.0)
+    .px(20.0)
+    .pb(16.0)
+    .flex_1()
+    .min_h(0.0)
+}
+
+fn task_key(task: &TaskCard) -> (usize, String) {
+    (task.position, task.id.clone())
+}
+
+fn card(app: App, item: Signal<TaskCard>) -> impl View {
+    let ui = app.ui;
+    let open = keyed(
+        move |rt| item.with(rt, |task| task.conversation),
+        move |_, conversation| {
+            let Some(conversation) = conversation else {
+                return vstack(()).display_none().boxed();
+            };
+            let app = app.clone();
+            accented(button("Open chat"), ui.scheme)
+                .self_start()
+                .on_click(move |cx, _| {
+                    app.act(cx, |controller| controller.open(conversation));
+                })
+                .boxed()
+        },
+    );
+    vstack(
+        vstack((
+            hstack((
+                text(bind(move |rt| item.with(rt, |task| task.title.clone())))
+                    .font_semibold()
+                    .flex_1()
+                    .min_w(0.0),
+                text(bind(move |rt| item.with(rt, |task| task.status.to_owned())))
+                    .text_size(12.0)
+                    .px(8.0)
+                    .py(2.0)
+                    .rounded(10.0)
+                    .bg(tone(ui.scheme, |p| p.raised)),
+            ))
+            .items_center()
+            .gap(8.0),
+            text(bind(move |rt| item.with(rt, |task| task.id.clone())))
+                .text_size(11.0)
+                .text_color(tone(ui.scheme, |p| p.muted)),
+            text(bind(move |rt| item.with(rt, |task| task.details.clone()))).leading(1.4),
+            open,
+        ))
+        .items_stretch()
+        .p(14.0)
+        .gap(6.0)
+        .rounded(12.0)
+        .border(1.0)
+        .border_color(tone(ui.scheme, |p| p.border))
+        .bg(tone(ui.scheme, |p| p.surface)),
+    )
+    .items_stretch()
+    .pb(10.0)
+}

@@ -1,0 +1,322 @@
+//! The CrownUI views. They show a [`Snapshot`] and forward actions to the
+//! [`Controller`].
+
+mod chats;
+mod dashboard;
+mod theme;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use crownui::ext::Kind;
+use crownui::kit::{Theme, provide_theme, title_bar_spacer, window_controls};
+use crownui::prelude::*;
+use rexcode_protocol::ConversationId;
+
+use self::theme::tone;
+use crate::Controller;
+use crate::model::Screen;
+use crate::present::{ChatItem, Chrome, Entry, Snapshot, TaskCard};
+
+/// How often daemon updates are collected.
+const TICK: Duration = Duration::from_millis(100);
+/// Ticks between reads of the run file.
+const DASHBOARD_TICKS: u32 = 20;
+
+#[derive(Clone, Copy)]
+struct Signals {
+    scheme: Signal<ColorScheme>,
+    chrome: Signal<Chrome>,
+    chats: Signal<Vec<ChatItem>>,
+    entries: Signal<Vec<Entry>>,
+    tasks: Signal<Vec<TaskCard>>,
+    /// The composer text of the selected chat.
+    draft: Signal<String>,
+    new_title: Signal<String>,
+}
+
+#[derive(Clone)]
+struct App {
+    controller: Rc<RefCell<Option<Controller>>>,
+    ui: Signals,
+}
+
+fn set<T: PartialEq + 'static>(runtime: &mut Runtime, signal: Signal<T>, value: T) {
+    if signal.with_untracked(runtime, |current| *current != value) {
+        signal.set(runtime, value);
+    }
+}
+
+impl App {
+    fn act(&self, cx: &mut Cx, action: impl FnOnce(&mut Controller)) {
+        if let Some(controller) = self.controller.borrow_mut().as_mut() {
+            action(controller);
+        }
+        self.publish(cx);
+    }
+
+    fn publish(&self, cx: &mut Cx) {
+        let snapshot = self.controller.borrow().as_ref().map(Snapshot::of);
+        let Some(snapshot) = snapshot else {
+            return;
+        };
+        set(cx, self.ui.draft, snapshot.draft);
+        set(cx, self.ui.entries, snapshot.entries);
+        set(cx, self.ui.chats, snapshot.chats);
+        set(cx, self.ui.tasks, snapshot.tasks);
+        set(cx, self.ui.chrome, snapshot.chrome);
+    }
+}
+
+/// The root view. `connect` runs on the first timer tick rather than during
+/// the build, because it starts a thread and CrownUI requires that none exist
+/// before its event loop runs.
+pub fn root<F>(connect: F) -> impl View
+where
+    F: FnOnce() -> anyhow::Result<Controller> + 'static,
+{
+    component(move |cx| {
+        let scheme = cx.color_scheme();
+        // The window controls take their colors from the kit theme.
+        let kit = provide_theme(cx, Theme::light());
+        cx.effect(move |runtime| {
+            let theme = match scheme.get(runtime) {
+                ColorScheme::Dark => Theme::dark(),
+                _ => Theme::light(),
+            };
+            kit.set(runtime, theme);
+        });
+        let ui = Signals {
+            scheme,
+            chrome: cx.signal(Chrome {
+                heading: "Dashboard".into(),
+                board_message: "Starting…".into(),
+                ..Chrome::default()
+            }),
+            chats: cx.signal(Vec::new()),
+            entries: cx.signal(Vec::new()),
+            tasks: cx.signal(Vec::new()),
+            draft: cx.signal(String::new()),
+            new_title: cx.signal(String::new()),
+        };
+        let app = App {
+            controller: Rc::new(RefCell::new(None)),
+            ui,
+        };
+        schedule(cx, app.clone(), Some(connect), 0);
+        window(app)
+    })
+}
+
+fn schedule<F>(cx: &mut Cx, app: App, connect: Option<F>, ticks: u32)
+where
+    F: FnOnce() -> anyhow::Result<Controller> + 'static,
+{
+    cx.spawn(async { tokio::time::sleep(TICK).await }, move |cx, ()| {
+        if let Some(connect) = connect {
+            match connect() {
+                Ok(controller) => *app.controller.borrow_mut() = Some(controller),
+                Err(error) => {
+                    let message = format!("Rexcode could not start: {error:#}");
+                    app.ui.chrome.update(cx, |chrome| {
+                        chrome.board_message.clone_from(&message);
+                        chrome.error = Some(message);
+                    });
+                    return;
+                }
+            }
+        }
+        let mut changed = ticks == 0;
+        if let Some(controller) = app.controller.borrow_mut().as_mut() {
+            changed |= controller.tick();
+            if ticks % DASHBOARD_TICKS == DASHBOARD_TICKS - 1 {
+                let old = controller.dashboard().clone();
+                controller.reload_dashboard();
+                changed |= &old != controller.dashboard();
+            }
+        }
+        if changed {
+            app.publish(cx);
+        }
+        schedule(cx, app, None::<F>, ticks.wrapping_add(1));
+    });
+}
+
+fn window(app: App) -> impl View {
+    let ui = app.ui;
+    let main = vstack((
+        hstack((
+            text(bind(move |rt| ui.chrome.with(rt, |c| c.heading.clone())))
+                .text_size(16.0)
+                .font_semibold()
+                .truncate()
+                .min_w(0.0),
+            title_bar_spacer(),
+            window_controls(),
+        ))
+        .items_center()
+        .gap(8.0)
+        .pl(20.0)
+        .min_h(48.0)
+        .shrink(0.0),
+        banner(ui, |chrome| chrome.error.clone()),
+        keyed(move |rt| ui.chrome.with(rt, |c| c.screen), {
+            let app = app.clone();
+            move |_, screen| match screen {
+                Screen::Dashboard => dashboard::view(app.clone()).boxed(),
+                Screen::Chats => chats::view(app.clone()).boxed(),
+            }
+        })
+        .flex_1()
+        .min_h(0.0),
+    ))
+    .items_stretch()
+    .flex_1()
+    .min_w(0.0);
+
+    hstack((sidebar(app), main))
+        .items_stretch()
+        .bg(tone(ui.scheme, |p| p.window))
+        .text_color(tone(ui.scheme, |p| p.text))
+}
+
+fn sidebar(app: App) -> impl View {
+    let ui = app.ui;
+    let create = {
+        let app = app.clone();
+        move |cx: &mut Cx| {
+            let title = ui.new_title.get(cx);
+            if title.trim().is_empty() {
+                return;
+            }
+            ui.new_title.set(cx, String::new());
+            app.act(cx, |controller| controller.create(&title));
+        }
+    };
+    let submit = create.clone();
+    let list = variable_list(ui.chats, chat_key, 52.0, {
+        let app = app.clone();
+        move |_, item| chat_row(app.clone(), item)
+    })
+    .flex_1()
+    .min_h(0.0);
+
+    vstack((
+        text("Rexcode").text_size(20.0).font_bold().p(8.0),
+        nav(app.clone(), "Dashboard", Screen::Dashboard),
+        nav(app, "Chats", Screen::Chats),
+        divider(),
+        text_field(ui.new_title, "New chat title")
+            .label("New chat title")
+            .w_full()
+            .on_submit(move |cx, _| submit(cx)),
+        accented(button("New chat"), ui.scheme)
+            .disabled(bind(move |rt| {
+                ui.new_title.with(rt, |title| title.trim().is_empty())
+            }))
+            .on_click(move |cx, _| create(cx)),
+        list,
+        button(bind(move |rt| match ui.scheme.get(rt) {
+            ColorScheme::Dark => "Use light theme".to_owned(),
+            _ => "Use dark theme".to_owned(),
+        }))
+        .bg(tone(ui.scheme, |p| p.raised))
+        .on_click(move |cx, _| {
+            let next = match ui.scheme.get(cx) {
+                ColorScheme::Dark => ColorScheme::Light,
+                _ => ColorScheme::Dark,
+            };
+            ui.scheme.set(cx, next);
+        }),
+    ))
+    .items_stretch()
+    .w(256.0)
+    .shrink(0.0)
+    .p(12.0)
+    .gap(8.0)
+    .bg(tone(ui.scheme, |p| p.sidebar))
+}
+
+fn nav(app: App, label: &'static str, screen: Screen) -> impl View {
+    let ui = app.ui;
+    button(label)
+        .justify_start()
+        .py(8.0)
+        .bg(bind(move |rt| {
+            let palette = theme::palette(ui.scheme.get(rt));
+            if ui.chrome.with(rt, |c| c.screen) == screen {
+                palette.raised
+            } else {
+                palette.sidebar
+            }
+        }))
+        .on_click(move |cx, _| app.act(cx, |controller| controller.show(screen)))
+}
+
+fn chat_key(item: &ChatItem) -> ConversationId {
+    item.id
+}
+
+fn chat_row(app: App, item: Signal<ChatItem>) -> impl View {
+    let ui = app.ui;
+    vstack(
+        vstack((
+            text(bind(move |rt| item.with(rt, |i| i.title.clone()))).truncate(),
+            text(bind(move |rt| item.with(rt, |i| i.status.to_owned())))
+                .text_size(11.0)
+                .text_color(tone(ui.scheme, |p| p.muted)),
+        ))
+        .items_stretch()
+        .px(10.0)
+        .py(6.0)
+        .gap(2.0)
+        .rounded(8.0)
+        .bg(bind(move |rt| {
+            let palette = theme::palette(ui.scheme.get(rt));
+            if item.with(rt, |i| i.selected) {
+                palette.raised
+            } else {
+                palette.sidebar
+            }
+        }))
+        .on_click(move |cx, _| {
+            let id = item.with_untracked(cx, |i| i.id);
+            app.act(cx, |controller| controller.open(id));
+        }),
+    )
+    .items_stretch()
+    .pb(4.0)
+}
+
+/// The main action of a form, in the accent color.
+fn accented<K: Kind>(button: Element<K>, scheme: Signal<ColorScheme>) -> Element<K> {
+    button
+        .bg(tone(scheme, |p| p.accent))
+        .text_color(tone(scheme, |p| p.on_accent))
+        .when_disabled(|style| style.opacity(0.45))
+}
+
+/// A warning that takes no space while there is nothing to say.
+fn banner(ui: Signals, message: fn(&Chrome) -> Option<String>) -> impl View {
+    keyed(
+        move |rt| ui.chrome.with(rt, |c| message(c).is_some()),
+        move |_, shown| {
+            if !shown {
+                return vstack(()).display_none().boxed();
+            }
+            vstack(text(bind(move |rt| {
+                ui.chrome.with(rt, |c| message(c).unwrap_or_default())
+            })))
+            .items_stretch()
+            .mx(20.0)
+            .mb(8.0)
+            .p(10.0)
+            .rounded(8.0)
+            .bg(tone(ui.scheme, |p| p.warning))
+            .text_color(tone(ui.scheme, |p| p.on_warning))
+            .boxed()
+        },
+    )
+    .shrink(0.0)
+}

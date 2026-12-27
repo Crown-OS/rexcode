@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+case "${1-}" in ""|--desktop) ;; *) echo "usage: toolkit.sh [--desktop]" >&2; exit 2 ;; esac
 while read -r rev repo; do
   [[ "$rev" =~ ^[0-9a-f]{40}$ && "$repo" =~ ^crown[a-z-]+$ ]]
+  if [[ ${1-} == --desktop && "$repo" == crownui ]]; then
+    rev=8a98985fc24814f55373f2d8ef793ddf827effcc
+  fi
   dest="../$repo"
   if [[ ! -e "$dest" ]]; then
     git init -q "$dest"
