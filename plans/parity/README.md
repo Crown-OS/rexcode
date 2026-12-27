@@ -39,3 +39,18 @@ The desktop draft transfer test follows the empty and append cases in
 `apps/zgx/ui/tests/chat_draft_lift.test.luau`. Rich chat references and paired
 captures remain open. The Rust transcript uses local indexes for IDs and replies,
 informed by the lookup tables in `crates/client/src/session/transcript.rs`.
+
+## Run the focused behavior checks
+
+After building the desktop, use a trusted local zgx executable and the clean
+reference checkout above. The checks were exercised on Linux with zgx 0.4.1.
+
+```sh
+python3 scripts/check-behavior.py --zgx /path/to/zgx
+```
+
+Each pair runs one named Zeron example and one related Rust regression test.
+The runner rejects missing or ambiguous matches. Zeron receives a temporary
+profile and a minimal environment. Only use trusted code as the profile does
+not isolate filesystem access. The assertions differ between products. A
+passing pair provides behavioral evidence and leaves visual acceptance open.
