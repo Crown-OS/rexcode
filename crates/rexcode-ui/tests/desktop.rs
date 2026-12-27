@@ -258,3 +258,28 @@ fn switches_theme_and_reports_a_failed_start() -> anyhow::Result<()> {
     desktop.click("Use light theme")?;
     Ok(())
 }
+
+#[test]
+fn draft_transfer_preserves_the_destination_through_semantic_actions() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let index = Index::new(directory.path().join("list.json"));
+    let (commands, sent) = mpsc::channel();
+    let daemon = Daemon {
+        events: Mutex::new(Vec::new()),
+        commands,
+    };
+    let mut desktop = Desktop::start(move || Controller::new(daemon, index, None))?;
+    desktop.type_into("New chat title", "Transfer")?;
+    desktop.click("New chat")?;
+    desktop.wait_for("No messages yet.")?;
+    sent.recv_timeout(Duration::from_secs(5))?;
+    assert!(desktop.click("Move draft").is_err());
+    desktop.type_into("Message", "Second")?;
+    desktop.click("Move draft")?;
+    desktop.type_into("Message", "First")?;
+    desktop.click("Insert draft")?;
+    desktop.click("Send")?;
+    assert!(matches!(sent.recv_timeout(Duration::from_secs(5))?,
+        Command::SendMessage { text, .. } if text == "First\n\nSecond"));
+    Ok(())
+}

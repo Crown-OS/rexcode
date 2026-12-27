@@ -4,7 +4,7 @@ apps/zgx/ui/activity_rows_fixture.luau,24bc4b0022c594b7991219324ad79bd29c6cdb23,
 apps/zgx/ui/agent_marks_fixture.luau,5fd23772d71e188286f69a091829dbe858221aad,pending,,
 apps/zgx/ui/auto_access_fixture.luau,a6a1883054062e0b55f3e12fb49689a359126a64,pending,,
 apps/zgx/ui/boundary_fixture.luau,5c67d492c07853d9faf003ce0b0ca5a2b27537c6,pending,,
-apps/zgx/ui/browser_fixture.luau,79adc8c257e4c2d8656011c590f83f48828ff001,pending,,
+apps/zgx/ui/browser_fixture.luau,79adc8c257e4c2d8656011c590f83f48828ff001,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.
 apps/zgx/ui/cargo_fixture.luau,53e2cc4ec7f88a4ec824b8c8c326e976433f5714,pending,,
 apps/zgx/ui/chart_fixture.luau,2ef4830e92e7fffe75c2d134447525ba47c9621b,pending,,
 apps/zgx/ui/chat_fixture.luau,144851581f690c85091928e3049855bfc8562b27,pending,,
@@ -57,10 +57,10 @@ apps/zgx/ui/parity_fixture.luau,1e72a5b58fc45116f15cfdad4557d3f934cf4a8c,pending
 apps/zgx/ui/picker_fixture.luau,02012557e4ddf5e5bfc4e57d6e9038b0ece16023,pending,,
 apps/zgx/ui/picker_sources_fixture.luau,a97f0d33231df1f97522fe63c73a3119580a112b,pending,,
 apps/zgx/ui/picture_aspect_fixture.luau,89e0f0507cec4fb7a81b0e9b8df48a4c41e167a5,pending,,
-apps/zgx/ui/plugin_settings_fixture.luau,f6a63e39a87b0537856cb3d944df25d9ebfb81ff,pending,,
-apps/zgx/ui/plugin_surfaces_fixture.luau,df0b6b9a433d865366d86c1c3b70c8c65a12aa73,pending,,
-apps/zgx/ui/plugins_devices_fixture.luau,dcc8538e4c56c40523839e4b0b72c6e846837cc0,pending,,
-apps/zgx/ui/plugins_fixture.luau,5d7e2aa45f2958a4479d2d5fb04c30a167d93aed,pending,,
+apps/zgx/ui/plugin_settings_fixture.luau,f6a63e39a87b0537856cb3d944df25d9ebfb81ff,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
+apps/zgx/ui/plugin_surfaces_fixture.luau,df0b6b9a433d865366d86c1c3b70c8c65a12aa73,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
+apps/zgx/ui/plugins_devices_fixture.luau,dcc8538e4c56c40523839e4b0b72c6e846837cc0,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
+apps/zgx/ui/plugins_fixture.luau,5d7e2aa45f2958a4479d2d5fb04c30a167d93aed,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
 apps/zgx/ui/private_fixture.luau,9a5733ac207a4f52caaa03218d28cba8d4837014,pending,,
 apps/zgx/ui/provider_groups_fixture.luau,8ab25e11c7a3b8def513a4a2a5e76779f14dcacb,pending,,
 apps/zgx/ui/providers_fixture.luau,5baae05269d4634afd668054c26412915e45e9dd,pending,,
@@ -94,9 +94,9 @@ apps/zgx/ui/ui_errors_fixture.luau,50431e27dd9d4bfdb983aa9d98a02f6451e02f48,pend
 apps/zgx/ui/updates_fixture.luau,5eb62abeb958c97dcc43d62ad82be5d5553c2cee,pending,,
 apps/zgx/ui/v0327_luau_stability_fixture.luau,8c44b5ad5d21e8c25b9c0c93ad054cb4bb314e46,pending,,
 apps/zgx/ui/viewer_fixture.luau,a6b507ab31219d7237b8120e2913643c6ba01dc7,pending,,
-apps/zgx/ui/visuals_fixture.luau,5e8158144c8bb293db04f17e02757897ed3d4495,pending,,
-apps/zgx/ui/visuals_folder_fixture.luau,33e21ee9a68368d267605cfb219fb6101284c172,pending,,
-apps/zgx/ui/visuals_waiting_fixture.luau,45f11df977a7a5a0b9e835cc1d00bb61d167cb97,pending,,
+apps/zgx/ui/visuals_fixture.luau,5e8158144c8bb293db04f17e02757897ed3d4495,excluded,,Programmable 3D visuals excluded.
+apps/zgx/ui/visuals_folder_fixture.luau,33e21ee9a68368d267605cfb219fb6101284c172,excluded,,Programmable 3D visuals excluded.
+apps/zgx/ui/visuals_waiting_fixture.luau,45f11df977a7a5a0b9e835cc1d00bb61d167cb97,excluded,,Programmable 3D visuals excluded.
 apps/zgx/ui/voice_fixture.luau,ce10abe991f931e106861732b788275e3d475b16,pending,,
 apps/zgx/ui/waiting_toasts_fixture.luau,98fb92dc2979c82a895cc788ca71da216ac856d6,pending,,
 apps/zgx/ui/tests/accent_throughout.test.luau,b20f16d69b70e8678cb7b8cb021b214237ed3fcd,pending,,
@@ -109,16 +109,16 @@ apps/zgx/ui/tests/appearance_heavier_text.test.luau,c928bfcb76f8a997cb470ef76c9f
 apps/zgx/ui/tests/appshots.test.luau,d8a698f8ea2553c2670722bd6a0fb7672463a6a3,pending,,
 apps/zgx/ui/tests/attached_chat_card.test.luau,c89072248875d6c71207772d064a60fc6f8c564b,pending,,
 apps/zgx/ui/tests/attachment_mentions.test.luau,b3d6535562da37e0789124c09f04f6e74a2e7b91,pending,,
-apps/zgx/ui/tests/browser_downloads.test.luau,14dfeb605a26b23ae98ad2379ef800448dff9c78,pending,,
-apps/zgx/ui/tests/browser_in_place.test.luau,6365d34205b9ba186694f09743d033370076b079,pending,,
-apps/zgx/ui/tests/browser_load_error.test.luau,f913bc6b6497739eac044b37bc29b43aeab73963,pending,,
-apps/zgx/ui/tests/browser_settings.test.luau,6dc2af599d760a09d0f1e3aee39b0bb33a222144,pending,,
+apps/zgx/ui/tests/browser_downloads.test.luau,14dfeb605a26b23ae98ad2379ef800448dff9c78,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.
+apps/zgx/ui/tests/browser_in_place.test.luau,6365d34205b9ba186694f09743d033370076b079,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.
+apps/zgx/ui/tests/browser_load_error.test.luau,f913bc6b6497739eac044b37bc29b43aeab73963,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.
+apps/zgx/ui/tests/browser_settings.test.luau,6dc2af599d760a09d0f1e3aee39b0bb33a222144,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.
 apps/zgx/ui/tests/card_seed.test.luau,234d3df3a82adb675ba7c9f161fb1ca0747262ba,pending,,
 apps/zgx/ui/tests/chart_hover.test.luau,60f81c6bca302a68bc15110f315a05137048404f,pending,,
 apps/zgx/ui/tests/chat_actions.test.luau,f5b2f6ff1d1d7c8149e8e0db3914f5f290f71777,pending,,
 apps/zgx/ui/tests/chat_catalog_device.test.luau,0d69ab9adda6ae0cd7fc4617092069b999df45ae,pending,,
 apps/zgx/ui/tests/chat_comments.test.luau,a15d22924e463fb66929176b6def6a229f40e517,pending,,
-apps/zgx/ui/tests/chat_draft_lift.test.luau,dd449852b6a8cd6258b101efcc4a06eed41adc59,pending,,
+apps/zgx/ui/tests/chat_draft_lift.test.luau,dd449852b6a8cd6258b101efcc4a06eed41adc59,mapped,"lines 6, 28 and 37",See draft-transfer.md for text coverage and outstanding chat reference chips.
 apps/zgx/ui/tests/chat_drop.test.luau,d316419e5e180b6bd8dfa07ce2e46f136f7061e4,pending,,
 apps/zgx/ui/tests/chat_find.test.luau,b6e297358106a9920060b75a5c839dd8301897ea,pending,,
 apps/zgx/ui/tests/chat_fixture_host.test.luau,b02147e762fc66c6a58c99bc2b0f62d6ad197d5b,pending,,
@@ -133,13 +133,13 @@ apps/zgx/ui/tests/chat_tasks.test.luau,19aa776dc29d82dd137cce777fcb4e3e4b5d444e,
 apps/zgx/ui/tests/chat_thought.test.luau,98ee71ea046a0cc0a03fb47c6c5eb6ca6a990557,pending,,
 apps/zgx/ui/tests/chat_warm.test.luau,682b84caa165f40f2e619d3ae4c95884584415cf,pending,,
 apps/zgx/ui/tests/chat_where.test.luau,1711da9baacbd9ec9035d7864d33f92b44bf16be,pending,,
-apps/zgx/ui/tests/chat_where_cloud.test.luau,821360f847fec46d2d8886be6f25c7fabde5265f,pending,,
-apps/zgx/ui/tests/chat_where_cloud_any.test.luau,d2559460b8738682beb7d7632708d7aaa511dd7a,pending,,
+apps/zgx/ui/tests/chat_where_cloud.test.luau,821360f847fec46d2d8886be6f25c7fabde5265f,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
+apps/zgx/ui/tests/chat_where_cloud_any.test.luau,d2559460b8738682beb7d7632708d7aaa511dd7a,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/chimes.test.luau,d5ea24f0aca00788329da88e618efeddb14b677b,pending,,
 apps/zgx/ui/tests/chips.test.luau,b9273c4c32bbb7e92ae497fce5bfab1eaeb2536d,pending,,
-apps/zgx/ui/tests/cloud_billing.test.luau,d8925b52c3683316928d1d8faa5da1f757ee667f,pending,,
-apps/zgx/ui/tests/cloud_github_accounts.test.luau,c1deb70e83a920b6a1f535b13c3216096866d6a9,pending,,
-apps/zgx/ui/tests/cloud_machine.test.luau,c7acb1b3e8dd930a977a7960a0340e1b3700bd77,pending,,
+apps/zgx/ui/tests/cloud_billing.test.luau,d8925b52c3683316928d1d8faa5da1f757ee667f,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
+apps/zgx/ui/tests/cloud_github_accounts.test.luau,c1deb70e83a920b6a1f535b13c3216096866d6a9,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
+apps/zgx/ui/tests/cloud_machine.test.luau,c7acb1b3e8dd930a977a7960a0340e1b3700bd77,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/codex_resets.test.luau,6f8e7b86deada280e147fd5bdee67c7ee9526428,pending,,
 apps/zgx/ui/tests/command_palette_order.test.luau,57872fc7a7b6eb0afcc4296b17255418aceef81d,pending,,
 apps/zgx/ui/tests/composer_deck.test.luau,8dcabe01cdaea4f16c62dde2853ea20159429a60,pending,,
@@ -198,7 +198,7 @@ apps/zgx/ui/tests/model_picker_sources.test.luau,165890c6bec19acf28b55113d96d80d
 apps/zgx/ui/tests/new_chat_composer_top.test.luau,3024714e46eca84fd2588d0fd6f62963e9d2c24c,pending,,
 apps/zgx/ui/tests/new_chat_remembers.test.luau,2be056b6d5625c51f585b2ffd99cda2224ae49ad,pending,,
 apps/zgx/ui/tests/new_project.test.luau,e67a3222c779affb3fc25a11d9ffebb9b85818c0,pending,,
-apps/zgx/ui/tests/new_project_cloud.test.luau,282797366c2a145851e61d190fd1418d539f3279,pending,,
+apps/zgx/ui/tests/new_project_cloud.test.luau,282797366c2a145851e61d190fd1418d539f3279,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/onboarding_order.test.luau,0477f69e94e6a3dea161919f1757bca031011896,pending,,
 apps/zgx/ui/tests/open_links.test.luau,ab80be78b71be9413a5b36a7e0681bacecb21c73,pending,,
 apps/zgx/ui/tests/pane_floor.test.luau,cdf92b0c76f495bfd3f6fbe73903aa5a30476589,pending,,
@@ -208,20 +208,20 @@ apps/zgx/ui/tests/panel_home.test.luau,e15a4d06e8a9bed5b53badaf9a803f13dafea3c7,
 apps/zgx/ui/tests/panel_in_place.test.luau,6627b32bdbd848056fa1bfa3f9362b5a50d15a57,pending,,
 apps/zgx/ui/tests/panel_shell.test.luau,c057e123790d60681f7dc26c6f1942b7047b4673,pending,,
 apps/zgx/ui/tests/panel_widths.test.luau,6367955404aed2d6a369489e419ef2b726254fc8,pending,,
-apps/zgx/ui/tests/plugin_compose_replace.test.luau,e746fba8b7b379ab1bd654582dd8373a4a8d4e1d,pending,,
-apps/zgx/ui/tests/plugin_draft_read.test.luau,7c01e246797aa86ab19047bac5031f51c8905ec6,pending,,
+apps/zgx/ui/tests/plugin_compose_replace.test.luau,e746fba8b7b379ab1bd654582dd8373a4a8d4e1d,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
+apps/zgx/ui/tests/plugin_draft_read.test.luau,7c01e246797aa86ab19047bac5031f51c8905ec6,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
 apps/zgx/ui/tests/plugin_links.test.luau,ea68a0f32e7c88bf886a6c0f1b8456c7e27b7e8d,pending,,
-apps/zgx/ui/tests/plugin_settings.test.luau,163764531bb46a8069b8c0b9df7dd38c86728f3a,pending,,
-apps/zgx/ui/tests/plugin_surfaces.test.luau,84dac19985eed61dcb4c85ac68534a29e96a32b2,pending,,
-apps/zgx/ui/tests/plugins_consent.test.luau,ae4d2e4b3e9792b65be58b7a60e40f424aa3cb6a,pending,,
-apps/zgx/ui/tests/plugins_devices.test.luau,9dbb9578c15b822e7b28f1d1282539712fa50fef,pending,,
-apps/zgx/ui/tests/plugins_in_place.test.luau,36968f8550b422b27f06610a5799344f311be20f,pending,,
+apps/zgx/ui/tests/plugin_settings.test.luau,163764531bb46a8069b8c0b9df7dd38c86728f3a,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
+apps/zgx/ui/tests/plugin_surfaces.test.luau,84dac19985eed61dcb4c85ac68534a29e96a32b2,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
+apps/zgx/ui/tests/plugins_consent.test.luau,ae4d2e4b3e9792b65be58b7a60e40f424aa3cb6a,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
+apps/zgx/ui/tests/plugins_devices.test.luau,9dbb9578c15b822e7b28f1d1282539712fa50fef,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
+apps/zgx/ui/tests/plugins_in_place.test.luau,36968f8550b422b27f06610a5799344f311be20f,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
 apps/zgx/ui/tests/private_text.test.luau,85e82f2f0c572da3d69393a3b9c882ad02ab2ae4,pending,,
 apps/zgx/ui/tests/project_default.test.luau,f827ef6f32d2fcedde3bbb3b3b01732865950c03,pending,,
 apps/zgx/ui/tests/project_edit.test.luau,dae32d7122146e4e2e6c00ff375cc253ebdf8288,pending,,
 apps/zgx/ui/tests/project_icon.test.luau,f2dc9698e44bcf89984cd5781d13571d376aef9b,pending,,
 apps/zgx/ui/tests/provider_groups.test.luau,193da2fb7db2a39a9943a8f973b9d402f1116903,pending,,
-apps/zgx/ui/tests/providers_cloud.test.luau,8984bcff15ea543241f918a19c47069fa0e26a6d,pending,,
+apps/zgx/ui/tests/providers_cloud.test.luau,8984bcff15ea543241f918a19c47069fa0e26a6d,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/providers_stability.test.luau,678335384aad6e3a54a002839f9c75af721c5ad0,pending,,
 apps/zgx/ui/tests/queue_attachments.test.luau,df6e5da052bf7a5d982f667c486ea0a853ca26ae,pending,,
 apps/zgx/ui/tests/reduce_motion.test.luau,65882ec588044ba334fd32ec8fe50d96b22f0a34,pending,,
@@ -236,7 +236,7 @@ apps/zgx/ui/tests/session_card_place.test.luau,107174fcc094551ba92d6c73c1f63ab43
 apps/zgx/ui/tests/session_opening.test.luau,25452d1995095eb9684d0c6615dd8a928e7b9024,pending,,
 apps/zgx/ui/tests/session_tabs.test.luau,8e3e17f79fe3f1b4066735efaf057e0ca28d6a23,pending,,
 apps/zgx/ui/tests/settings_archived.test.luau,8f1bb439c03960d1f3f6bb4057067cf127a2bd95,pending,,
-apps/zgx/ui/tests/settings_cloud_projects.test.luau,814761a8a1e8057a03b2e937a33c1d6e73efb36a,pending,,
+apps/zgx/ui/tests/settings_cloud_projects.test.luau,814761a8a1e8057a03b2e937a33c1d6e73efb36a,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/settings_devices_projects.test.luau,070e25f33a237c47e35d65ec12c7338a6c0a494a,pending,,
 apps/zgx/ui/tests/settings_in_place.test.luau,8da5717c627c5577f8c0e6351e89b237c0023b25,pending,,
 apps/zgx/ui/tests/settings_mcp.test.luau,fd38d1c15a9bcf1905b40ddfc7fed6ecd06991f3,pending,,
