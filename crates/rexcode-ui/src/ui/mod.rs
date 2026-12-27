@@ -5,6 +5,7 @@ mod chat_filter;
 mod chats;
 mod dashboard;
 mod files;
+mod history;
 mod markdown;
 mod palette;
 mod theme;
@@ -288,6 +289,7 @@ fn window(app: App, settings: Settings) -> impl View {
     let ui = app.ui;
     let main = vstack((
         hstack((
+            history::bar(app.clone()),
             text(bind(move |rt| ui.chrome.with(rt, |c| c.heading.clone())))
                 .text_size(16.0)
                 .font_semibold()

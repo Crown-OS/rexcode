@@ -259,6 +259,10 @@ impl Controller {
         self.save();
     }
 
+    pub fn deselect(&mut self) {
+        self.model.deselect();
+    }
+
     pub fn set_draft(&mut self, text: impl Into<String>) {
         self.model.set_draft(text);
     }

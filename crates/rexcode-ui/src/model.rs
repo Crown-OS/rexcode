@@ -357,6 +357,11 @@ impl Model {
         self.screen = Screen::Chats;
     }
 
+    /// Leaves no chat selected, as when its last tab is closed.
+    pub fn deselect(&mut self) {
+        self.selected = None;
+    }
+
     pub fn create(&mut self, command: CommandId, title: &str) -> anyhow::Result<Job> {
         let title = title.trim();
         ensure!(!title.is_empty(), "a chat needs a title");

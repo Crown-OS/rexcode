@@ -220,6 +220,42 @@ fn creates_a_chat_sends_and_offers_interrupt() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[test]
+fn goes_back_and_forward_and_closes_chat_tabs() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let index = Index::new(directory.path().join("list.json"));
+    let (commands, _sent) = mpsc::channel();
+    let daemon = Daemon {
+        events: Mutex::new(Vec::new()),
+        commands,
+    };
+    let mut desktop = Desktop::start(move || Controller::new(daemon, index, None))?;
+    assert!(desktop.click("Back").is_err(), "nowhere to go back to");
+
+    desktop.type_into("New chat title", "First")?;
+    desktop.click("New chat")?;
+    desktop.wait_for("Tab: First")?;
+    desktop.click("Files")?;
+    desktop.click("Back")?;
+    desktop.find(Role::TextField, "Message")?;
+    desktop.click("Back")?;
+    assert!(desktop.shows("No run loaded"));
+    desktop.click("Forward")?;
+    desktop.find(Role::TextField, "Message")?;
+    desktop.click("Forward")?;
+    desktop.find(Role::TextField, "Filter files")?;
+    assert!(desktop.click("Forward").is_err());
+
+    desktop.click("Next tab")?;
+    desktop.find(Role::TextField, "Message")?;
+    desktop.click("Close tab: First")?;
+    assert!(desktop.find(Role::Tab, "Tab: First").is_err());
+    assert!(desktop.shows("Select a chat"));
+    desktop.click("Back")?;
+    desktop.find(Role::Tab, "Tab: First")?;
+    Ok(())
+}
+
 struct Offline;
 
 impl Transport for Offline {
