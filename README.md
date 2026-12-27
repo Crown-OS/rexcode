@@ -4,7 +4,7 @@ Rexcode is a planned native Linux workspace for coding agents built with Rust an
 
 The design targets local operation by default, with optional access to paired Linux machines over Tailscale or LAN.
 
-**Status** — Planning. This repository contains the implementation specification and reference inventory. There is no runnable application yet.
+**Status** — M0. The Rust workspace contains the protocol and replay tests. Run `scripts/check.sh` with rustup on Linux. To prepare the desktop dependencies, run `scripts/toolkit.sh` in a writable parent directory. It checks out the sources in `crownui.lock` beside Rexcode.
 
 - [Product and architecture roadmap](plans/ROADMAP.md)
 - [Parallel work assignments and milestone checks](plans/tasks/README.md)
