@@ -18,6 +18,15 @@ pub(super) fn start(
     let worker = std::thread::Builder::new()
         .name(format!("turn-{id}"))
         .spawn(move || {
+            let mut request = PromptRequest::new(text);
+            if provider == "claude" {
+                request.working_dir = Some(
+                    match database(&store)?.session_directory(conversation, &provider)? {
+                        Some(path) => path,
+                        None => std::env::current_dir()?,
+                    },
+                );
+            }
             let agent: Box<dyn Provider> = match provider.as_str() {
                 "claude" => Box::new(
                     database(&store)?
@@ -29,14 +38,19 @@ pub(super) fn start(
                 "codex" => Box::new(rexcode_agents::CodexProvider::default()),
                 _ => Box::new(MockProvider::default()),
             };
-            let result = agent.run(&PromptRequest::new(text), &control, &mut |event| {
+            let result = agent.run(&request, &control, &mut |event| {
                 if let AgentEvent::Started {
                     session_id: Some(ref session),
                     ..
                 } = event
-                    && provider == "claude"
+                    && let Some(directory) = request.working_dir.as_deref()
                 {
-                    database(&store)?.remember_session(conversation, &provider, session)?;
+                    database(&store)?.remember_session(
+                        conversation,
+                        &provider,
+                        session,
+                        directory,
+                    )?;
                 } else if let AgentEvent::TextDelta(text) = event {
                     database(&store)?.append(
                         conversation,

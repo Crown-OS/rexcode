@@ -57,17 +57,32 @@ impl Store {
             .optional()?)
     }
 
+    pub fn session_directory(
+        &self,
+        conversation: ConversationId,
+        provider: &str,
+    ) -> Result<Option<std::path::PathBuf>> {
+        use rusqlite::OptionalExtension;
+        use std::os::unix::ffi::OsStringExt;
+        let path: Option<Vec<u8>> = self.connection.query_row(
+            "SELECT cwd FROM provider_sessions WHERE conversation_id=?1 AND provider=?2 AND cwd IS NOT NULL",
+            params![conversation.to_string(), provider], |row| row.get(0)
+        ).optional()?;
+        Ok(path.map(|bytes| std::ffi::OsString::from_vec(bytes).into()))
+    }
+
     pub fn remember_session(
         &mut self,
         conversation: ConversationId,
         provider: &str,
         id: &str,
+        directory: &Path,
     ) -> Result<()> {
         self.connection.execute(
-            "INSERT INTO provider_sessions VALUES (?1, ?2, ?3)
-             ON CONFLICT(conversation_id, provider) DO UPDATE SET session_id=excluded.session_id
-             WHERE session_id <> excluded.session_id",
-            params![conversation.to_string(), provider, id],
+            "INSERT INTO provider_sessions VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(conversation_id, provider) DO UPDATE SET session_id=excluded.session_id, cwd=excluded.cwd
+             WHERE session_id <> excluded.session_id OR cwd IS NOT excluded.cwd",
+            params![conversation.to_string(), provider, id, directory.as_os_str().as_encoded_bytes()],
         )?;
         Ok(())
     }
@@ -122,6 +137,21 @@ impl Store {
         transaction.commit()?;
         self.heads.put(head);
         Ok(sequence)
+    }
+
+    /// Query the validated head without copying the transcript or replaying
+    /// a hot conversation. The closure cannot retain a borrowed head.
+    pub fn inspect<T>(
+        &mut self,
+        conversation: ConversationId,
+        f: impl FnOnce(&rexcode_protocol::ConversationState) -> T,
+    ) -> Result<T> {
+        let transaction = write_transaction(&mut self.connection)?;
+        let head = self.heads.take(&transaction, conversation)?;
+        let value = f(&head);
+        transaction.commit()?;
+        self.heads.put(head);
+        Ok(value)
     }
 
     /// What a subscriber that last saw `after` needs to reach the head.

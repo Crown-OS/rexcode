@@ -40,6 +40,7 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (conversation_id, provider)
     ) STRICT, WITHOUT ROWID;
 ",
+    "ALTER TABLE provider_sessions ADD COLUMN cwd BLOB;",
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;

@@ -139,11 +139,12 @@ fn provider_sessions_are_local_and_survive_schema_upgrade() -> Result<()> {
     drop(db);
     let mut store = dir.open()?;
     assert_eq!(store.session(id, "claude")?, None);
-    store.remember_session(id, "claude", "session-a")?;
-    store.remember_session(id, "claude", "session-b")?;
+    store.remember_session(id, "claude", "session-a", dir.database().as_path())?;
+    store.remember_session(id, "claude", "session-b", dir.database().as_path())?;
     drop(store);
     let store = dir.open()?;
     assert_eq!(store.session(id, "claude")?.as_deref(), Some("session-b"));
+    assert_eq!(store.session_directory(id, "claude")?, Some(dir.database()));
     assert_eq!(store.session(id, "codex")?, None);
     assert_eq!(store.session(conversation(2)?, "claude")?, None);
     Ok(())
