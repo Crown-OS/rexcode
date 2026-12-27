@@ -1,0 +1,79 @@
+use crate::{CommandId, ConversationId, MessageId, ProtocolVersion, Sequence};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Command {
+    CreateConversation { title: String },
+    SendMessage { message_id: MessageId, text: String },
+    Interrupt { target: CommandId },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandEnvelope {
+    pub version: ProtocolVersion,
+    pub id: CommandId,
+    pub conversation: ConversationId,
+    pub command: Command,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    Submit(CommandEnvelope),
+    /// `after` is the last acknowledged sequence, or [`Sequence::START`].
+    Subscribe {
+        version: ProtocolVersion,
+        conversation: ConversationId,
+        after: Sequence,
+    },
+}
+
+/// Proof that the host recorded a command. It says nothing about the result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Receipt {
+    pub command_id: CommandId,
+    /// Position of the event that accepted the command.
+    pub sequence: Sequence,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failure {
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Succeeded,
+    Failed(Failure),
+    Cancelled,
+    /// The action may have completed. Reconcile it or ask the user; do not
+    /// repeat it automatically. A definite outcome may replace this one.
+    Unresolved {
+        reason: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandRecord {
+    pub command: Command,
+    pub receipt: Receipt,
+    /// `None` while no outcome has been recorded.
+    pub outcome: Option<Outcome>,
+}
+
+impl CommandRecord {
+    pub(crate) fn accepts(&self, next: &Outcome) -> bool {
+        match self.outcome {
+            None => true,
+            Some(Outcome::Unresolved { .. }) => !matches!(next, Outcome::Unresolved { .. }),
+            Some(_) => false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Submission {
+    /// Newly recorded; the host may dispatch it once the receipt is persisted.
+    Accepted(Receipt),
+    /// Already recorded; the host must not dispatch it because of this request.
+    Duplicate(CommandRecord),
+}

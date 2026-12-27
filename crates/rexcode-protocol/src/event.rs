@@ -1,0 +1,37 @@
+use crate::{Command, CommandId, ConversationId, MessageId, Outcome, ProtocolVersion};
+
+/// Position in one conversation's event stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Sequence(pub u64);
+
+impl Sequence {
+    /// The position before the first event.
+    pub const START: Self = Self(0);
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    CommandAccepted {
+        command_id: CommandId,
+        command: Command,
+    },
+    OutcomeRecorded {
+        command_id: CommandId,
+        outcome: Outcome,
+    },
+    ConversationCreated {
+        title: String,
+    },
+    MessageAppended {
+        message_id: MessageId,
+        text: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EventEnvelope {
+    pub version: ProtocolVersion,
+    pub conversation: ConversationId,
+    pub sequence: Sequence,
+    pub event: Event,
+}
