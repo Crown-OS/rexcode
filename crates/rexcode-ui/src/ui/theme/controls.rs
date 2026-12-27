@@ -150,6 +150,13 @@ impl Settings {
         let settings = self.clone();
         let selected = move |runtime: &mut Runtime| preferences.with(runtime, chosen);
         button(label)
+            .label(bind(move |rt| {
+                if selected(rt) {
+                    format!("{label}, selected")
+                } else {
+                    label.to_owned()
+                }
+            }))
             .flex_1()
             .bg(bind(move |runtime| {
                 let palette = palette(look.get(runtime));

@@ -131,6 +131,7 @@ fn choices_apply_at_once_and_survive_a_relaunch() -> anyhow::Result<()> {
     assert_eq!(scheme(&mut again), ColorScheme::Dark);
     assert_eq!(painted(&mut again, custom), (Some(500), true));
     click(&mut again, "Appearance")?;
+    find(&mut again, Role::Button, "Heavier, selected")?;
     click(&mut again, "Default")?;
     assert_eq!(Store::at(&path).load()?.accent, None);
     assert!(!painted(&mut again, custom).1);
