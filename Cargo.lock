@@ -324,6 +324,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rexcode-teams"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "rexcode-test"
 version = "0.0.0"
 dependencies = [
