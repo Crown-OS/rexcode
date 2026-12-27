@@ -24,7 +24,7 @@ apps/zgx/ui/dropdown_long_fixture.luau,355be6ec675e0eae1c764b7e9b4479642af31f4a,
 apps/zgx/ui/editor_menu_fixture.luau,793528768ed999912bad7d85681f321d9c3aed20,pending,,
 apps/zgx/ui/elapsed_fixture.luau,87b1ce13340a68c77e7604bfed77ba04bda306ac,mapped,42 / 60 / 202 / 3922 seconds,running_timer_always_shows_seconds checks all four labels. Paired captures pending.
 apps/zgx/ui/engine_update_fixture.luau,2d5ce90d047f10072ec6bf1fb3e449c9b13d9d9e,pending,,
-apps/zgx/ui/files_fixture.luau,744d1dca0dd18086284527be3473fce81efa4ac3,pending,,
+apps/zgx/ui/files_fixture.luau,744d1dca0dd18086284527be3473fce81efa4ac3,mapped,tree and editor,edits_and_saves_a_project_file drives filter and toggles tree. Paired captures pending.
 apps/zgx/ui/forward_fixture.luau,d704968268178802db5983225f5842df7dededc8,pending,,
 apps/zgx/ui/git_changes_scroll_fixture.luau,8981f3703d6bf3e54a7ec22cf469bcabf34f8a35,pending,,
 apps/zgx/ui/git_diff_fixture.luau,530bcf8d41a976712c590f6e51e47a761e5a8e7e,pending,,
@@ -158,8 +158,8 @@ apps/zgx/ui/tests/error_reporting.test.luau,4348863ea72b03b67149c5e085662447f7f2
 apps/zgx/ui/tests/examples_in_place.test.luau,a87d8457cad9ecb3f171de14cf24d19b6abf49b3,pending,,
 apps/zgx/ui/tests/file_tree_in_place.test.luau,c3583a8eba86b94858946de649bfbd2e31a4af2b,pending,,
 apps/zgx/ui/tests/file_viewer_in_place.test.luau,0d0622da618266132b91d1b93676759c0f691d76,pending,,
-apps/zgx/ui/tests/files_in_place.test.luau,77ad805072c5b3af11b34fea1e461f9ee41fbe4b,pending,,
-apps/zgx/ui/tests/files_narrow.test.luau,8658e86d7372091726c1959dde81b62d56ed4b78,pending,,
+apps/zgx/ui/tests/files_in_place.test.luau,77ad805072c5b3af11b34fea1e461f9ee41fbe4b,mapped,browse and save conflicts,browses_directories_first_and_saves_edits and a_conflict_keeps_both_versions_until_overwritten. Filesystem watching and caret verification pending.
+apps/zgx/ui/tests/files_narrow.test.luau,8658e86d7372091726c1959dde81b62d56ed4b78,mapped,tree toggle and pane resize,panes tests cover width decisions and edits_and_saves_a_project_file checks retained edits. Two narrow reference cases passed. Rendered sizing pending.
 apps/zgx/ui/tests/files_settings.test.luau,fcc0bcf90f80319ead7e1baa3f5a9a0b92f37221,pending,,
 apps/zgx/ui/tests/fit.test.luau,6bc2db61dc47bf04b344bd4a0cfc44d5b7ff0892,pending,,
 apps/zgx/ui/tests/focus_composer.test.luau,a97b2d0f73cfd8646e22438f82960709192d2c69,pending,,

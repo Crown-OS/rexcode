@@ -1,19 +1,87 @@
 //! The project's files and an editor for one of them.
 
+mod filter;
+mod panes;
+
 use crownui::prelude::*;
 
+use self::panes::{GAP, Measured, Panes, TREE_WIDTH};
 use super::theme::{self, tone};
-use super::{App, accented};
+use super::{App, accented, set};
 use crate::files::{FileRow, Files};
+use crate::present::Chrome;
+
+/// State of this view alone. It starts afresh each time the view is opened.
+#[derive(Clone, Copy)]
+struct Local {
+    filter: Signal<String>,
+    /// The listed rows that match `filter`.
+    rows: Signal<Vec<FileRow>>,
+    panes: Signal<Panes>,
+    tree: Memo<bool>,
+}
 
 pub(super) fn view(app: App) -> impl View {
-    hstack((browser(app.clone()), editor(app)))
+    component(move |cx| {
+        let ui = app.ui;
+        let filter = cx.signal(String::new());
+        let rows = cx.signal(Vec::new());
+        let panes = cx.signal(Panes::default());
+        let tree = cx.memo(move |rt| {
+            let blank = ui.chrome.with(rt, blank);
+            let urgent = ui.close_prompt.get(rt);
+            panes.get(rt).tree_shown(blank, urgent)
+        });
+        cx.effect(move |rt| {
+            let query = filter.get(rt);
+            let matching = ui.files.with(rt, |all| filter::matching(all, &query));
+            set(rt, rows, matching);
+        });
+        let local = Local {
+            filter,
+            rows,
+            panes,
+            tree,
+        };
+
+        let row = hstack((browser(app.clone(), local), editor(app, local)))
+            .items_stretch()
+            .gap(bind(move |rt| {
+                if tree.get(rt) && !panes.get(rt).narrow() {
+                    GAP
+                } else {
+                    0.0
+                }
+            }))
+            .flex_1()
+            .min_w(0.0)
+            .min_h(0.0)
+            .overflow_hidden();
+
+        vstack((
+            hstack(
+                button("Toggle File Tree")
+                    .bg(tone(ui.scheme, |p| p.raised))
+                    .on_click(move |cx, _| {
+                        let shown = tree.get(cx);
+                        panes.update(cx, |p| p.toggle(shown));
+                    }),
+            ),
+            Measured { view: row, panes },
+        ))
         .items_stretch()
-        .gap(12.0)
+        .gap(8.0)
         .px(20.0)
         .pb(16.0)
         .flex_1()
         .min_h(0.0)
+    })
+}
+
+/// Whether the editor has neither a file nor anything to say about one.
+fn blank(chrome: &Chrome) -> bool {
+    let files = &chrome.files;
+    files.path.is_none() && !files.loading && files.confirm.is_none() && files.message.is_empty()
 }
 
 fn act(app: &App, cx: &mut Cx, action: impl FnOnce(&mut Files)) {
@@ -27,28 +95,48 @@ fn tool(app: &App, label: &'static str, action: fn(&mut Files)) -> impl View + u
         .on_click(move |cx, _| act(&app, cx, action))
 }
 
-fn browser(app: App) -> impl View {
+fn browser(app: App, local: Local) -> impl View {
     let ui = app.ui;
-    let list = variable_list(ui.files, row_key, 32.0, {
+    let Local {
+        filter,
+        rows,
+        panes,
+        tree,
+    } = local;
+    let list = variable_list(rows, row_key, 32.0, {
         let app = app.clone();
-        move |_, item| row(app.clone(), item)
+        move |_, item| row(app.clone(), local, item)
     })
     .flex_1()
     .min_h(0.0);
+    let up = app.clone();
 
     vstack((
         hstack((
-            tool(&app, "Up", Files::up),
+            button("Up")
+                .bg(tone(ui.scheme, |p| p.raised))
+                .on_click(move |cx, _| {
+                    filter.set(cx, String::new());
+                    act(&up, cx, Files::up);
+                }),
             tool(&app, "Refresh", Files::refresh),
         ))
         .gap(8.0),
+        text_field(filter, "Filter by name")
+            .label("Filter files")
+            .w_full(),
         text(bind(move |rt| {
             ui.chrome.with(rt, |c| format!("./{}", c.files.directory))
         }))
         .text_size(12.0)
         .truncate(),
         text(bind(move |rt| {
-            ui.chrome.with(rt, |c| c.files.listing_note.clone())
+            let unmatched = rows.with(rt, Vec::is_empty) && !ui.files.with(rt, Vec::is_empty);
+            if unmatched {
+                "No names match.".to_owned()
+            } else {
+                ui.chrome.with(rt, |c| c.files.listing_note.clone())
+            }
         }))
         .text_size(12.0)
         .text_color(tone(ui.scheme, |p| p.muted)),
@@ -56,17 +144,28 @@ fn browser(app: App) -> impl View {
     ))
     .items_stretch()
     .gap(6.0)
-    .w(240.0)
+    .w(bind(move |rt| {
+        let panes = panes.get(rt);
+        match (tree.get(rt), panes.narrow()) {
+            (false, _) => 0.0,
+            (true, false) => TREE_WIDTH,
+            (true, true) => panes.width,
+        }
+    }))
     .shrink(0.0)
+    .min_w(0.0)
     .min_h(0.0)
+    .overflow_hidden()
+    .hidden(bind(move |rt| !tree.get(rt)))
 }
 
 fn row_key(row: &FileRow) -> String {
     row.path.clone()
 }
 
-fn row(app: App, item: Signal<FileRow>) -> impl View {
+fn row(app: App, local: Local, item: Signal<FileRow>) -> impl View {
     let ui = app.ui;
+    let Local { filter, panes, .. } = local;
     vstack(
         button(bind(move |rt| {
             item.with(rt, |row| match row.git {
@@ -86,21 +185,33 @@ fn row(app: App, item: Signal<FileRow>) -> impl View {
         .on_click(move |cx, _| {
             let (path, directory) =
                 item.with_untracked(cx, |row| (row.path.clone(), row.directory));
-            act(&app, cx, |files| {
-                if directory {
-                    files.enter(&path);
-                } else {
-                    files.select(&path);
-                }
-            });
+            if directory {
+                filter.set(cx, String::new());
+                act(&app, cx, |files| files.enter(&path));
+                return;
+            }
+            // Going back to the open file from a narrow tree is not a reload.
+            let back = panes.with_untracked(cx, |p| p.narrow())
+                && ui
+                    .chrome
+                    .with_untracked(cx, |c| c.files.path.as_deref() == Some(path.as_str()));
+            panes.update(cx, Panes::picked);
+            if !back {
+                act(&app, cx, |files| files.select(&path));
+            }
         }),
     )
     .items_stretch()
     .pb(2.0)
 }
 
-fn editor(app: App) -> impl View {
+fn editor(app: App, local: Local) -> impl View {
     let ui = app.ui;
+    let Local { panes, tree, .. } = local;
+    // Under a narrow tree the editor is only hidden, at its full width, so
+    // that its text is not laid out again and keeps its place.
+    let covered = move |rt: &mut Runtime| tree.get(rt) && panes.get(rt).narrow();
+    let flex = move |rt: &mut Runtime| if covered(rt) { 0.0 } else { 1.0 };
     vstack((
         text(bind(move |rt| {
             ui.chrome.with(rt, |c| {
@@ -137,9 +248,18 @@ fn editor(app: App) -> impl View {
     ))
     .items_stretch()
     .gap(8.0)
-    .flex_1()
+    .grow(bind(flex))
+    .shrink(bind(flex))
+    .basis(bind(move |rt| {
+        if covered(rt) {
+            panes.get(rt).width
+        } else {
+            0.0
+        }
+    }))
     .min_w(0.0)
     .min_h(0.0)
+    .hidden(bind(covered))
 }
 
 /// Shown before anything replaces unsaved edits.

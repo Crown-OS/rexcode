@@ -240,6 +240,7 @@ fn edits_and_saves_a_project_file() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let project = tempfile::tempdir()?;
     let file = project.path().join("notes.txt");
+    std::fs::write(project.path().join("other.txt"), "")?;
     std::fs::write(&file, "")?;
     let index = Index::new(directory.path().join("list.json"));
     let root = project.path().to_owned();
@@ -247,10 +248,14 @@ fn edits_and_saves_a_project_file() -> anyhow::Result<()> {
         Desktop::start(move || Ok(Controller::new(Offline, index, None)?.with_project(root)))?;
     desktop.click("Files")?;
     desktop.wait_for("notes.txt")?;
+    desktop.type_into("Filter files", "NOTE")?;
+    assert!(!desktop.shows("other.txt"));
     desktop.click("notes.txt")?;
     desktop.wait_for("Ctrl+Enter saves")?;
     assert!(desktop.click("Save").is_err(), "nothing to save yet");
     desktop.type_into("File contents", "remember")?;
+    desktop.click("Toggle File Tree")?;
+    desktop.click("Toggle File Tree")?;
     assert!(desktop.shows("Unsaved changes"));
     desktop.click("Save")?;
     desktop.wait_for("Saved notes.txt")?;
