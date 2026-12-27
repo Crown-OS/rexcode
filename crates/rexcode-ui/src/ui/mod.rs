@@ -129,7 +129,26 @@ where
         }
         let mut changed = ticks == 0;
         if let Some(controller) = app.controller.borrow_mut().as_mut() {
-            changed |= controller.tick();
+            let tick = controller.tick();
+            let mut patched = false;
+            if tick
+                && !changed
+                && let Some(tail) = controller.streamed_tail()
+            {
+                let entries = app.ui.entries;
+                if entries.with_untracked(cx, |rows| {
+                    rows.last()
+                        .is_some_and(|row| row.key == crate::present::EntryKey::Message(tail.id))
+                }) {
+                    entries.update(cx, |rows| {
+                        if let Some(last) = rows.last_mut() {
+                            last.text.clone_from(&tail.text);
+                        }
+                    });
+                    patched = true;
+                }
+            }
+            changed |= tick && !patched;
             if ticks % DASHBOARD_TICKS == DASHBOARD_TICKS - 1 {
                 let old = controller.dashboard().clone();
                 controller.reload_dashboard();

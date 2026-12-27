@@ -63,3 +63,50 @@ impl Index {
         Ok(())
     }
 }
+
+impl Index {
+    /// A transfer is shared by windows, and survives a crash before insertion.
+    pub(crate) fn transfer(&self) -> anyhow::Result<Option<String>> {
+        match fs::read_to_string(self.path.with_extension("transfer")) {
+            Ok(text) => Ok(Some(text)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    pub(crate) fn change_transfer(
+        &self,
+        old: Option<&str>,
+        new: Option<&str>,
+    ) -> anyhow::Result<()> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let parent = self.path.parent().unwrap_or(Path::new("."));
+        fs::create_dir_all(parent)?;
+        let lock = fs::File::options()
+            .create(true)
+            .append(true)
+            .open(self.path.with_extension("lock"))?;
+        lock.lock()?;
+        anyhow::ensure!(
+            self.transfer()?.as_deref() == old,
+            "Draft transfer changed in another window"
+        );
+        let dest = self.path.with_extension("transfer");
+        if let Some(text) = new {
+            let tmp = self.path.with_extension("transfer.tmp");
+            let mut file = fs::File::options()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&tmp)?;
+            file.write_all(text.as_bytes())?;
+            file.sync_all()?;
+            fs::rename(tmp, dest)?;
+        } else if old.is_some() {
+            fs::remove_file(dest)?;
+        }
+        fs::File::open(parent)?.sync_all()?;
+        Ok(())
+    }
+}

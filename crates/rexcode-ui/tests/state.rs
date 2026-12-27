@@ -348,3 +348,24 @@ fn moving_a_draft_keeps_existing_words_and_blank_lines() -> anyhow::Result<()> {
     assert!(!model.has_lifted_draft());
     Ok(())
 }
+
+#[test]
+fn transferred_draft_survives_reopening() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("list.json");
+    let (transport, _sent) = recorder();
+    let mut controller = Controller::new(transport, Index::new(&path), None)?;
+    let id = command(22)?.to_string().parse()?;
+    controller.open(id);
+    controller.set_draft("recover me");
+    controller.move_draft();
+    drop(controller);
+    let (transport, _sent) = recorder();
+    let mut reopened = Controller::new(transport, Index::new(&path), None)?;
+    reopened.move_draft();
+    assert_eq!(
+        reopened.model().conversation(id).context("chat")?.draft(),
+        "recover me"
+    );
+    Ok(())
+}

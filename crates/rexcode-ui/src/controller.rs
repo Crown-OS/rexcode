@@ -18,6 +18,7 @@ pub struct Controller {
     /// `None` if the list could not be read, so that it is never overwritten.
     index: Option<Index>,
     saved: usize,
+    tail_only: bool,
     run_path: Option<OsString>,
     dashboard: Dashboard,
     error: Option<String>,
@@ -44,8 +45,12 @@ impl Controller {
             Ok(known) => (known, Some(index), None),
             Err(error) => (Vec::new(), None, Some(format!("{error:#}"))),
         };
-        let model = Model::new(known);
+        let mut model = Model::new(known);
+        if let Some(index) = &index {
+            model.lifted = index.transfer()?;
+        }
         Ok(Self {
+            tail_only: false,
             saved: model.conversation_ids().len(),
             model,
             worker: Worker::start(transport)?,
@@ -87,6 +92,32 @@ impl Controller {
     }
 
     pub fn move_draft(&mut self) {
+        let Some(chat) = self
+            .model
+            .selected()
+            .and_then(|id| self.model.conversation(id))
+        else {
+            return;
+        };
+        if chat.is_sending() {
+            return;
+        }
+        let new = if self.model.lifted.is_some() {
+            None
+        } else if chat.draft().trim().is_empty() {
+            return;
+        } else {
+            Some(chat.draft())
+        };
+        let Some(index) = &self.index else { return };
+        if let Err(error) = index.change_transfer(self.model.lifted.as_deref(), new) {
+            self.error = Some(error.to_string());
+            if let Ok(text) = index.transfer() {
+                self.model.lifted = text;
+            }
+            return;
+        }
+        self.error = None;
         self.model.move_draft();
     }
 
@@ -127,6 +158,7 @@ impl Controller {
     /// anything arrived, though it may not have changed what is shown.
     pub fn tick(&mut self) -> bool {
         let mut received = false;
+        self.tail_only = self.model.screen == Screen::Chats;
         while let Some(update) = self.worker.try_update() {
             if let crate::worker::Update::Polled {
                 conversation,
@@ -134,12 +166,18 @@ impl Controller {
                     Ok(rexcode_protocol::Response::Replay(rexcode_protocol::Replay::Events(events))),
             } = &update
             {
-                received |= !events.is_empty()
-                    || !self
-                        .model
-                        .conversation(*conversation)
-                        .is_some_and(|c| c.loaded() && c.sync_error().is_none());
+                let chat = self.model.conversation(*conversation);
+                if !chat.is_some_and(|c| c.loaded() && c.sync_error().is_none()) {
+                    self.tail_only = false;
+                    received = true;
+                } else if !events.is_empty() {
+                    received = true;
+                    self.tail_only &= Some(*conversation) == self.model.selected()
+                        && chat.and_then(|c| c.tail()).is_some_and(|tail|
+                            events.iter().all(|e| matches!(&e.event, rexcode_protocol::Event::AssistantDelta {message_id,..} if *message_id == tail.id)));
+                }
             } else {
+                self.tail_only = false;
                 received = true;
             }
             self.model.apply(update);
@@ -148,6 +186,17 @@ impl Controller {
             self.dispatch(job);
         }
         received
+    }
+
+    pub(crate) fn streamed_tail(&self) -> Option<&rexcode_protocol::Message> {
+        if !self.tail_only {
+            return None;
+        }
+        let chat = self.model.conversation(self.model.selected()?)?;
+        if chat.sync_error().is_some() {
+            return None;
+        }
+        chat.tail()
     }
 
     fn submit(&mut self, action: impl FnOnce(&mut Model, CommandId) -> anyhow::Result<Job>) {

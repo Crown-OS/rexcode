@@ -95,6 +95,10 @@ impl Conversation {
         self.state.title()
     }
 
+    pub(crate) fn tail(&self) -> Option<&rexcode_protocol::Message> {
+        self.state.messages().last()
+    }
+
     pub fn draft(&self) -> &str {
         &self.draft
     }
@@ -216,7 +220,11 @@ impl Conversation {
             match &envelope.event {
                 Event::CommandAccepted {
                     command_id,
-                    command: Command::SendMessage { message_id, text },
+                    command:
+                        Command::SendMessage { message_id, text }
+                        | Command::ContinueFork {
+                            message_id, text, ..
+                        },
                 } => {
                     let unsent = Some((*message_id, text.clone()));
                     self.running.insert(*command_id, Running { unsent });
@@ -300,7 +308,7 @@ pub struct Model {
     pub screen: Screen,
     /// In the order they were added.
     order: Vec<ConversationId>,
-    lifted: Option<String>,
+    pub(crate) lifted: Option<String>,
     conversations: BTreeMap<ConversationId, Conversation>,
     selected: Option<ConversationId>,
 }
