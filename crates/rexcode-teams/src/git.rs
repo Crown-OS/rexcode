@@ -1,11 +1,12 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail, ensure};
 
 use crate::process::GIT_VARIABLES;
 
-/// Git in one directory, with repository hooks and monitors disabled.
+/// Git in one directory, with file monitoring and autostash disabled.
 pub(crate) struct Git {
     dir: PathBuf,
 }
@@ -15,8 +16,7 @@ impl Git {
         Self { dir: dir.into() }
     }
 
-    /// Returns untrimmed standard output.
-    pub fn output(&self, args: &[&str]) -> Result<String> {
+    fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new("git");
         command
             .current_dir(&self.dir)
@@ -27,6 +27,31 @@ impl Git {
         for name in GIT_VARIABLES {
             command.env_remove(name);
         }
+        command
+    }
+
+    /// Pipe the serialized plan into a private child. Concurrent approvals
+    /// cannot share a temporary pathname even on coarse clocks.
+    pub fn hash_plan(&self, content: &[u8]) -> Result<String> {
+        let mut child = self
+            .command(&["hash-object", "--stdin", "--no-filters"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let written = child
+            .stdin
+            .take()
+            .context("missing git stdin")?
+            .write_all(content);
+        let output = child.wait_with_output()?;
+        written?;
+        ensure!(output.status.success(), "could not hash plan");
+        Ok(String::from_utf8(output.stdout)?.trim_end().to_owned())
+    }
+
+    /// Returns untrimmed standard output.
+    pub fn output(&self, args: &[&str]) -> Result<String> {
+        let mut command = self.command(args);
         let output = command.output().context("could not start git")?;
         let verb = args.first().copied().unwrap_or_default();
         ensure!(

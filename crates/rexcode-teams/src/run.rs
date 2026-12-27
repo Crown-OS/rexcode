@@ -60,7 +60,10 @@ impl Team {
         );
         utf8(&root)?;
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let id = format!("run-{nanos:x}-{:x}", std::process::id());
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SERIAL: AtomicU64 = AtomicU64::new(0);
+        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
+        let id = format!("run-{nanos:x}-{:x}-{serial:x}", std::process::id());
         let dir = root.join(&id);
         fs::create_dir(&dir)?;
         fs::create_dir(dir.join("work"))?;
@@ -231,14 +234,7 @@ impl Team {
 
 fn digest(git: &Git, plan: &Plan, target: &str, base: &str) -> Result<String> {
     // Git supplies the content hash, so no hashing dependency is needed.
-    let content = serde_json::to_string(&(plan, target, base))?;
-    let mut file = std::env::temp_dir();
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-    file.push(format!("rexcode-team-{}-{nanos:x}", std::process::id()));
-    fs::write(&file, content)?;
-    let digest = git.line(&["hash-object", "--no-filters", utf8(&file)?]);
-    fs::remove_file(&file)?;
-    digest
+    git.hash_plan(&serde_json::to_vec(&(plan, target, base))?)
 }
 
 fn verify_digest(state: &State, approved: &str) -> Result<()> {
