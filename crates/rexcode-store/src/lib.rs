@@ -13,6 +13,7 @@ mod cache;
 mod journal;
 mod recovery;
 mod schema;
+pub use schema::SCHEMA_VERSION;
 
 use std::path::Path;
 
@@ -41,6 +42,34 @@ impl Store {
             connection,
             heads: cache::HeadCache::default(),
         })
+    }
+
+    /// Local provider handles are deliberately excluded from peer replay.
+    pub fn session(&self, conversation: ConversationId, provider: &str) -> Result<Option<String>> {
+        use rusqlite::OptionalExtension;
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT session_id FROM provider_sessions WHERE conversation_id=?1 AND provider=?2",
+                params![conversation.to_string(), provider],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn remember_session(
+        &mut self,
+        conversation: ConversationId,
+        provider: &str,
+        id: &str,
+    ) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO provider_sessions VALUES (?1, ?2, ?3)
+             ON CONFLICT(conversation_id, provider) DO UPDATE SET session_id=excluded.session_id
+             WHERE session_id <> excluded.session_id",
+            params![conversation.to_string(), provider, id],
+        )?;
+        Ok(())
     }
 
     /// Records a command once. A returned receipt is already durable.

@@ -128,3 +128,23 @@ fn a_newer_schema_is_refused() -> Result<()> {
     assert!(directory.open().is_err());
     Ok(())
 }
+
+#[test]
+fn provider_sessions_are_local_and_survive_schema_upgrade() -> Result<()> {
+    let dir = TestDirectory::new()?;
+    let id = conversation(1)?;
+    drop(dir.open()?);
+    let db = rusqlite::Connection::open(dir.database())?;
+    db.execute_batch("DROP TABLE provider_sessions; PRAGMA user_version=1;")?;
+    drop(db);
+    let mut store = dir.open()?;
+    assert_eq!(store.session(id, "claude")?, None);
+    store.remember_session(id, "claude", "session-a")?;
+    store.remember_session(id, "claude", "session-b")?;
+    drop(store);
+    let store = dir.open()?;
+    assert_eq!(store.session(id, "claude")?.as_deref(), Some("session-b"));
+    assert_eq!(store.session(id, "codex")?, None);
+    assert_eq!(store.session(conversation(2)?, "claude")?, None);
+    Ok(())
+}

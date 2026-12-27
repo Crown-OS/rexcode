@@ -7,7 +7,8 @@ use rusqlite::{Connection, TransactionBehavior};
 
 /// Applied in order. `PRAGMA user_version` counts those already applied, so
 /// released entries must never be edited or reordered.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE snapshots (
         conversation_id TEXT PRIMARY KEY,
         snapshot TEXT NOT NULL
@@ -30,7 +31,18 @@ const MIGRATIONS: &[&str] = &["
 
     CREATE INDEX pending_commands ON commands (conversation_id, sequence)
         WHERE pending = 1;
-"];
+",
+    "
+    CREATE TABLE provider_sessions (
+        conversation_id TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        PRIMARY KEY (conversation_id, provider)
+    ) STRICT, WITHOUT ROWID;
+",
+];
+
+pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 pub(crate) fn configure(connection: &Connection) -> Result<()> {
     connection.busy_timeout(Duration::from_secs(5))?;
