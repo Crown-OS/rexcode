@@ -130,3 +130,17 @@ fn reports_conflicts() -> TestResult {
     ));
     Ok(())
 }
+
+#[test]
+fn preview_limits_stdout_for_tracked_and_new_files() -> TestResult {
+    let fixture = Fixture::committed()?;
+    let text = "long line\n".repeat(100_000);
+    fixture.write("tracked.txt", &text)?;
+    fixture.write("new.txt", &text)?;
+    for kind in [DiffKind::Unstaged, DiffKind::Untracked] {
+        let preview = fixture.repository.diff_prefix(kind, &[], 256)?;
+        assert_eq!(preview.len(), 256);
+        assert!(fixture.repository.diff(kind, &[])?.starts_with(&preview));
+    }
+    Ok(())
+}

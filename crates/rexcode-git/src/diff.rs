@@ -23,11 +23,25 @@ const FORMAT: [&str; 5] = [
 impl Repository {
     /// Returns a patch, limited to `paths` unless it is empty.
     pub fn diff(&self, kind: DiffKind, paths: &[PathBuf]) -> Result<Vec<u8>> {
+        self.diff_inner(kind, paths, None)
+    }
+
+    /// Return at most the first `limit` bytes without buffering the full patch.
+    pub fn diff_prefix(&self, kind: DiffKind, paths: &[PathBuf], limit: usize) -> Result<Vec<u8>> {
+        self.diff_inner(kind, paths, Some(limit))
+    }
+
+    fn diff_inner(
+        &self,
+        kind: DiffKind,
+        paths: &[PathBuf],
+        limit: Option<usize>,
+    ) -> Result<Vec<u8>> {
         for path in paths {
             check_path(path)?;
         }
         if kind == DiffKind::Untracked {
-            return self.untracked_diff(paths);
+            return self.untracked_diff(paths, limit);
         }
         let mut command = self.command();
         command
@@ -38,10 +52,10 @@ impl Repository {
             command.arg("--cached");
         }
         command.arg("--").args(paths);
-        process::success("git diff", &mut command)
+        read_patch(&mut command, false, limit)
     }
 
-    fn untracked_diff(&self, paths: &[PathBuf]) -> Result<Vec<u8>> {
+    fn untracked_diff(&self, paths: &[PathBuf], limit: Option<usize>) -> Result<Vec<u8>> {
         let status = self.status()?;
         let untracked: Vec<&Path> = status
             .untracked()
@@ -78,14 +92,55 @@ impl Repository {
                 .args(FORMAT)
                 .args(["--", "/dev/null"])
                 .arg(argument);
-            let output = process::run("git diff", &mut command)?;
-            match output.code {
-                Some(0) => {}
-                Some(1) if !output.stdout.is_empty() => {}
-                _ => return Err(output.into_error("git diff")),
+            let left = limit.map(|n| n.saturating_sub(patch.len()));
+            if left == Some(0) {
+                break;
             }
-            patch.extend(output.stdout);
+            patch.extend(read_patch(&mut command, true, left)?);
         }
         Ok(patch)
+    }
+}
+
+fn read_patch(
+    command: &mut std::process::Command,
+    no_index: bool,
+    limit: Option<usize>,
+) -> Result<Vec<u8>> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let output = if let Some(limit) = limit {
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let mut stdout = Vec::new();
+        let read = child
+            .stdout
+            .take()
+            .expect("requested piped stdout")
+            .take(limit as u64)
+            .read_to_end(&mut stdout);
+        if read.is_err() || stdout.len() == limit {
+            let _ = child.kill();
+        }
+        let status = child.wait()?;
+        read?;
+        if stdout.len() == limit {
+            return Ok(stdout);
+        }
+        process::Output {
+            code: status.code(),
+            stdout,
+            stderr: Vec::new(),
+        }
+    } else {
+        process::run("git diff", command)?
+    };
+    if output.code == Some(0) || (no_index && output.code == Some(1) && !output.stdout.is_empty()) {
+        Ok(output.stdout)
+    } else {
+        Err(output.into_error("git diff"))
     }
 }
