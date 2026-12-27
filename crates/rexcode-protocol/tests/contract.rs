@@ -250,3 +250,38 @@ fn stream_round_trips_across_snapshot() -> Result<(), Box<dyn std::error::Error>
     assert_eq!(client.messages()[0].text, "你好");
     Ok(())
 }
+
+#[test]
+fn six_histories_accept_ten_thousand_messages_each() -> Result<(), ProtocolError> {
+    std::thread::scope(|scope| {
+        let mut panes = Vec::new();
+        for pane in 1..=6 {
+            panes.push(scope.spawn(move || -> Result<(), ProtocolError> {
+                let conversation = ConversationId::new(value(pane));
+                let mut state = ConversationState::new(conversation);
+                for seq in 1..=10_000 {
+                    state.apply(&EventEnvelope {
+                        version: PROTOCOL_VERSION,
+                        conversation,
+                        sequence: Sequence(seq),
+                        event: Event::MessageAppended {
+                            message_id: MessageId::new(value(seq.into())),
+                            text: format!("pane {pane} message {seq}"),
+                        },
+                    })?;
+                }
+                assert_eq!(state.messages().len(), 10_000);
+                let restored: ConversationState =
+                    serde_json::from_slice(&serde_json::to_vec(&state).unwrap_or_default())
+                        .unwrap_or_else(|err| panic!("invalid history: {err}"));
+                assert_eq!(state, restored);
+                Ok(())
+            }));
+        }
+        for pane in panes {
+            pane.join()
+                .unwrap_or_else(|err| std::panic::resume_unwind(err))?;
+        }
+        Ok(())
+    })
+}

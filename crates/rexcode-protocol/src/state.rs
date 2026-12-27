@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::{
     CommandId, CommandRecord, ConversationId, Event, EventEnvelope, MessageId, PROTOCOL_VERSION,
@@ -12,13 +12,64 @@ pub struct Message {
     pub text: String,
 }
 
+/// Keep only the ordered rows on the wire. Rebuild the indexes once on load.
+#[derive(serde::Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(transparent)]
+struct Messages {
+    rows: Vec<Message>,
+    #[serde(skip)]
+    ids: HashSet<MessageId>,
+    #[serde(skip)]
+    replies: HashMap<CommandId, usize>,
+}
+
+impl<'de> serde::Deserialize<'de> for Messages {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Vec::<Message>::deserialize(d).map(Self::from)
+    }
+}
+
+impl From<Vec<Message>> for Messages {
+    fn from(rows: Vec<Message>) -> Self {
+        let ids = rows.iter().map(|m| m.id).collect();
+        let replies = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| m.reply_to.map(|id| (id, i)))
+            .collect();
+        Self { rows, ids, replies }
+    }
+}
+
+impl Messages {
+    fn push(
+        &mut self,
+        id: MessageId,
+        reply_to: Option<CommandId>,
+        text: &str,
+    ) -> Result<(), ProtocolError> {
+        if !self.ids.insert(id) {
+            return Err(ProtocolError::DuplicateMessage(id));
+        }
+        if let Some(command) = reply_to {
+            self.replies.insert(command, self.rows.len());
+        }
+        self.rows.push(Message {
+            id,
+            reply_to,
+            text: text.to_owned(),
+        });
+        Ok(())
+    }
+}
+
 /// The result of folding a conversation's events in order.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ConversationState {
     conversation: ConversationId,
     through: Sequence,
     title: Option<String>,
-    messages: Vec<Message>,
+    messages: Box<Messages>,
     commands: BTreeMap<CommandId, CommandRecord>,
 }
 
@@ -53,7 +104,7 @@ impl ConversationState {
             conversation,
             through: Sequence::START,
             title: None,
-            messages: Vec::new(),
+            messages: Box::default(),
             commands: BTreeMap::new(),
         }
     }
@@ -72,7 +123,7 @@ impl ConversationState {
     }
 
     pub fn messages(&self) -> &[Message] {
-        &self.messages
+        &self.messages.rows
     }
 
     pub fn command(&self, id: CommandId) -> Option<&CommandRecord> {
@@ -114,26 +165,14 @@ impl ConversationState {
                 if record.outcome.is_some() {
                     return Err(ProtocolError::OutcomeAlreadyRecorded(*command_id));
                 }
-                if let Some(message) = self
-                    .messages
-                    .iter_mut()
-                    .rev()
-                    .find(|message| message.reply_to == Some(*command_id))
-                {
+                if let Some(&index) = self.messages.replies.get(command_id) {
+                    let message = &mut self.messages.rows[index];
                     if message.id != *message_id {
                         return Err(ProtocolError::CommandIdConflict(*command_id));
                     }
                     message.text.push_str(text);
                 } else {
-                    let id = *message_id;
-                    if self.messages.iter().any(|message| message.id == id) {
-                        return Err(ProtocolError::DuplicateMessage(id));
-                    }
-                    self.messages.push(Message {
-                        id,
-                        reply_to: Some(*command_id),
-                        text: text.clone(),
-                    });
+                    self.messages.push(*message_id, Some(*command_id), text)?;
                 }
             }
             Event::CommandAccepted {
@@ -168,14 +207,7 @@ impl ConversationState {
             }
             Event::ConversationCreated { title } => self.title = Some(title.clone()),
             Event::MessageAppended { message_id, text } => {
-                if self.messages.iter().any(|m| m.id == *message_id) {
-                    return Err(ProtocolError::DuplicateMessage(*message_id));
-                }
-                self.messages.push(Message {
-                    reply_to: None,
-                    id: *message_id,
-                    text: text.clone(),
-                });
+                self.messages.push(*message_id, None, text)?;
             }
         }
         self.through = envelope.sequence;
@@ -184,6 +216,15 @@ impl ConversationState {
 
     /// Applies a reconnect response as a whole. On error the state is unchanged.
     pub fn resume(&mut self, replay: &Replay) -> Result<(), ProtocolError> {
+        // A single apply is already atomic. Avoid cloning the whole transcript
+        // for idle subscriptions and incremental single-event updates.
+        if let Replay::Events(events) = replay {
+            match events.as_slice() {
+                [] => return Ok(()),
+                [event] => return self.apply(event).map(|_| ()),
+                _ => {}
+            }
+        }
         let (mut next, events) = match replay {
             Replay::Events(events) => (self.clone(), events),
             Replay::Snapshot { snapshot, events } => {
