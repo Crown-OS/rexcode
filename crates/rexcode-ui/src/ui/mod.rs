@@ -9,6 +9,7 @@ mod history;
 mod markdown;
 mod palette;
 mod running;
+mod sidebar_layout;
 mod theme;
 
 use std::cell::RefCell;
@@ -299,50 +300,59 @@ where
 }
 
 fn window(app: App, settings: Settings) -> impl View {
-    let ui = app.ui;
-    let main = vstack((
-        hstack((
-            history::bar(app.clone()),
-            text(bind(move |rt| ui.chrome.with(rt, |c| c.heading.clone())))
-                .text_size(16.0)
-                .font_semibold()
-                .truncate()
-                .min_w(0.0),
-            title_bar_spacer(),
-            palette::view(app.clone()),
-            running::toggle(ui),
-            window_controls(),
+    component(move |cx| {
+        let ui = app.ui;
+        // Held here, above the screens, so that switching keeps it.
+        let layout = sidebar_layout::SidebarLayout::new(cx);
+        let main = vstack((
+            hstack((
+                layout.toggle(&app),
+                history::bar(app.clone()),
+                text(bind(move |rt| ui.chrome.with(rt, |c| c.heading.clone())))
+                    .text_size(16.0)
+                    .font_semibold()
+                    .truncate()
+                    .min_w(0.0),
+                title_bar_spacer(),
+                palette::view(app.clone()),
+                running::toggle(ui),
+                window_controls(),
+            ))
+            .items_center()
+            .gap(8.0)
+            .pl(12.0)
+            .min_h(48.0)
+            .shrink(0.0)
+            .modifier(layout.wrapping()),
+            layout.screens(app.clone()),
+            banner(ui, |chrome| chrome.error.clone()),
+            running::panel(app.clone()),
+            keyed(move |rt| ui.chrome.with(rt, |c| c.screen), {
+                let app = app.clone();
+                move |_, screen| match screen {
+                    Screen::Dashboard => dashboard::view(app.clone()).boxed(),
+                    Screen::Chats => chats::view(app.clone()).boxed(),
+                    Screen::Files => files::view(app.clone()).boxed(),
+                }
+            })
+            .flex_1()
+            .min_h(0.0),
         ))
-        .items_center()
-        .gap(8.0)
-        .pl(20.0)
-        .min_h(48.0)
-        .shrink(0.0),
-        banner(ui, |chrome| chrome.error.clone()),
-        running::panel(app.clone()),
-        keyed(move |rt| ui.chrome.with(rt, |c| c.screen), {
-            let app = app.clone();
-            move |_, screen| match screen {
-                Screen::Dashboard => dashboard::view(app.clone()).boxed(),
-                Screen::Chats => chats::view(app.clone()).boxed(),
-                Screen::Files => files::view(app.clone()).boxed(),
-            }
-        })
-        .flex_1()
-        .min_h(0.0),
-    ))
-    .items_stretch()
-    .flex_1()
-    .min_w(0.0);
-
-    hstack((sidebar(app, settings), main))
         .items_stretch()
-        .bg(tone(ui.scheme, |p| p.window))
-        .text_color(tone(ui.scheme, |p| p.text))
-        .modifier(controls::text_weight(ui.scheme))
+        .flex_1()
+        .min_w(0.0);
+
+        layout.measure(
+            hstack((layout.column(sidebar(app, settings, layout)), main))
+                .items_stretch()
+                .bg(tone(ui.scheme, |p| p.window))
+                .text_color(tone(ui.scheme, |p| p.text))
+                .modifier(controls::text_weight(ui.scheme)),
+        )
+    })
 }
 
-fn sidebar(app: App, settings: Settings) -> impl View {
+fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) -> impl View {
     component(move |cx| {
         let ui = app.ui;
         let query = cx.signal(String::new());
@@ -390,7 +400,7 @@ fn sidebar(app: App, settings: Settings) -> impl View {
             controls::panel(settings),
         ))
         .items_stretch()
-        .w(256.0)
+        .w(bind(move |rt| layout.width(rt)))
         .shrink(0.0)
         .p(12.0)
         .gap(8.0)
