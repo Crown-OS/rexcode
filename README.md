@@ -1,10 +1,15 @@
 # Rexcode
 
-Rexcode is a planned native Linux workspace for coding agents built with Rust and [CrownUI](https://github.com/Crown-OS/crownui). Use **Chats** to work with Claude Code, Codex and ACP agents. Use **Dashboard** to coordinate parallel implementation and independent review across Git worktrees.
+Rexcode is an experimental native Linux workspace for coding agents built with Rust and [CrownUI](https://github.com/Crown-OS/crownui). Use **Chats** to work with Claude Code, Codex and ACP agents. Use **Dashboard** to coordinate parallel implementation and independent review across Git worktrees.
 
 The design targets local operation by default, with optional access to paired Linux machines over Tailscale or LAN.
 
-**Status** — M1 in review. The headless daemon and CLI run locally. Desktop integration is pending. Run `scripts/check.sh` with rustup on Linux. To prepare the desktop dependencies, run `scripts/toolkit.sh` in a writable parent directory. It checks out the sources in `crownui.lock` beside Rexcode.
+**Status** — review build. Run `scripts/check.sh` with rustup on Linux.
+The [CrownUI desktop](crates/rexcode-ui/README.md) is a separate workspace.
+Prepare a fresh checkout with `scripts/toolkit.sh --desktop` and run
+`scripts/check-desktop.sh`. The [team runner](crates/rexcode-teams/README.md)
+uses isolated worktrees. Point the dashboard at its state file with
+`REXCODE_RUN_PATH`.
 
 - [Product and architecture roadmap](plans/ROADMAP.md)
 - [Parallel work assignments and milestone checks](plans/tasks/README.md)
@@ -34,6 +39,22 @@ The CLI prints the command ID before it connects. To retry a lost request, use t
 
 Stop the daemon with Ctrl+C. Restart with the same XDG state directory to read the journal again. Rexcode stores unencrypted messages under `$XDG_STATE_HOME/rexcode` or `~/.local/state/rexcode`. The daemon listens only on a same-user Unix socket.
 
-Use `--provider claude` to send each new prompt to an installed, authenticated Claude Code CLI. Each turn runs without tools or saved provider history. This can incur provider charges. The mock provider works offline.
+Use `--provider claude` to send each new prompt to an installed, authenticated Claude Code CLI. Claude runs without tools. Sessions are saved by Claude Code, and the
+daemon keeps the corresponding IDs to resume each chat. The daemon records the
+original working directory. Allow Claude to write its session
+directory. Deleting provider history can prevent resume. This can incur provider charges. The mock provider works offline.
 
 See the [capture comparison guide](crates/rexcode-test/README.md) for visual and interaction tests.
+
+## Chat tools
+
+- Start the daemon with `--provider codex` for Codex app-server or with
+  `--provider acp` and `REXCODE_ACP_PROGRAM` set to a trusted absolute executable.
+  These adapters decline permission requests. Use only trusted programs.
+- Use `rexcode-chat new TITLE`, `rexcode-chat enqueue CHAT TEXT` and
+  `rexcode-chat flush CHAT` to work offline and deliver later. The separate
+  chat database holds drafts, queues, search results and fork history. Its
+  records are independent of the desktop sidebar.
+- Use `rexcode-mcp tools -- COMMAND` to discover tools on a trusted server.
+  `rexcode-mcp call TOOL -- COMMAND` asks for terminal approval.
+  Starting the server itself executes local code.
