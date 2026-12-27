@@ -24,7 +24,10 @@ pub struct Controller {
     /// `None` if the list could not be read, so that it is never overwritten.
     index: Option<Index>,
     saved: usize,
+    /// Whether the last tick changed nothing but the text of final messages.
     tail_only: bool,
+    /// The chats whose final message grew in the last tick.
+    streamed: Vec<ConversationId>,
     run_path: Option<OsString>,
     dashboard: Dashboard,
     error: Option<String>,
@@ -122,6 +125,7 @@ impl Controller {
         }
         let mut controller = Self {
             tail_only: false,
+            streamed: Vec::new(),
             stored: archived.clone(),
             archived,
             writes: VecDeque::new(),
@@ -219,8 +223,11 @@ impl Controller {
         }
         let ids = self.model.conversation_ids();
         if let Some(id) = ids.iter().rev().find(|id| !self.archived.contains(id)) {
+            let id = *id;
             let screen = self.model.screen;
-            self.model.open(*id);
+            // Take it from its pane, so that the archived chat does not move there.
+            self.model.close_beside(id);
+            self.model.open(id);
             self.model.screen = screen;
         }
     }
@@ -266,6 +273,36 @@ impl Controller {
 
     pub fn deselect(&mut self) {
         self.model.deselect();
+    }
+
+    /// Shows a chat in a pane beside the selected one.
+    pub fn open_beside(&mut self, conversation: ConversationId) {
+        self.model.open_beside(conversation);
+    }
+
+    pub fn close_beside(&mut self, conversation: ConversationId) {
+        self.model.close_beside(conversation);
+    }
+
+    pub fn set_draft_for(&mut self, conversation: ConversationId, text: impl Into<String>) {
+        self.model.set_draft_for(conversation, text);
+    }
+
+    /// Sends the draft of any chat. Does nothing while it cannot send.
+    pub fn send_to(&mut self, target: ConversationId) {
+        if self
+            .model
+            .conversation(target)
+            .is_some_and(|chat| chat.can_send())
+        {
+            self.submit(|model, command| model.send_to(target, command));
+        }
+    }
+
+    pub fn retry_chat(&mut self, target: ConversationId) {
+        if let Some(job) = self.model.retry_chat(target) {
+            self.dispatch(job);
+        }
     }
 
     pub fn set_draft(&mut self, text: impl Into<String>) {
@@ -314,7 +351,7 @@ impl Controller {
         self.submit(Model::interrupt);
     }
 
-    pub(crate) fn interrupt_chat(&mut self, target: ConversationId) {
+    pub fn interrupt_chat(&mut self, target: ConversationId) {
         if self
             .model
             .conversation(target)
@@ -331,13 +368,20 @@ impl Controller {
     }
 
     pub fn discard(&mut self) {
-        let selected = self.model.selected();
-        self.model.discard();
-        if let Some(id) = selected
-            && self.model.conversation(id).is_none()
-        {
+        if let Some(id) = self.model.selected() {
+            self.discard_chat(id);
+        }
+    }
+
+    pub fn discard_chat(&mut self, id: ConversationId) {
+        let selected = self.model.selected() == Some(id);
+        let known = self.model.conversation(id).is_some();
+        self.model.discard_chat(id);
+        if known && self.model.conversation(id).is_none() {
             self.saved = self.saved.min(self.model.conversation_ids().len());
-            self.avoid_archived_selection();
+            if selected {
+                self.avoid_archived_selection();
+            }
             if let Some(index) = &self.index
                 && let Err(error) = index.remove(id)
             {
@@ -354,7 +398,8 @@ impl Controller {
     /// anything arrived, though it may not have changed what is shown.
     pub fn tick(&mut self) -> bool {
         let mut received = self.files.tick();
-        self.tail_only = !received && self.model.screen == Screen::Chats;
+        self.tail_only = !received;
+        self.streamed.clear();
         while let Some(update) = self.worker.try_update() {
             if let crate::worker::Update::Polled {
                 conversation,
@@ -368,9 +413,16 @@ impl Controller {
                     received = true;
                 } else if !events.is_empty() {
                     received = true;
-                    self.tail_only &= Some(*conversation) == self.model.selected()
-                        && chat.and_then(|c| c.tail()).is_some_and(|tail|
-                            events.iter().all(|e| matches!(&e.event, rexcode_protocol::Event::AssistantDelta {message_id,..} if *message_id == tail.id)));
+                    let streams = chat.and_then(|c| c.tail()).is_some_and(|tail| {
+                        events.iter().all(|e| {
+                            matches!(&e.event, rexcode_protocol::Event::AssistantDelta { message_id, .. } if *message_id == tail.id)
+                        })
+                    });
+                    if streams {
+                        self.streamed.push(*conversation);
+                    } else {
+                        self.tail_only = false;
+                    }
                 }
             } else {
                 self.tail_only = false;
@@ -395,15 +447,15 @@ impl Controller {
         received
     }
 
-    pub(crate) fn streamed_tail(&self) -> Option<&rexcode_protocol::Message> {
-        if !self.tail_only {
-            return None;
-        }
-        let chat = self.model.conversation(self.model.selected()?)?;
-        if chat.sync_error().is_some() {
-            return None;
-        }
-        chat.tail()
+    /// The chats whose final message grew, if the last tick changed nothing
+    /// else. `None` asks for everything to be published again.
+    pub(crate) fn streamed(&self) -> Option<&[ConversationId]> {
+        let healthy = |id: &ConversationId| {
+            self.model
+                .conversation(*id)
+                .is_some_and(|chat| chat.sync_error().is_none())
+        };
+        (self.tail_only && self.streamed.iter().all(healthy)).then_some(self.streamed.as_slice())
     }
 
     fn submit(&mut self, action: impl FnOnce(&mut Model, CommandId) -> anyhow::Result<Job>) {

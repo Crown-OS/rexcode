@@ -318,9 +318,15 @@ impl Conversation {
     }
 }
 
+/// The most chats shown at once: the selected one and those beside it.
+pub const MAX_PANES: usize = 6;
+
 #[derive(Debug, Default)]
 pub struct Model {
     pub screen: Screen,
+    /// Chats shown beside the selected one, in pane order. Never holds the
+    /// selected chat or the same chat twice.
+    beside: Vec<ConversationId>,
     /// In the order they were added.
     order: Vec<ConversationId>,
     pub(crate) lifted: Option<String>,
@@ -350,9 +356,40 @@ impl Model {
         self.selected
     }
 
-    /// Shows a conversation in Chats, adding it if it is not yet known.
+    pub fn beside(&self) -> &[ConversationId] {
+        &self.beside
+    }
+
+    /// Adds a pane for a known chat that is not already shown. Returns whether
+    /// it was added.
+    pub fn open_beside(&mut self, id: ConversationId) -> bool {
+        let added = self.conversations.contains_key(&id)
+            && self.selected != Some(id)
+            && !self.beside.contains(&id)
+            && self.beside.len() < MAX_PANES - 1;
+        if added {
+            self.beside.push(id);
+            self.screen = Screen::Chats;
+        }
+        added
+    }
+
+    pub fn close_beside(&mut self, id: ConversationId) {
+        self.beside.retain(|other| *other != id);
+    }
+
+    /// Shows a conversation in Chats, adding it if it is not yet known. One
+    /// from a side pane trades places with the selected chat.
     pub fn open(&mut self, id: ConversationId) {
         self.add(id);
+        if let Some(at) = self.beside.iter().position(|other| *other == id) {
+            match self.selected {
+                Some(previous) => self.beside[at] = previous,
+                None => {
+                    self.beside.remove(at);
+                }
+            }
+        }
         self.selected = Some(id);
         self.screen = Screen::Chats;
     }
@@ -374,6 +411,12 @@ impl Model {
 
     pub fn set_draft(&mut self, text: impl Into<String>) {
         if let Some(conversation) = self.selected_mut() {
+            conversation.draft = text.into();
+        }
+    }
+
+    pub fn set_draft_for(&mut self, id: ConversationId, text: impl Into<String>) {
+        if let Some(conversation) = self.conversations.get_mut(&id) {
             conversation.draft = text.into();
         }
     }
@@ -405,9 +448,16 @@ impl Model {
 
     /// Sends the selected draft. The draft is kept until a receipt arrives.
     pub fn send(&mut self, command: CommandId) -> anyhow::Result<Job> {
-        let conversation = self.selected_mut().context("no chat is selected")?;
+        self.send_to(self.selected.context("no chat is selected")?, command)
+    }
+
+    /// [`Self::send`] for any chat, leaving the selection alone.
+    pub fn send_to(&mut self, id: ConversationId, command: CommandId) -> anyhow::Result<Job> {
+        let conversation = self
+            .conversations
+            .get_mut(&id)
+            .context("chat is no longer available")?;
         ensure!(conversation.can_send(), "the chat cannot send yet");
-        let id = conversation.state.conversation();
         let request = request::send_message(command, id, conversation.draft.clone())?;
         Ok(conversation.submit(request))
     }
@@ -416,7 +466,7 @@ impl Model {
         self.interrupt_chat(self.selected.context("no chat is selected")?, command)
     }
 
-    pub(crate) fn interrupt_chat(
+    pub fn interrupt_chat(
         &mut self,
         id: ConversationId,
         command: CommandId,
@@ -438,7 +488,11 @@ impl Model {
 
     /// Resends the failed submission of the selected chat.
     pub fn retry(&mut self) -> Option<Job> {
-        let conversation = self.selected_mut()?;
+        self.retry_chat(self.selected?)
+    }
+
+    pub fn retry_chat(&mut self, id: ConversationId) -> Option<Job> {
+        let conversation = self.conversations.get_mut(&id)?;
         let pending = conversation.pending.as_ref()?;
         pending.error.as_ref()?;
         let request = pending.request.clone();
@@ -447,7 +501,12 @@ impl Model {
 
     /// Gives up on a failed submission. The daemon may still have recorded it.
     pub fn discard(&mut self) {
-        let Some(id) = self.selected else { return };
+        if let Some(id) = self.selected {
+            self.discard_chat(id);
+        }
+    }
+
+    pub fn discard_chat(&mut self, id: ConversationId) {
         if let Some(conversation) = self.conversations.get_mut(&id)
             && let Some(pending) = conversation.pending.take_if(|p| p.error.is_some())
             && matches!(
@@ -461,18 +520,29 @@ impl Model {
         {
             self.conversations.remove(&id);
             self.order.retain(|other| *other != id);
-            self.selected = self.order.last().copied();
+            self.close_beside(id);
+            if self.selected == Some(id) {
+                self.selected = self.order.last().copied();
+                if let Some(promoted) = self.selected {
+                    self.close_beside(promoted);
+                }
+            }
         }
     }
 
     /// Subscriptions due now, at most one in flight per conversation. Only the
-    /// selected chat, unloaded chats and running turns are followed.
+    /// shown chats, unloaded chats and running turns are followed.
     pub fn polls(&mut self) -> Vec<Job> {
         let selected = self.selected;
+        let beside = &self.beside;
         self.conversations
             .iter_mut()
             .filter(|(id, c)| {
-                !c.polling && (selected == Some(**id) || !c.loaded || !c.running.is_empty())
+                !c.polling
+                    && (selected == Some(**id)
+                        || beside.contains(id)
+                        || !c.loaded
+                        || !c.running.is_empty())
             })
             .map(|(id, conversation)| {
                 conversation.polling = true;

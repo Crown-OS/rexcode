@@ -1,0 +1,591 @@
+//! Side by side chat panes: the model's rules for two to six of them, and two
+//! chats streaming at once, driven through the semantic tree of the real views.
+
+use std::collections::HashMap;
+use std::num::NonZeroU128;
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, anyhow, ensure};
+use crownui::ext::Ui;
+use crownui::prelude::Size;
+use rexcode_protocol::*;
+use rexcode_ui::Controller;
+use rexcode_ui::index::Index;
+use rexcode_ui::model::{MAX_PANES, Model};
+use rexcode_ui::present::transcript_changes;
+use rexcode_ui::worker::{Job, Transport, Update};
+use semantics::{Role, SemanticId, UiAction};
+use view::{TaskExecutor, TaskFuture, TaskId};
+
+fn chat(number: u128) -> ConversationId {
+    ConversationId::new(NonZeroU128::MIN.saturating_add(number))
+}
+
+fn command(number: u128) -> CommandId {
+    CommandId::new(NonZeroU128::MIN.saturating_add(number))
+}
+
+fn envelope(conversation: ConversationId, sequence: u64, event: Event) -> EventEnvelope {
+    EventEnvelope {
+        version: PROTOCOL_VERSION,
+        conversation,
+        sequence: Sequence(sequence),
+        event,
+    }
+}
+
+fn polled(conversation: ConversationId, events: Vec<EventEnvelope>) -> Update {
+    Update::Polled {
+        conversation,
+        result: Ok(Response::Replay(Replay::Events(events))),
+    }
+}
+
+/// A model with `count` loaded chats, the first of them selected.
+fn loaded(count: u128) -> Model {
+    let mut model = Model::new((0..count).map(chat));
+    model.polls();
+    for number in 0..count {
+        let created = Event::ConversationCreated {
+            title: format!("Chat {number}"),
+        };
+        model.apply(polled(
+            chat(number),
+            vec![envelope(chat(number), 1, created)],
+        ));
+    }
+    model.open(chat(0));
+    model
+}
+
+fn polled_chats(model: &mut Model) -> Vec<ConversationId> {
+    model
+        .polls()
+        .into_iter()
+        .filter_map(|job| match job {
+            Job::Poll { conversation, .. } => Some(conversation),
+            Job::Submit { .. } => None,
+        })
+        .collect()
+}
+
+#[test]
+fn holds_two_to_six_distinct_chats() {
+    let mut model = loaded(8);
+    assert!(!model.open_beside(chat(0)), "already the selected chat");
+    assert!(!model.open_beside(chat(99)), "unknown");
+    for number in 1..MAX_PANES as u128 {
+        assert!(model.open_beside(chat(number)));
+        assert!(!model.open_beside(chat(number)), "no duplicates");
+        assert_eq!(model.beside().len(), number as usize);
+    }
+    assert!(!model.open_beside(chat(6)), "six panes at most");
+    assert_eq!(model.selected(), Some(chat(0)));
+    assert_eq!(
+        polled_chats(&mut model),
+        (0..6).map(chat).collect::<Vec<_>>()
+    );
+
+    model.close_beside(chat(3));
+    assert_eq!(model.beside(), [1, 2, 4, 5].map(chat));
+}
+
+#[test]
+fn opening_a_side_chat_trades_places_with_the_selected_one() {
+    let mut model = loaded(4);
+    model.open_beside(chat(1));
+    model.open_beside(chat(2));
+    model.open(chat(2));
+    assert_eq!(model.selected(), Some(chat(2)));
+    assert_eq!(model.beside(), [chat(1), chat(0)]);
+
+    // A chat from elsewhere replaces the selected one only.
+    model.open(chat(3));
+    assert_eq!(model.beside(), [chat(1), chat(0)]);
+
+    model.deselect();
+    model.open(chat(1));
+    assert_eq!(model.beside(), [chat(0)]);
+}
+
+#[test]
+fn six_chats_keep_their_own_drafts_and_turns() -> anyhow::Result<()> {
+    let mut model = loaded(6);
+    for number in 1..6 {
+        model.open_beside(chat(number));
+    }
+    for number in 0..6 {
+        model.set_draft_for(chat(number), format!("draft {number}"));
+    }
+    for number in (0..6).rev() {
+        let job = model.send_to(chat(number), command(number))?;
+        assert!(matches!(job, Job::Submit { conversation, .. } if conversation == chat(number)));
+        let accepted = Event::CommandAccepted {
+            command_id: command(number),
+            command: Command::SendMessage {
+                message_id: command(number).to_string().parse()?,
+                text: format!("draft {number}"),
+            },
+        };
+        model.apply(Update::Submitted {
+            conversation: chat(number),
+            result: Ok(Response::Submitted(Submission::Accepted(Receipt {
+                command_id: command(number),
+                sequence: Sequence(2),
+            }))),
+        });
+        model.apply(polled(
+            chat(number),
+            vec![envelope(chat(number), 2, accepted)],
+        ));
+        assert_eq!(model.selected(), Some(chat(0)));
+    }
+    model.interrupt_chat(chat(4), command(10))?;
+    for number in 0..6 {
+        let conversation = model.conversation(chat(number)).context("chat")?;
+        assert_eq!(conversation.draft(), "");
+        assert_eq!(conversation.running_turn(), Some(command(number)));
+        assert_eq!(conversation.is_sending(), number == 4);
+    }
+    Ok(())
+}
+
+#[test]
+fn transcript_changes_copy_only_what_differs() -> anyhow::Result<()> {
+    let mut model = loaded(1);
+    let id = chat(0);
+    let append = |model: &mut Model, sequence, number, text: &str| -> anyhow::Result<()> {
+        let event = Event::MessageAppended {
+            message_id: command(number).to_string().parse()?,
+            text: text.into(),
+        };
+        model.apply(polled(id, vec![envelope(id, sequence, event)]));
+        Ok(())
+    };
+    append(&mut model, 2, 1, "one")?;
+    let conversation = model.conversation(id).context("chat")?;
+    let (keep, shown) = transcript_changes(&[], conversation).context("new rows")?;
+    assert_eq!((keep, shown.len()), (0, 1));
+    assert!(transcript_changes(&shown, conversation).is_none());
+
+    append(&mut model, 3, 2, "two")?;
+    let conversation = model.conversation(id).context("chat")?;
+    let (keep, added) = transcript_changes(&shown, conversation).context("appended")?;
+    assert_eq!((keep, added.len()), (1, 1));
+    assert_eq!(added[0].text, "two");
+    Ok(())
+}
+
+type Histories = Arc<Mutex<HashMap<ConversationId, Vec<EventEnvelope>>>>;
+
+/// A message starts a turn, which runs until it is interrupted. Replies arrive
+/// when the test says so.
+#[derive(Clone, Default)]
+struct Daemon(Histories);
+
+fn append(events: &mut Vec<EventEnvelope>, conversation: ConversationId, event: Event) {
+    let sequence = events.len() as u64 + 1;
+    events.push(envelope(conversation, sequence, event));
+}
+
+impl Transport for Daemon {
+    fn send(&self, request: &Request) -> anyhow::Result<Response> {
+        let mut histories = self.0.lock().map_err(|_| anyhow!("poisoned"))?;
+        match request {
+            Request::Submit(submitted) => {
+                let id = submitted.conversation;
+                let events = histories.entry(id).or_default();
+                match &submitted.command {
+                    Command::CreateConversation { title } => {
+                        let title = title.clone();
+                        append(events, id, Event::ConversationCreated { title });
+                    }
+                    Command::SendMessage { message_id, text } => {
+                        let accepted = Event::CommandAccepted {
+                            command_id: submitted.id,
+                            command: submitted.command.clone(),
+                        };
+                        append(events, id, accepted);
+                        let appended = Event::MessageAppended {
+                            message_id: *message_id,
+                            text: text.clone(),
+                        };
+                        append(events, id, appended);
+                    }
+                    Command::Interrupt { target } => {
+                        let outcome = Event::OutcomeRecorded {
+                            command_id: *target,
+                            outcome: Outcome::Cancelled,
+                        };
+                        append(events, id, outcome);
+                    }
+                    _ => {}
+                }
+                Ok(Response::Submitted(Submission::Accepted(Receipt {
+                    command_id: submitted.id,
+                    sequence: Sequence(events.len() as u64),
+                })))
+            }
+            Request::Subscribe {
+                conversation,
+                after,
+                ..
+            } => {
+                let events = histories.get(conversation).into_iter().flatten();
+                let new = events.filter(|e| e.sequence > *after).cloned().collect();
+                Ok(Response::Replay(Replay::Events(new)))
+            }
+        }
+    }
+}
+
+impl Daemon {
+    fn find(&self, title: &str) -> anyhow::Result<(ConversationId, Vec<EventEnvelope>)> {
+        let histories = self.0.lock().map_err(|_| anyhow!("poisoned"))?;
+        histories
+            .iter()
+            .find(|(_, events)| {
+                events.iter().any(
+                    |e| matches!(&e.event, Event::ConversationCreated { title: t } if t == title),
+                )
+            })
+            .map(|(id, events)| (*id, events.clone()))
+            .with_context(|| format!("no chat {title}"))
+    }
+
+    /// The messages the user sent to a chat.
+    fn sent(&self, title: &str) -> anyhow::Result<Vec<String>> {
+        let (_, events) = self.find(title)?;
+        Ok(events
+            .into_iter()
+            .filter_map(|e| match e.event {
+                Event::MessageAppended { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect())
+    }
+
+    fn interrupted(&self, title: &str) -> anyhow::Result<bool> {
+        let (_, events) = self.find(title)?;
+        Ok(events
+            .iter()
+            .any(|e| matches!(e.event, Event::OutcomeRecorded { .. })))
+    }
+
+    /// Streams more of the reply to the chat's turn.
+    fn reply(&self, title: &str, text: &str) -> anyhow::Result<()> {
+        let (id, events) = self.find(title)?;
+        let turn = events
+            .iter()
+            .find_map(|e| match e.event {
+                Event::CommandAccepted { command_id, .. } => Some(command_id),
+                _ => None,
+            })
+            .context("no turn")?;
+        let delta = Event::AssistantDelta {
+            message_id: MessageId::new(NonZeroU128::MAX),
+            command_id: turn,
+            text: text.into(),
+        };
+        let mut histories = self.0.lock().map_err(|_| anyhow!("poisoned"))?;
+        append(histories.get_mut(&id).context("no chat")?, id, delta);
+        Ok(())
+    }
+}
+
+struct Timers(mpsc::Sender<TaskId>);
+
+impl TaskExecutor for Timers {
+    fn spawn(&mut self, id: TaskId, _future: TaskFuture) {
+        let _ = self.0.send(id);
+    }
+
+    fn cancel(&mut self, _id: TaskId) {}
+}
+
+struct Desktop {
+    ui: Ui,
+    timers: mpsc::Receiver<TaskId>,
+    frames: u8,
+}
+
+impl Desktop {
+    fn tick(&mut self) -> anyhow::Result<()> {
+        let id = self.timers.try_recv().context("no timer is scheduled")?;
+        self.ui.complete_task(id, Box::new(()));
+        Ok(())
+    }
+
+    fn nodes(&mut self) -> Vec<(SemanticId, Role, String)> {
+        // Without frames, a resize is what marks the semantic tree stale.
+        self.frames ^= 1;
+        let size = 1600.0 + f32::from(self.frames);
+        self.ui.set_viewport(Size::new(size, size));
+        let tree = self.ui.semantic_tree();
+        let mut stack: Vec<SemanticId> = tree.root().into_iter().collect();
+        let mut found = Vec::new();
+        while let Some(id) = stack.pop() {
+            if let Some(node) = tree.get(id) {
+                if let Some(name) = &node.name {
+                    found.push((id, node.role, name.clone()));
+                }
+                stack.extend(node.children.iter().rev().copied());
+            }
+        }
+        found
+    }
+
+    fn shows(&mut self, text: &str) -> bool {
+        self.nodes()
+            .iter()
+            .any(|(_, _, name)| name.trim_end() == text)
+    }
+
+    fn find(&mut self, role: Role, name: &str) -> anyhow::Result<SemanticId> {
+        self.nodes()
+            .into_iter()
+            .find(|(_, found, label)| *found == role && label == name)
+            .map(|(id, _, _)| id)
+            .with_context(|| format!("no {name}"))
+    }
+
+    fn click(&mut self, name: &str) -> anyhow::Result<()> {
+        let id = self.find(Role::Button, name)?;
+        self.ui.perform(id, &UiAction::Click)?;
+        Ok(())
+    }
+
+    fn type_into(&mut self, field: &str, text: &str) -> anyhow::Result<()> {
+        let id = self.find(Role::TextField, field)?;
+        self.ui
+            .perform(id, &UiAction::TypeText { text: text.into() })?;
+        Ok(())
+    }
+
+    fn wait_until(
+        &mut self,
+        what: &str,
+        mut done: impl FnMut(&mut Self) -> bool,
+    ) -> anyhow::Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !done(self) {
+            ensure!(
+                Instant::now() < deadline,
+                "never {what} {:?}",
+                self.nodes().into_iter().map(|n| n.2).collect::<Vec<_>>()
+            );
+            std::thread::sleep(Duration::from_millis(5));
+            self.tick()?;
+        }
+        Ok(())
+    }
+
+    fn wait_for(&mut self, text: &str) -> anyhow::Result<()> {
+        self.wait_until(&format!("showed {text}"), |desktop| desktop.shows(text))
+    }
+
+    fn create(&mut self, title: &str) -> anyhow::Result<()> {
+        self.type_into("New chat title", title)?;
+        self.click("New chat")?;
+        self.wait_until("created the chat", |desktop| {
+            desktop.shows("No messages yet.") && desktop.shows(title)
+        })
+    }
+}
+
+#[test]
+fn two_panes_stream_send_and_interrupt_independently() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let index = Index::new(directory.path().join("list.json"));
+    let daemon = Daemon::default();
+    let transport = daemon.clone();
+    let mut ui = Ui::new(rexcode_ui::ui::root_with_preferences(
+        move || Controller::new(transport, index, None),
+        rexcode_ui::ui::Store::in_memory(),
+    ));
+    let (sender, timers) = mpsc::channel();
+    ui.set_task_executor(Box::new(Timers(sender)));
+    let mut desktop = Desktop {
+        ui,
+        timers,
+        frames: 0,
+    };
+    desktop.tick()?;
+    desktop.click("Chats")?;
+    desktop.create("Alpha")?;
+    desktop.create("Beta")?;
+
+    desktop.click("Open Alpha alongside")?;
+    desktop.find(Role::TextField, "Message")?;
+    desktop.type_into("Message", "beta question")?;
+    desktop.type_into("Message Alpha", "alpha question")?;
+
+    desktop.click("Send to Alpha")?;
+    desktop.wait_for("alpha question")?;
+    assert_eq!(daemon.sent("Alpha")?, ["alpha question"]);
+    assert!(daemon.sent("Beta")?.is_empty(), "its draft was not sent");
+    desktop.click("Send")?;
+    desktop.wait_for("beta question")?;
+    assert_eq!(daemon.sent("Beta")?, ["beta question"]);
+
+    daemon.reply("Alpha", "alpha says")?;
+    daemon.reply("Beta", "beta says")?;
+    desktop.wait_for("alpha says")?;
+    desktop.wait_for("beta says")?;
+    // Later deltas only grow the last row of each pane.
+    daemon.reply("Alpha", " more")?;
+    daemon.reply("Beta", " less")?;
+    desktop.wait_for("alpha says more")?;
+    desktop.wait_for("beta says less")?;
+
+    desktop.click("Interrupt pane Alpha")?;
+    desktop.wait_for("Interrupted")?;
+    assert!(daemon.interrupted("Alpha")?);
+    assert!(!daemon.interrupted("Beta")?);
+
+    // A draft outlives its pane.
+    desktop.type_into("Message Alpha", "later")?;
+    desktop.click("Close pane Alpha")?;
+    assert!(desktop.find(Role::TextField, "Message Alpha").is_err());
+    desktop.wait_for("beta says less")?;
+    desktop.click("Open Alpha alongside")?;
+
+    // The panes trade places, keeping one of each.
+    desktop.click("Make Alpha main")?;
+    desktop.find(Role::TextField, "Message Beta")?;
+    assert!(desktop.find(Role::TextField, "Message Alpha").is_err());
+    desktop.click("Send")?;
+    desktop.wait_for("later")?;
+    assert_eq!(daemon.sent("Alpha")?, ["alpha question", "later"]);
+    assert_eq!(daemon.sent("Beta")?, ["beta question"]);
+    Ok(())
+}
+
+#[test]
+fn six_visible_panes_follow_ten_thousand_messages_each() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let index = Index::new(dir.path().join("list.json"));
+    let ids: Vec<_> = (0..6).map(chat).collect();
+    index.save(&ids)?;
+    let daemon = Daemon::default();
+    let reply = MessageId::new(NonZeroU128::MAX);
+    {
+        let mut histories = daemon.0.lock().map_err(|_| anyhow!("poisoned"))?;
+        for (i, &id) in ids.iter().enumerate() {
+            let events = histories.entry(id).or_default();
+            append(
+                events,
+                id,
+                Event::ConversationCreated {
+                    title: format!("Pane {i}"),
+                },
+            );
+            append(
+                events,
+                id,
+                Event::CommandAccepted {
+                    command_id: command(99),
+                    command: Command::SendMessage {
+                        message_id: MessageId::new(NonZeroU128::MIN),
+                        text: format!("old {i} / 0"),
+                    },
+                },
+            );
+            for n in 0..10_000 {
+                append(
+                    events,
+                    id,
+                    Event::MessageAppended {
+                        message_id: MessageId::new(NonZeroU128::MIN.saturating_add(n)),
+                        text: format!("old {i} / {n}"),
+                    },
+                );
+            }
+            append(
+                events,
+                id,
+                Event::AssistantDelta {
+                    message_id: reply,
+                    command_id: command(99),
+                    text: format!("tail {i}"),
+                },
+            );
+        }
+    }
+    let transport = daemon.clone();
+    let mut ui = Ui::new(rexcode_ui::ui::root_with_preferences(
+        move || {
+            let mut controller = Controller::new(transport, index, None)?;
+            for i in 0..5 {
+                controller.open_beside(chat(i));
+            }
+            Ok(controller)
+        },
+        rexcode_ui::ui::Store::in_memory(),
+    ));
+    let (sender, timers) = mpsc::channel();
+    ui.set_task_executor(Box::new(Timers(sender)));
+    ui.set_viewport(Size::new(1920.0, 1200.0));
+    let mut layout = view::LayoutState::new(taffy_layout::TaffyEngine::new());
+    let mut text = view::TextCache::new(graphics::RecordingTextSystem);
+    let start = Instant::now();
+    for suffix in ["", "!", "!!"] {
+        if !suffix.is_empty() {
+            let mut histories = daemon.0.lock().map_err(|_| anyhow!("poisoned"))?;
+            for &id in &ids {
+                append(
+                    histories.entry(id).or_default(),
+                    id,
+                    Event::AssistantDelta {
+                        message_id: reply,
+                        command_id: command(99),
+                        text: "!".into(),
+                    },
+                );
+            }
+        }
+        loop {
+            ui.complete_task(timers.try_recv()?, Box::new(()));
+            ui.update(start.elapsed());
+            ui.layout(&mut layout, &mut text);
+            let _ = ui.take_frame();
+            text.finish_frame();
+            let tree = ui.semantic_tree();
+            let mut stack: Vec<_> = tree.root().into_iter().collect();
+            let mut tails = Vec::new();
+            let mut labels = Vec::new();
+            let mut mounted = 0;
+            while let Some(id) = stack.pop() {
+                if let Some(node) = tree.get(id) {
+                    if let Some(label) = &node.name {
+                        labels.push(label);
+                        if label.starts_with("tail ")
+                            && node.bounds.size.height > 0.0
+                            && node.bounds.min_y() >= 0.0
+                            && node.bounds.max_y() <= 1200.0
+                            && node.bounds.min_x() >= 0.0
+                            && node.bounds.max_x() <= 1920.0
+                        {
+                            tails.push(label.trim_end().to_owned());
+                        }
+                        if label.starts_with("old ") {
+                            mounted += 1;
+                        }
+                    }
+                    stack.extend(node.children.iter().copied());
+                }
+            }
+            ensure!(mounted < 500, "mounted {mounted} old messages");
+            if (0..6).all(|i| tails.contains(&format!("tail {i}{suffix}"))) {
+                break;
+            }
+            ensure!(
+                start.elapsed() < Duration::from_secs(12),
+                "did not reach {suffix:?}: {tails:?}, {mounted} old rows {labels:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    Ok(())
+}

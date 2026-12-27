@@ -11,6 +11,7 @@ mod markdown;
 mod palette;
 mod running;
 mod sidebar_layout;
+mod splits;
 mod table;
 mod theme;
 
@@ -50,6 +51,8 @@ struct Signals {
     tasks: Signal<Vec<TaskCard>>,
     running: Signal<Vec<running::RunningChat>>,
     running_open: Signal<bool>,
+    /// The chats shown beside the selected one.
+    panes: splits::Panes,
     /// The composer text of the selected chat.
     draft: Signal<String>,
     new_title: Signal<String>,
@@ -104,6 +107,7 @@ impl App {
             }
             let working = running::collect(controller.model(), &snapshot.chats);
             set(cx, self.ui.running, working);
+            splits::publish(cx, self.ui.panes, controller.model());
         }
         self.publish_files(cx);
         set(cx, self.ui.draft, snapshot.draft);
@@ -202,6 +206,7 @@ where
             tasks: cx.signal(Vec::new()),
             running: cx.signal(Vec::new()),
             running_open: cx.signal(false),
+            panes: splits::Panes::new(cx),
             draft: cx.signal(String::new()),
             new_title: cx.signal(String::new()),
             files: cx.signal(Vec::new()),
@@ -272,20 +277,15 @@ where
             let mut patched = false;
             if tick
                 && !changed
-                && let Some(tail) = controller.streamed_tail()
+                && let Some(streamed) = controller.streamed()
             {
-                let entries = app.ui.entries;
-                if entries.with_untracked(cx, |rows| {
-                    rows.last()
-                        .is_some_and(|row| row.key == crate::present::EntryKey::Message(tail.id))
-                }) {
-                    entries.update(cx, |rows| {
-                        if let Some(last) = rows.last_mut() {
-                            last.text.clone_from(&tail.text);
-                        }
-                    });
-                    patched = true;
-                }
+                patched = splits::stream(
+                    cx,
+                    app.ui.panes,
+                    app.ui.entries,
+                    controller.model(),
+                    streamed,
+                );
             }
             changed |= tick && !patched;
             if ticks % DASHBOARD_TICKS == DASHBOARD_TICKS - 1 {
@@ -333,7 +333,7 @@ fn window(app: App, settings: Settings) -> impl View {
                 let app = app.clone();
                 move |_, screen| match screen {
                     Screen::Dashboard => dashboard::view(app.clone()).boxed(),
-                    Screen::Chats => chats::view(app.clone()).boxed(),
+                    Screen::Chats => splits::view(app.clone()).boxed(),
                     Screen::Files => files::view(app.clone()).boxed(),
                 }
             })
@@ -433,6 +433,24 @@ fn chat_key(item: &ChatItem) -> ConversationId {
 fn chat_row(app: App, item: Signal<ChatItem>) -> impl View {
     let ui = app.ui;
     let archive = app.clone();
+    let beside = app.clone();
+    let split = button("Split")
+        .label(bind(move |rt| {
+            item.with(rt, |i| format!("Open {} alongside", i.title))
+        }))
+        .text_size(11.0)
+        .shrink(0.0)
+        .bg(tone(ui.scheme, |p| p.sidebar))
+        .text_color(tone(ui.scheme, |p| p.muted))
+        .disabled(bind(move |rt| {
+            let (id, selected) = item.with(rt, |i| (i.id, i.selected));
+            selected || !ui.panes.accepts(rt, id)
+        }))
+        .when_disabled(|style| style.opacity(0.45))
+        .on_click(move |cx, _| {
+            let id = item.with_untracked(cx, |i| i.id);
+            beside.act(cx, |controller| controller.open_beside(id));
+        });
     let is_archived = move |rt: &mut Runtime| {
         let id = item.with(rt, |i| i.id);
         ui.archived.with(rt, |ids| ids.contains(&id))
@@ -489,6 +507,7 @@ fn chat_row(app: App, item: Signal<ChatItem>) -> impl View {
                 let id = item.with_untracked(cx, |i| i.id);
                 app.act(cx, |controller| controller.open(id));
             }),
+            split,
             toggle,
         ))
         .items_center()

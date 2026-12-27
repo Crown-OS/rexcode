@@ -441,6 +441,7 @@ fn replace(controller: &mut Controller, next: Option<ConversationId>) {
     let screen = controller.model().screen;
     match next {
         Some(id) => {
+            controller.close_beside(id);
             controller.open(id);
             if screen != Screen::Chats {
                 controller.show(screen);

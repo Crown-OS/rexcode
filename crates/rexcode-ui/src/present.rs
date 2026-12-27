@@ -53,6 +53,72 @@ pub struct TaskCard {
     pub conversation: Option<ConversationId>,
 }
 
+/// Everything about one chat outside its transcript and composer text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PaneChrome {
+    pub title: String,
+    /// Shown instead of an empty transcript.
+    pub transcript_hint: &'static str,
+    pub can_send: bool,
+    pub sending: bool,
+    pub can_interrupt: bool,
+    /// Progress of the chat, or empty.
+    pub activity: &'static str,
+    pub submission_error: Option<String>,
+    pub sync_error: Option<String>,
+}
+
+impl PaneChrome {
+    pub fn of(conversation: &Conversation) -> Self {
+        Self {
+            title: title(conversation),
+            transcript_hint: if conversation.tail().is_some() {
+                ""
+            } else if conversation.loaded() {
+                "No messages yet."
+            } else {
+                "Waiting for the daemon…"
+            },
+            can_send: conversation.can_send(),
+            sending: conversation.is_sending(),
+            can_interrupt: conversation.can_interrupt(),
+            activity: if conversation.is_sending() {
+                "Sending…"
+            } else if conversation.running_turn().is_some() {
+                "Assistant is working…"
+            } else {
+                ""
+            },
+            submission_error: conversation.submission_error().map(str::to_owned),
+            sync_error: conversation.sync_error().map(str::to_owned),
+        }
+    }
+}
+
+/// How to bring `shown` up to date with a transcript: keep that many rows and
+/// append the others. `None` if it is current. Unchanged leading rows are
+/// compared in place, without copying their text.
+pub fn transcript_changes(
+    shown: &[Entry],
+    conversation: &Conversation,
+) -> Option<(usize, Vec<Entry>)> {
+    let rows = conversation.rows();
+    let keep = shown
+        .iter()
+        .zip(&rows)
+        .take_while(|(shown, row)| match row {
+            Row::Message { id, author, text } => {
+                shown.key == EntryKey::Message(*id)
+                    && shown.speaker == speaker(*author)
+                    && shown.text == *text
+            }
+            Row::Notice { .. } => **shown == entry((*row).clone()),
+        })
+        .count();
+    (keep != shown.len() || keep != rows.len())
+        .then(|| (keep, rows.into_iter().skip(keep).map(entry).collect()))
+}
+
 /// Everything outside the lists and the composer text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Chrome {
@@ -145,26 +211,20 @@ impl Snapshot {
         if let Some(conversation) = selected.and_then(|id| model.conversation(id)) {
             entries = conversation.rows().into_iter().map(entry).collect();
             draft = conversation.draft().to_owned();
-            chrome.heading = title(conversation);
-            chrome.can_send = conversation.can_send();
+            let pane = PaneChrome::of(conversation);
+            chrome.heading = pane.title;
+            chrome.can_send = pane.can_send;
             chrome.lifted = model.has_lifted_draft();
-            chrome.sending = conversation.is_sending();
-            chrome.can_interrupt = conversation.can_interrupt();
-            chrome.activity = if conversation.is_sending() {
-                "Sending…"
-            } else if conversation.running_turn().is_some() {
-                "Assistant is working…"
+            chrome.sending = pane.sending;
+            chrome.can_interrupt = pane.can_interrupt;
+            chrome.activity = pane.activity;
+            chrome.submission_error = pane.submission_error;
+            chrome.sync_error = pane.sync_error;
+            // Notices count as rows too.
+            chrome.transcript_hint = if entries.is_empty() {
+                pane.transcript_hint
             } else {
                 ""
-            };
-            chrome.submission_error = conversation.submission_error().map(str::to_owned);
-            chrome.sync_error = conversation.sync_error().map(str::to_owned);
-            chrome.transcript_hint = if !entries.is_empty() {
-                ""
-            } else if conversation.loaded() {
-                "No messages yet."
-            } else {
-                "Waiting for the daemon…"
             };
         }
         match model.screen {
@@ -226,14 +286,18 @@ fn list_status(conversation: &Conversation) -> &'static str {
     }
 }
 
+fn speaker(author: Author) -> Speaker {
+    match author {
+        Author::User => Speaker::You,
+        Author::Assistant => Speaker::Assistant,
+    }
+}
+
 fn entry(row: Row<'_>) -> Entry {
     match row {
         Row::Message { id, author, text } => Entry {
             key: EntryKey::Message(id),
-            speaker: match author {
-                Author::User => Speaker::You,
-                Author::Assistant => Speaker::Assistant,
-            },
+            speaker: speaker(author),
             text: text.to_owned(),
             unsent: None,
         },

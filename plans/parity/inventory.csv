@@ -38,7 +38,7 @@ apps/zgx/ui/hit_cover_fixture.luau,07452b9510b561fc1b1d6cdd472e738a2fd7c305,pend
 apps/zgx/ui/hit_fixture.luau,6c8b97851e1210439c4184c77b7f5f55bdea9f14,pending,,
 apps/zgx/ui/host_toasts_fixture.luau,6a189c83b986fafb387619787c416705f6245078,pending,,
 apps/zgx/ui/invite_fixture.luau,1c409291d97a3fec7abc5e061ab6e1d36e292e81,pending,,
-apps/zgx/ui/lanes_fixture.luau,d21d166b59b2e2b0a70be3140fb37058a9dfab46,pending,,
+apps/zgx/ui/lanes_fixture.luau,d21d166b59b2e2b0a70be3140fb37058a9dfab46,mapped,side chats,six_visible_panes_follow_ten_thousand_messages_each checks six mounted transcripts and deltas. Reference geometry pending.
 apps/zgx/ui/lightbox_fixture.luau,331d9ca69f6b0725c09891675c567b556b1d51f5,pending,,
 apps/zgx/ui/long_chat_fixture.luau,5671bc5513ae3c5cdb5eddb25a027edb9d456688,pending,,
 apps/zgx/ui/markdown_pictures_fixture.luau,34b69c0b505e0e071d029cf5a975819b44ab67fa,pending,,
@@ -172,7 +172,7 @@ apps/zgx/ui/tests/hover_lane.test.luau,6499997e368e02280a9cbf7ad7cf9b2e2839bee3,
 apps/zgx/ui/tests/invite_in_place.test.luau,ced8b9cfc114a40f6dd2e5a95b543d22f2562554,pending,,
 apps/zgx/ui/tests/keep_running.test.luau,94542f06c511ea6d020468ddc8e4f767c15bc2b7,pending,,
 apps/zgx/ui/tests/keys.test.luau,346fd49f98f1abb11e716c861b9625292d4131bd,pending,,
-apps/zgx/ui/tests/lanes_in_place.test.luau,626fafc91d2db7fcca55e9eaf4a0c11d927149fc,pending,,
+apps/zgx/ui/tests/lanes_in_place.test.luau,626fafc91d2db7fcca55e9eaf4a0c11d927149fc,mapped,side chat transcript and input,two_panes_stream_send_and_interrupt_independently covers switch and retained drafts. Subagent lanes pending.
 apps/zgx/ui/tests/language.test.luau,ceb3d2f0d894f3bb9e34f37cb95aab11293cdfbd,pending,,
 apps/zgx/ui/tests/launch_keys.test.luau,aac3dfae1ee46357eea817474d6fb30b1bc9b406,pending,,
 apps/zgx/ui/tests/lazy_markdown.test.luau,bb0ebc17fc6fddbe380ffddc51eea55a4750c318,pending,,
@@ -247,7 +247,7 @@ apps/zgx/ui/tests/shell_reload.test.luau,197520d6ad3a9e8c4b115514fac667891f70847
 apps/zgx/ui/tests/shell_route_history.test.luau,1736c9ce54a1f383450e0951fcdfb2312d788495,mapped,line 4,back_reaches_the_start_after_more_than_a_hundred_moves covers 120 moves. Paired input checks pending.
 apps/zgx/ui/tests/shell_route_motion.test.luau,1e1120a5749aa7014c296418e56f2d8d6b2ec475,pending,,
 apps/zgx/ui/tests/side_chat_attach.test.luau,ce355c00111bf4c013c728f554f898d29bcb2339,pending,,
-apps/zgx/ui/tests/side_chat_parity.test.luau,313d820f3a893750f8d9d3aaafa44fe15dba1ed6,pending,,
+apps/zgx/ui/tests/side_chat_parity.test.luau,313d820f3a893750f8d9d3aaafa44fe15dba1ed6,mapped,composer and turn control,"tests/splits.rs covers independent send, interrupt and promotion. Full composer controls and project tiles pending."
 apps/zgx/ui/tests/side_chat_queue.test.luau,3688d6666682917a9303c53f8ea16b60d4ea2b12,pending,,
 apps/zgx/ui/tests/sidebar_activity.test.luau,16e27de1e440417e3ec882de64d240c14dd1438e,pending,,
 apps/zgx/ui/tests/sidebar_archived.test.luau,d94b4ec3cf1efad33a7462d597bebe5c978d7c60,mapped,reversible archive,tests/sidebar.rs covers draft retention and restart. Open windows reload changes on restart.
@@ -266,7 +266,7 @@ apps/zgx/ui/tests/sidebar_repository.test.luau,fba63a743dc06fb6b2cab1b9856bd74db
 apps/zgx/ui/tests/sidebar_tree.test.luau,e92a08504d5c7c8d65afcf778ea511308d673314,pending,,
 apps/zgx/ui/tests/solid_text.test.luau,b8837ff56600cc8fbc8ecec3a0f2df403bdb61e3,pending,,
 apps/zgx/ui/tests/split_jump.test.luau,b481deb3fac6d754a4c296078b5abd20c3e4ac10,pending,,
-apps/zgx/ui/tests/split_pills.test.luau,091de10ce1f5ed7251b691a044bce429719c0614,pending,,
+apps/zgx/ui/tests/split_pills.test.luau,091de10ce1f5ed7251b691a044bce429719c0614,mapped,pane-local follow,Side panes expose Jump to latest when scrolled away. Placement and input comparisons pending.
 apps/zgx/ui/tests/startup_account.test.luau,4626416666c4762bea414b0f9569beb0e85e7512,pending,,
 apps/zgx/ui/tests/status_ring_phase.test.luau,555bdced4873429fbf683c718a3cac844f030f3f,pending,,
 apps/zgx/ui/tests/streaming_veil.test.luau,814fdf92c45d643d30c67b40e5d947bf44c16033,pending,,
