@@ -258,19 +258,37 @@ fn changes(root: &Path) -> Result<Vec<Item>, String> {
 fn items(entries: &[Entry], prefix: &Path) -> Vec<Item> {
     let mut items = Vec::new();
     for entry in entries {
+        let source = entry.original_path.as_ref();
+        let inside = source.filter(|p| p.starts_with(prefix));
         let Ok(shown) = entry.path.strip_prefix(prefix) else {
+            if let Some(old) = inside {
+                for (section, state, label) in [
+                    (STAGED, entry.staged, "staged deleted"),
+                    (UNSTAGED, entry.unstaged, "deleted"),
+                ] {
+                    if state == Some(Change::Renamed) {
+                        let relative = old.strip_prefix(prefix).unwrap_or(old);
+                        items.push(Item {
+                            section,
+                            path: old.clone(),
+                            original: None,
+                            label: format!("{} · {label}", relative.display()).into(),
+                        });
+                    }
+                }
+            }
             continue;
         };
         let mut add = |section: u8, state: &str| {
             let mut label = shown.to_string_lossy().into_owned();
-            if let Some(original) = &entry.original_path {
+            if let Some(original) = inside {
                 let original = original.strip_prefix(prefix).unwrap_or(original);
                 label = format!("{label} (from {})", original.display());
             }
             items.push(Item {
                 section,
                 path: entry.path.clone(),
-                original: entry.original_path.clone(),
+                original: inside.cloned(),
                 label: format!("{label} · {state}").into(),
             });
         };
@@ -278,10 +296,20 @@ fn items(entries: &[Entry], prefix: &Path) -> Vec<Item> {
             add(UNTRACKED, "untracked");
             continue;
         }
-        if let Some(change) = entry.staged {
+        let local = |change| {
+            if source.is_some()
+                && inside.is_none()
+                && matches!(change, Change::Renamed | Change::Copied)
+            {
+                Change::Added
+            } else {
+                change
+            }
+        };
+        if let Some(change) = entry.staged.map(local) {
             add(STAGED, &format!("staged {}", describe(change)));
         }
-        if let Some(change) = entry.unstaged {
+        if let Some(change) = entry.unstaged.map(local) {
             add(UNSTAGED, describe(change));
         }
     }
@@ -308,7 +336,7 @@ fn patch(root: &Path, item: &Item) -> Result<(Vec<Line>, String), String> {
     // Both names, or Git shows a rename as an addition.
     let paths: Vec<PathBuf> = item.original.iter().chain([&item.path]).cloned().collect();
     let bytes = repository
-        .diff(section(item.section), &paths)
+        .diff_prefix(section(item.section), &paths, MAX_PATCH_BYTES + 1)
         .map_err(|error| error.to_string())?;
     let (mut lines, truncated) = parse(&bytes);
     // Start at the first hunk for a single ordinary file. Retain metadata for
@@ -655,6 +683,15 @@ mod tests {
             staged,
             unstaged,
         };
+        let mut moved = entry("other/a", EntryKind::Tracked, Some(Change::Renamed), None);
+        moved.original_path = Some("app/a".into());
+        let moved = [moved];
+        let outgoing = items(&moved, Path::new("app"));
+        assert_eq!(&*outgoing[0].label, "a · staged deleted");
+        assert_eq!(outgoing[0].path, Path::new("app/a"));
+        let incoming = items(&moved, Path::new("other"));
+        assert_eq!(&*incoming[0].label, "a · staged added");
+        assert!(incoming[0].original.is_none());
         let modified = Some(Change::Modified);
         let found = items(
             &[
