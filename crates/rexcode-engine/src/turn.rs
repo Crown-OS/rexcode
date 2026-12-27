@@ -19,12 +19,25 @@ pub(super) fn start(
         .name(format!("turn-{id}"))
         .spawn(move || {
             let agent: Box<dyn Provider> = match provider.as_str() {
-                "claude" => Box::new(ClaudeProvider::default()),
+                "claude" => Box::new(
+                    database(&store)?
+                        .session(conversation, &provider)?
+                        .map(ClaudeProvider::resume)
+                        .unwrap_or_default(),
+                ),
+                "acp" => Box::new(rexcode_agents::AcpProvider::default()),
                 "codex" => Box::new(rexcode_agents::CodexProvider::default()),
                 _ => Box::new(MockProvider::default()),
             };
             let result = agent.run(&PromptRequest::new(text), &control, &mut |event| {
-                if let AgentEvent::TextDelta(text) = event {
+                if let AgentEvent::Started {
+                    session_id: Some(ref session),
+                    ..
+                } = event
+                    && provider == "claude"
+                {
+                    database(&store)?.remember_session(conversation, &provider, session)?;
+                } else if let AgentEvent::TextDelta(text) = event {
                     database(&store)?.append(
                         conversation,
                         Event::AssistantDelta {

@@ -1,6 +1,6 @@
 use anyhow::{Context, bail, ensure};
 
-pub const USAGE: &str = "usage: rexcoded [--provider mock|claude|codex]";
+pub const USAGE: &str = "usage: rexcoded [--provider mock|claude|codex|acp]";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Provider {
@@ -8,6 +8,7 @@ pub enum Provider {
     Mock,
     Claude,
     Codex,
+    Acp,
 }
 
 impl Provider {
@@ -16,6 +17,7 @@ impl Provider {
             Self::Mock => "mock",
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Acp => "acp",
         }
     }
 
@@ -30,6 +32,7 @@ impl Provider {
             "mock" => Self::Mock,
             "claude" => Self::Claude,
             "codex" => Self::Codex,
+            "acp" => Self::Acp,
             _ => bail!(USAGE),
         };
         ensure!(arguments.next().is_none(), USAGE);
