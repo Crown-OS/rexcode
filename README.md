@@ -16,6 +16,8 @@ uses isolated worktrees. Point the dashboard at its state file with
 - [UI comparison and acceptance process](plans/parity/README.md)
 - [Reference inventory](plans/parity/inventory.csv)
 
+See [standalone packaging and recovery checks](packaging/README.md).
+
 The desktop reference is [Zeron v0.3.39](https://github.com/zeronsh/zeron/tree/1b961e6398c3ed952794c395682431f7bb188429). Rexcode will use independent storage, branding and infrastructure.
 
 ## Try a local turn
