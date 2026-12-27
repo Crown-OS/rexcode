@@ -114,7 +114,7 @@ fn row_top(entries: &[Entry], heights: &HashMap<EntryKey, f32>, position: usize)
 /// The find state of one transcript.
 #[derive(Clone, Copy)]
 pub(super) struct Find {
-    scheme: Signal<ColorScheme>,
+    scheme: Signal<crate::ui::theme::Look>,
     entries: Signal<Vec<Entry>>,
     handle: ScrollHandle,
     follow: Store<bool>,
@@ -131,7 +131,7 @@ pub(super) struct Find {
 impl Find {
     pub(super) fn new(
         cx: &mut Cx,
-        scheme: Signal<ColorScheme>,
+        scheme: Signal<crate::ui::theme::Look>,
         entries: Signal<Vec<Entry>>,
         history_version: Signal<u64>,
         handle: ScrollHandle,

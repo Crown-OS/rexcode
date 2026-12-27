@@ -92,7 +92,8 @@ impl Desktop {
     fn start(
         connect: impl FnOnce() -> anyhow::Result<Controller> + 'static,
     ) -> anyhow::Result<Self> {
-        let mut ui = Ui::new(rexcode_ui::ui::root(connect));
+        let store = rexcode_ui::ui::Store::in_memory();
+        let mut ui = Ui::new(rexcode_ui::ui::root_with_preferences(connect, store));
         let (sender, timers) = mpsc::channel();
         ui.set_task_executor(Box::new(Timers(sender)));
         let mut desktop = Self {
@@ -275,8 +276,9 @@ fn edits_and_saves_a_project_file() -> anyhow::Result<()> {
 fn switches_theme_and_reports_a_failed_start() -> anyhow::Result<()> {
     let mut desktop = Desktop::start(|| bail!("no runtime directory"))?;
     assert!(desktop.shows("Rexcode could not start: no runtime directory"));
-    desktop.click("Use dark theme")?;
-    desktop.click("Use light theme")?;
+    desktop.click("Appearance")?;
+    desktop.click("Dark")?;
+    desktop.click("Light")?;
     Ok(())
 }
 

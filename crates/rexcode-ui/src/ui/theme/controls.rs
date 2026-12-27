@@ -1,0 +1,306 @@
+//! Resolves the preferences into a [`Look`] and draws the controls for them.
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use crownui::ext::{Modifier, StyleProp, TextStyle};
+use crownui::kit::provide_configured_theme;
+use crownui::prelude::*;
+
+use super::preferences::{Accent, Appearance, Preferences, Store, TextWeight};
+use super::{Look, palette, tone};
+use crate::ui::accented;
+
+const ACCENTS: [[(&str, Option<Accent>); 3]; 2] = [
+    [
+        ("Default", None),
+        ("Blue", Some(Accent::preset(0x1d6fd6))),
+        ("Teal", Some(Accent::preset(0x0f8a80))),
+    ],
+    [
+        ("Green", Some(Accent::preset(0x2f855a))),
+        ("Orange", Some(Accent::preset(0xe8791e))),
+        ("Pink", Some(Accent::preset(0xc2397a))),
+    ],
+];
+
+#[derive(Clone)]
+pub(in crate::ui) struct Settings {
+    pub look: Signal<Look>,
+    preferences: Signal<Preferences>,
+    /// The scheme "System" stands for.
+    system: Signal<ColorScheme>,
+    /// Set once the event loop runs and the desktop's setting may be watched.
+    watch_desktop: Signal<bool>,
+    message: Signal<String>,
+    store: Rc<Store>,
+    /// False when the file could not be read, so that it is not overwritten.
+    writable: bool,
+}
+
+/// Loads the preferences and keeps the window's color scheme and the returned
+/// look in step with them.
+pub(in crate::ui) fn install(cx: &mut Cx, store: Store) -> Settings {
+    let (initial, message, writable) = match store.load() {
+        Ok(preferences) => (preferences, String::new(), true),
+        Err(error) => (
+            Preferences::default(),
+            format!("Changes will not be saved: {error:#}"),
+            false,
+        ),
+    };
+    let window = cx.color_scheme();
+    let opening = window.with_untracked(cx, |scheme| *scheme);
+    let system = cx.signal(opening);
+    let preferences = cx.signal(initial);
+    let look = cx.signal(Look {
+        scheme: opening,
+        accent: initial.accent.map(|a| (a, a.takes_dark_text())),
+        weight: initial.text_weight,
+    });
+
+    // The window's scheme is both what the platform reports and what widgets
+    // draw with. Remember our own writes to tell the two apart.
+    let written = Rc::new(Cell::new(opening));
+    cx.effect({
+        let written = written.clone();
+        move |runtime| {
+            let reported = window.get(runtime);
+            if reported != written.get() {
+                crate::ui::set(runtime, system, reported);
+            }
+        }
+    });
+    cx.effect(move |runtime| {
+        let chosen = preferences.get(runtime);
+        let scheme = match chosen.appearance {
+            Appearance::System => system.get(runtime),
+            Appearance::Light => ColorScheme::Light,
+            Appearance::Dark => ColorScheme::Dark,
+        };
+        written.set(scheme);
+        crate::ui::set(runtime, window, scheme);
+        crate::ui::set(
+            runtime,
+            look,
+            Look {
+                scheme,
+                accent: chosen.accent.map(|a| (a, a.takes_dark_text())),
+                weight: chosen.text_weight,
+            },
+        );
+    });
+
+    let watch_desktop = cx.signal(false);
+    if store.follows_desktop {
+        // Watching may start threads, which must wait for the event loop.
+        cx.spawn(
+            async { tokio::time::sleep(Duration::ZERO).await },
+            move |cx, ()| watch_desktop.set(cx, true),
+        );
+    }
+
+    Settings {
+        look,
+        preferences,
+        system,
+        watch_desktop,
+        message: cx.signal(message),
+        store: Rc::new(store),
+        writable,
+    }
+}
+
+/// The text weight that everything below inherits, unless it sets its own.
+pub(in crate::ui) fn text_weight(look: Signal<Look>) -> Modifier {
+    Modifier::Bound(Box::new(move |runtime| {
+        // CrownUI does not re-export the weight type by name.
+        let mut weight = TextStyle::default().font_weight;
+        weight.0 = look.with(runtime, |look| look.weight.value());
+        StyleProp::FontWeight(weight)
+    }))
+}
+
+impl Settings {
+    fn change(&self, cx: &mut Cx, edit: impl FnOnce(&mut Preferences)) {
+        let current = self.preferences.with_untracked(cx, |chosen| *chosen);
+        let mut next = current;
+        edit(&mut next);
+        if next == current {
+            return;
+        }
+        self.preferences.set(cx, next);
+        if self.writable {
+            let message = match self.store.save(&next) {
+                Ok(()) => String::new(),
+                Err(error) => format!("Not saved: {error:#}"),
+            };
+            crate::ui::set(cx, self.message, message);
+        }
+    }
+
+    /// One of a set of exclusive options, in the accent color while chosen.
+    fn choice<C, F>(&self, label: &'static str, chosen: C, choose: F) -> impl View + use<C, F>
+    where
+        C: Fn(&Preferences) -> bool + Copy + 'static,
+        F: Fn(&mut Preferences) + 'static,
+    {
+        let (look, preferences) = (self.look, self.preferences);
+        let settings = self.clone();
+        let selected = move |runtime: &mut Runtime| preferences.with(runtime, chosen);
+        button(label)
+            .flex_1()
+            .bg(bind(move |runtime| {
+                let palette = palette(look.get(runtime));
+                if selected(runtime) {
+                    palette.accent
+                } else {
+                    palette.raised
+                }
+            }))
+            .text_color(bind(move |runtime| {
+                let palette = palette(look.get(runtime));
+                if selected(runtime) {
+                    palette.on_accent
+                } else {
+                    palette.text
+                }
+            }))
+            .on_click(move |cx, _| settings.change(cx, &choose))
+    }
+}
+
+fn heading(look: Signal<Look>, title: &'static str) -> impl View {
+    text(title)
+        .text_size(11.0)
+        .text_color(tone(look, |p| p.muted))
+}
+
+fn row(views: impl ViewSeq) -> impl View {
+    hstack(views).gap(4.0)
+}
+
+fn options(settings: &Settings) -> impl View + use<> {
+    let look = settings.look;
+    let appearance = |label: &'static str, value: Appearance| {
+        settings.choice(
+            label,
+            move |p| p.appearance == value,
+            move |p| p.appearance = value,
+        )
+    };
+    let accent = |(label, value): (&'static str, Option<Accent>)| {
+        settings.choice(label, move |p| p.accent == value, move |p| p.accent = value)
+    };
+    let weight = |label: &'static str, value: TextWeight| {
+        settings.choice(
+            label,
+            move |p| p.text_weight == value,
+            move |p| p.text_weight = value,
+        )
+    };
+    let message = settings.message;
+    vstack((
+        heading(look, "Theme"),
+        row((
+            appearance("System", Appearance::System),
+            appearance("Light", Appearance::Light),
+            appearance("Dark", Appearance::Dark),
+        )),
+        heading(look, "Accent"),
+        row(ACCENTS[0].map(accent).into_iter().collect::<Vec<_>>()),
+        row(ACCENTS[1].map(accent).into_iter().collect::<Vec<_>>()),
+        custom_accent(settings),
+        heading(look, "Text weight"),
+        row((
+            weight("Thin", TextWeight::Thin),
+            weight("Regular", TextWeight::Regular),
+            weight("Heavier", TextWeight::Heavier),
+        )),
+        text(bind(move |rt| message.get(rt)))
+            .text_size(11.0)
+            .text_color(tone(look, |p| p.on_warning)),
+    ))
+    .items_stretch()
+    .gap(4.0)
+}
+
+fn custom_accent(settings: &Settings) -> impl View + use<> {
+    let preferences = settings.preferences;
+    let look = settings.look;
+    let settings = settings.clone();
+    component(move |cx| {
+        let saved = preferences.with_untracked(cx, |p| p.accent);
+        let hex = cx.signal(saved.map(String::from).unwrap_or_default());
+        let apply = move |cx: &mut Cx| {
+            if let Some(accent) = hex.with_untracked(cx, |text| Accent::parse(text)) {
+                settings.change(cx, |p| p.accent = Some(accent));
+            }
+        };
+        let submit = apply.clone();
+        row((
+            text_field(hex, "#rrggbb")
+                .label("Custom accent color")
+                .flex_1()
+                .min_w(0.0)
+                .on_submit(move |cx, _| submit(cx)),
+            accented(button("Apply accent"), look)
+                .disabled(bind(move |rt| {
+                    hex.with(rt, |text| Accent::parse(text).is_none())
+                }))
+                .on_click(move |cx, _| apply(cx)),
+        ))
+    })
+}
+
+/// A collapsible panel of the appearance settings.
+pub(in crate::ui) fn panel(settings: Settings) -> impl View {
+    let look = settings.look;
+    let system = settings.system;
+    let watch_desktop = settings.watch_desktop;
+    component(move |cx| {
+        let open = cx.signal(false);
+        let desktop = keyed(
+            move |rt| watch_desktop.get(rt),
+            move |cx, watch| {
+                if watch {
+                    let theme = provide_configured_theme(cx);
+                    cx.effect(move |runtime| {
+                        let scheme = if theme.with(runtime, |theme| theme.mode.is_dark()) {
+                            ColorScheme::Dark
+                        } else {
+                            ColorScheme::Light
+                        };
+                        crate::ui::set(runtime, system, scheme);
+                    });
+                }
+                vstack(()).display_none().boxed()
+            },
+        )
+        .display_none();
+        let body = keyed(
+            move |rt| open.get(rt),
+            move |_, shown| {
+                if shown {
+                    options(&settings).boxed()
+                } else {
+                    vstack(()).display_none().boxed()
+                }
+            },
+        );
+        vstack((
+            desktop,
+            body,
+            button("Appearance")
+                .bg(tone(look, |p| p.raised))
+                .on_click(move |cx, _| {
+                    let shown = open.with_untracked(cx, |shown| *shown);
+                    open.set(cx, !shown);
+                }),
+        ))
+        .items_stretch()
+        .gap(4.0)
+        .shrink(0.0)
+    })
+}

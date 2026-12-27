@@ -465,7 +465,7 @@ fn body(block: &Block) -> Option<&str> {
 fn block_view(
     cx: &mut Cx,
     row: Signal<BlockRow>,
-    scheme: Signal<ColorScheme>,
+    scheme: Signal<crate::ui::theme::Look>,
 ) -> impl View + use<> {
     let shape = row.with_untracked(cx, |row| shape(&row.1));
     match shape {
@@ -557,7 +557,7 @@ fn block_view(
 pub(super) fn reply(
     cx: &mut Cx,
     item: Signal<Entry>,
-    scheme: Signal<ColorScheme>,
+    scheme: Signal<crate::ui::theme::Look>,
 ) -> impl View + use<> {
     let blocks = cx.signal(Vec::new());
     let mut document = Document::default();

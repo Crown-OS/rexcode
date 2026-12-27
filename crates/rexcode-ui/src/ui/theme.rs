@@ -1,7 +1,20 @@
-//! Light and dark colors. Views bind to the window's color scheme.
+//! Colors and text weight. Views bind to the window's [`Look`].
+
+pub(super) mod controls;
+pub(super) mod preferences;
 
 use crownui::prelude::*;
 
+/// What the user's preferences currently resolve to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Look {
+    pub scheme: ColorScheme,
+    /// Replaces the accent of the scheme's palette.
+    pub accent: Option<(preferences::Accent, bool)>,
+    pub weight: preferences::TextWeight,
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct Palette {
     pub window: Color,
     pub sidebar: Color,
@@ -16,6 +29,8 @@ pub(super) struct Palette {
     pub warning: Color,
     pub on_warning: Color,
 }
+
+const INK: Color = rgb(0x10101a);
 
 const LIGHT: Palette = Palette {
     window: rgb(0xf7f7f9),
@@ -41,23 +56,25 @@ const DARK: Palette = Palette {
     muted: rgb(0xa0a0ae),
     border: rgb(0x34343f),
     accent: rgb(0x8585f2),
-    on_accent: rgb(0x10101a),
+    on_accent: INK,
     own: rgb(0x2d2d52),
     warning: rgb(0x3b2023),
     on_warning: rgb(0xffb9bb),
 };
 
-pub(super) fn palette(scheme: ColorScheme) -> &'static Palette {
-    match scheme {
-        ColorScheme::Dark => &DARK,
-        _ => &LIGHT,
+pub(super) fn palette(look: Look) -> Palette {
+    let mut palette = match look.scheme {
+        ColorScheme::Dark => DARK,
+        _ => LIGHT,
+    };
+    if let Some((accent, dark_text)) = look.accent {
+        palette.accent = rgb(accent.rgb());
+        palette.on_accent = if dark_text { INK } else { WHITE };
     }
+    palette
 }
 
-/// A color that follows the color scheme.
-pub(super) fn tone(
-    scheme: Signal<ColorScheme>,
-    pick: fn(&Palette) -> Color,
-) -> impl IntoProp<Color> {
-    bind(move |runtime| pick(palette(scheme.get(runtime))))
+/// A color that follows the look.
+pub(super) fn tone(look: Signal<Look>, pick: fn(&Palette) -> Color) -> impl IntoProp<Color> {
+    bind(move |runtime| pick(&palette(look.get(runtime))))
 }

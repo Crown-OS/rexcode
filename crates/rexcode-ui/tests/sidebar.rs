@@ -79,9 +79,10 @@ impl Desktop {
     }
 
     fn connect(daemon: Daemon, index: Index) -> anyhow::Result<Self> {
-        let mut ui = Ui::new(rexcode_ui::ui::root(move || {
-            Controller::new(daemon, index, None)
-        }));
+        let mut ui = Ui::new(rexcode_ui::ui::root_with_preferences(
+            move || Controller::new(daemon, index, None),
+            rexcode_ui::ui::Store::in_memory(),
+        ));
         let (sender, timers) = mpsc::channel();
         ui.set_task_executor(Box::new(Timers(sender)));
         let mut desktop = Self {

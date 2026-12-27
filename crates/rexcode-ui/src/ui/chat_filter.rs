@@ -43,7 +43,7 @@ pub(super) fn controls(
     query: Signal<String>,
     archive_view: Signal<bool>,
     shown: Signal<Vec<ChatItem>>,
-    scheme: Signal<ColorScheme>,
+    scheme: Signal<crate::ui::theme::Look>,
 ) -> impl View {
     vstack((
         button(bind(move |rt| {

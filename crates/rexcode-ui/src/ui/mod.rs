@@ -18,7 +18,9 @@ use crownui::kit::{Theme, provide_theme, title_bar_spacer, window_controls};
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
-use self::theme::tone;
+use self::theme::controls::{self, Settings};
+pub use self::theme::preferences::{Accent, Appearance, Preferences, Store, TextWeight};
+use self::theme::{Look, tone};
 use crate::Controller;
 use crate::files::FileRow;
 use crate::model::Screen;
@@ -31,7 +33,8 @@ const DASHBOARD_TICKS: u32 = 20;
 
 #[derive(Clone, Copy)]
 struct Signals {
-    scheme: Signal<ColorScheme>,
+    /// Color scheme, accent and text weight.
+    scheme: Signal<Look>,
     chrome: Signal<Chrome>,
     elapsed: Signal<Option<u64>>,
     chats: Signal<Vec<ChatItem>>,
@@ -152,7 +155,16 @@ pub fn root<F>(connect: F) -> impl View
 where
     F: FnOnce() -> anyhow::Result<Controller> + 'static,
 {
+    root_with_preferences(connect, Store::from_environment())
+}
+
+/// [`root`] with the appearance preferences kept in `store`.
+pub fn root_with_preferences<F>(connect: F, store: Store) -> impl View
+where
+    F: FnOnce() -> anyhow::Result<Controller> + 'static,
+{
     component(move |cx| {
+        let settings = controls::install(cx, store);
         let scheme = cx.color_scheme();
         // The window controls take their colors from the kit theme.
         let kit = provide_theme(cx, Theme::light());
@@ -164,8 +176,8 @@ where
             kit.set(runtime, theme);
         });
         let ui = Signals {
-            scheme,
             elapsed: cx.signal(None),
+            scheme: settings.look,
             chrome: cx.signal(Chrome {
                 heading: "Dashboard".into(),
                 board_message: "Starting…".into(),
@@ -213,7 +225,7 @@ where
             }
         });
         schedule(cx, app.clone(), Some(connect), 0);
-        window(app)
+        window(app, settings)
     })
 }
 
@@ -271,7 +283,7 @@ where
     });
 }
 
-fn window(app: App) -> impl View {
+fn window(app: App, settings: Settings) -> impl View {
     let ui = app.ui;
     let main = vstack((
         hstack((
@@ -304,13 +316,14 @@ fn window(app: App) -> impl View {
     .flex_1()
     .min_w(0.0);
 
-    hstack((sidebar(app), main))
+    hstack((sidebar(app, settings), main))
         .items_stretch()
         .bg(tone(ui.scheme, |p| p.window))
         .text_color(tone(ui.scheme, |p| p.text))
+        .modifier(controls::text_weight(ui.scheme))
 }
 
-fn sidebar(app: App) -> impl View {
+fn sidebar(app: App, settings: Settings) -> impl View {
     component(move |cx| {
         let ui = app.ui;
         let query = cx.signal(String::new());
@@ -355,18 +368,7 @@ fn sidebar(app: App) -> impl View {
                 .on_click(move |cx, _| create(cx)),
             chat_filter::controls(query, archive_view, shown, ui.scheme),
             list,
-            button(bind(move |rt| match ui.scheme.get(rt) {
-                ColorScheme::Dark => "Use light theme".to_owned(),
-                _ => "Use dark theme".to_owned(),
-            }))
-            .bg(tone(ui.scheme, |p| p.raised))
-            .on_click(move |cx, _| {
-                let next = match ui.scheme.get(cx) {
-                    ColorScheme::Dark => ColorScheme::Light,
-                    _ => ColorScheme::Dark,
-                };
-                ui.scheme.set(cx, next);
-            }),
+            controls::panel(settings),
         ))
         .items_stretch()
         .w(256.0)
@@ -466,7 +468,7 @@ fn chat_row(app: App, item: Signal<ChatItem>) -> impl View {
 }
 
 /// The main action of a form, in the accent color.
-fn accented<K: Kind>(button: Element<K>, scheme: Signal<ColorScheme>) -> Element<K> {
+fn accented<K: Kind>(button: Element<K>, scheme: Signal<Look>) -> Element<K> {
     button
         .bg(tone(scheme, |p| p.accent))
         .text_color(tone(scheme, |p| p.on_accent))

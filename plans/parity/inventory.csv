@@ -83,8 +83,8 @@ apps/zgx/ui/tall_reply_fixture.luau,607cf117b05603d6e171534eb81a106317d6d850,pen
 apps/zgx/ui/template_consent_fixture.luau,e64c2d1ac6ea5c5064c0dc8a1df4f49ab132d12f,pending,,
 apps/zgx/ui/templates_fixture.luau,f912d75a5070ba2a07e7a807ecd508e62d275a54,pending,,
 apps/zgx/ui/text_area_dictation_fixture.luau,f2046307470e2a38e026c0721fdae9845df9b233,pending,,
-apps/zgx/ui/theme_check_fixture.luau,8151d4428a35d71e42571919c1ef56481b3c1d7f,pending,,
-apps/zgx/ui/themes_fixture.luau,7eeacdf20d44bc341c96a85a6d86db21170ffcd0,pending,,
+apps/zgx/ui/theme_check_fixture.luau,8151d4428a35d71e42571919c1ef56481b3c1d7f,mapped,light and dark defaults,tests/appearance.rs covers overrides and system changes. Visual palette comparisons pending.
+apps/zgx/ui/themes_fixture.luau,7eeacdf20d44bc341c96a85a6d86db21170ffcd0,mapped,scheme choices,System and fixed schemes supported. Theme catalog pending.
 apps/zgx/ui/titlebar_fixture.luau,569f0f1dbe245d1c93b41da25a1ad92c2e2b1f44,pending,,
 apps/zgx/ui/tool_detail_fixture.luau,3d445aca63e9d5dccb756daa80b5fcc9bc7b8108,pending,,
 apps/zgx/ui/tool_pictures_fixture.luau,5bffdb385b4900da26c51a277bd7b207d30a4f08,pending,,
@@ -99,13 +99,13 @@ apps/zgx/ui/visuals_folder_fixture.luau,33e21ee9a68368d267605cfb219fb6101284c172
 apps/zgx/ui/visuals_waiting_fixture.luau,45f11df977a7a5a0b9e835cc1d00bb61d167cb97,pending,,Track declarative 2D charts and tables separately from excluded executable visuals.
 apps/zgx/ui/voice_fixture.luau,ce10abe991f931e106861732b788275e3d475b16,pending,,
 apps/zgx/ui/waiting_toasts_fixture.luau,98fb92dc2979c82a895cc788ca71da216ac856d6,pending,,
-apps/zgx/ui/tests/accent_throughout.test.luau,b20f16d69b70e8678cb7b8cb021b214237ed3fcd,pending,,
+apps/zgx/ui/tests/accent_throughout.test.luau,b20f16d69b70e8678cb7b8cb021b214237ed3fcd,mapped,accent overrides,colors_parse_and_choose_readable_text checks readable accents. Window controls and focus rings pending.
 apps/zgx/ui/tests/add_agent.test.luau,3d6b1a3db798c5c1abccb5c4c01f8da58d86ab40,pending,,
 apps/zgx/ui/tests/agent_mark.test.luau,37ec513a431351f5b8c77f5c83bf832ce109518f,pending,,
 apps/zgx/ui/tests/agent_places.test.luau,a63afbc853625b5055a044b921ba38dffcd45a13,pending,,
 apps/zgx/ui/tests/annotation_flow.test.luau,8b52cba119cb02cb50795860cf3cb06d796496fe,pending,,
 apps/zgx/ui/tests/appearance_fonts.test.luau,24acd50d92af1dc39db7acc312d26b1085d18f3f,pending,,
-apps/zgx/ui/tests/appearance_heavier_text.test.luau,c928bfcb76f8a997cb470ef76c9fbe5f39a36359,pending,,
+apps/zgx/ui/tests/appearance_heavier_text.test.luau,c928bfcb76f8a997cb470ef76c9fbe5f39a36359,mapped,text weight,choices_apply_at_once_and_survive_a_relaunch covers weight controls. Host font comparisons pending.
 apps/zgx/ui/tests/appshots.test.luau,d8a698f8ea2553c2670722bd6a0fb7672463a6a3,pending,,
 apps/zgx/ui/tests/attached_chat_card.test.luau,c89072248875d6c71207772d064a60fc6f8c564b,pending,,
 apps/zgx/ui/tests/attachment_mentions.test.luau,b3d6535562da37e0789124c09f04f6e74a2e7b91,pending,,
