@@ -267,3 +267,13 @@ fn the_program_must_be_configured_as_an_absolute_path() {
         );
     }
 }
+
+#[test]
+fn unrelated_error_does_not_resolve_the_prompt() {
+    let (_, outcome) = run_fake(&format!(
+        r#"{HANDSHAKE}
+        echo '{{"jsonrpc":"2.0","id":2,"error":{{"code":-32000,"message":"stale"}}}}'
+    "#
+    ));
+    assert!(matches!(outcome, Err(AgentError::Protocol(_))));
+}

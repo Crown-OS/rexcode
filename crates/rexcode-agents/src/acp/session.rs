@@ -160,12 +160,12 @@ impl Session<'_> {
             }
             return Ok(None);
         }
+        if message["id"].as_u64() != Some(expected) {
+            return Err(protocol("response to an unknown request"));
+        }
         if let Some(error) = message.get("error") {
             let text = error["message"].as_str().unwrap_or("unspecified error");
             return Err(AgentError::Failed(text.to_owned()));
-        }
-        if message["id"].as_u64() != Some(expected) {
-            return Err(protocol("response to an unknown request"));
         }
         match message.get_mut("result") {
             Some(result) => Ok(Some(result.take())),
