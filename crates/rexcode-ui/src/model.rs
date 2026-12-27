@@ -413,7 +413,18 @@ impl Model {
     }
 
     pub fn interrupt(&mut self, command: CommandId) -> anyhow::Result<Job> {
-        let conversation = self.selected_mut().context("no chat is selected")?;
+        self.interrupt_chat(self.selected.context("no chat is selected")?, command)
+    }
+
+    pub(crate) fn interrupt_chat(
+        &mut self,
+        id: ConversationId,
+        command: CommandId,
+    ) -> anyhow::Result<Job> {
+        let conversation = self
+            .conversations
+            .get_mut(&id)
+            .context("chat is no longer available")?;
         ensure!(conversation.pending.is_none(), "a command is still pending");
         let target = conversation.running_turn().context("no turn is running")?;
         let request = Request::Submit(CommandEnvelope {

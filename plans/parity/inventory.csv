@@ -71,7 +71,7 @@ apps/zgx/ui/reply_pictures_gallery_fixture.luau,ac9b73fb397e62d3dc7936071e629eee
 apps/zgx/ui/resets_fixture.luau,5a576eac37b88358e237bc59d69660a0ca42ceb9,pending,,
 apps/zgx/ui/review_fixture.luau,b0fec62353b6cc7ba430e3f073340a443232d4ad,pending,,
 apps/zgx/ui/ring_visibility_fixture.luau,3a986a91de0a420408cdc8546df9e9d5091fe335,pending,,
-apps/zgx/ui/running_tray_fixture.luau,1b6cb74a1d2ed1968a616c6aa6e5a73285d54890,pending,,
+apps/zgx/ui/running_tray_fixture.luau,1b6cb74a1d2ed1968a616c6aa6e5a73285d54890,mapped,live chat rows,Semantic test in tests/running.rs. Paired captures pending.
 apps/zgx/ui/scroll_torture_fixture.luau,d53790c110391560f9b0a35e110d6cd8393e4133,pending,,
 apps/zgx/ui/segmented_fixture.luau,8e24f11bb4c6700d39dd6bb23f3b3c076ad7e8f6,pending,,
 apps/zgx/ui/sent_pictures_fixture.luau,705d666b68eca00c6cb2185c1738ce83e994add0,pending,,
@@ -228,7 +228,7 @@ apps/zgx/ui/tests/reduce_motion.test.luau,65882ec588044ba334fd32ec8fe50d96b22f0a
 apps/zgx/ui/tests/reply_images.test.luau,973b488f9f153ae9aeab24c40213dcc355820c22,pending,,
 apps/zgx/ui/tests/reply_pictures.test.luau,c9550851fb044375aee3b1ae0abf26bc8648d045,pending,,
 apps/zgx/ui/tests/review_in_place.test.luau,bb250974b1c0765a5e65cc3800d01178debf5bdf,pending,,
-apps/zgx/ui/tests/running_tray.test.luau,8f9893bd4bc6ee3d73b2e2816ac0f2717cdbb99a,pending,,
+apps/zgx/ui/tests/running_tray.test.luau,8f9893bd4bc6ee3d73b2e2816ac0f2717cdbb99a,mapped,toggle and empty states,lists_working_chats_jumps_and_interrupts_in_place covers running chats. Processes and subagents pending.
 apps/zgx/ui/tests/scrollbars_unfaded.test.luau,397244f9dc3e958c50cf1c1eb5995f30970fb778,pending,,
 apps/zgx/ui/tests/segmented.test.luau,dd8d4ee8a2256380be1d5c99d975896e97011636,pending,,
 apps/zgx/ui/tests/sent_pictures.test.luau,2901cd927060b65fffcf425ec02ecad119de60c8,pending,,

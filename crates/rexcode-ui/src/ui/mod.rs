@@ -8,6 +8,7 @@ mod files;
 mod history;
 mod markdown;
 mod palette;
+mod running;
 mod theme;
 
 use std::cell::RefCell;
@@ -44,6 +45,8 @@ struct Signals {
     entries: Signal<Vec<Entry>>,
     history_version: Signal<u64>,
     tasks: Signal<Vec<TaskCard>>,
+    running: Signal<Vec<running::RunningChat>>,
+    running_open: Signal<bool>,
     /// The composer text of the selected chat.
     draft: Signal<String>,
     new_title: Signal<String>,
@@ -94,6 +97,8 @@ impl App {
             {
                 self.ui.archived.set(cx, controller.archived().clone());
             }
+            let working = running::collect(controller.model(), &snapshot.chats);
+            set(cx, self.ui.running, working);
         }
         self.publish_files(cx);
         set(cx, self.ui.draft, snapshot.draft);
@@ -190,6 +195,8 @@ where
             entries: cx.signal(Vec::new()),
             history_version: cx.signal(0),
             tasks: cx.signal(Vec::new()),
+            running: cx.signal(Vec::new()),
+            running_open: cx.signal(false),
             draft: cx.signal(String::new()),
             new_title: cx.signal(String::new()),
             files: cx.signal(Vec::new()),
@@ -297,6 +304,7 @@ fn window(app: App, settings: Settings) -> impl View {
                 .min_w(0.0),
             title_bar_spacer(),
             palette::view(app.clone()),
+            running::toggle(ui),
             window_controls(),
         ))
         .items_center()
@@ -305,6 +313,7 @@ fn window(app: App, settings: Settings) -> impl View {
         .min_h(48.0)
         .shrink(0.0),
         banner(ui, |chrome| chrome.error.clone()),
+        running::panel(app.clone()),
         keyed(move |rt| ui.chrome.with(rt, |c| c.screen), {
             let app = app.clone();
             move |_, screen| match screen {

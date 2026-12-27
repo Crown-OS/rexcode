@@ -309,6 +309,16 @@ impl Controller {
         self.submit(Model::interrupt);
     }
 
+    pub(crate) fn interrupt_chat(&mut self, target: ConversationId) {
+        if self
+            .model
+            .conversation(target)
+            .is_some_and(|chat| chat.can_interrupt())
+        {
+            self.submit(|model, command| model.interrupt_chat(target, command));
+        }
+    }
+
     pub fn retry(&mut self) {
         if let Some(job) = self.model.retry() {
             self.dispatch(job);
