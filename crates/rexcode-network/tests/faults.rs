@@ -324,6 +324,11 @@ fn a_message_whose_acknowledgement_is_lost_is_applied_once() -> anyhow::Result<(
 
     fixture.relay.inject(Fault::LoseReply);
     assert!(session.send(&send).is_err());
+    assert!(
+        session
+            .send(&send)
+            .is_err_and(|e| e.to_string().contains("reconnect"))
+    );
     fixture.relay.fired()?;
     assert_eq!(fixture.appended(conversation, "only once")?, 1);
 

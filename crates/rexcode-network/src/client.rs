@@ -72,7 +72,9 @@ impl RemoteClient {
         transport::send(&mut stream, &hello, wire::MAX_REQUEST_BYTES)?;
         // Under TLS 1.3 a rejected client certificate is reported here.
         match transport::receive(&mut stream, wire::MAX_REQUEST_BYTES)? {
-            Greeting::Ready => Ok(RemoteSession { stream }),
+            Greeting::Ready => Ok(RemoteSession {
+                stream: Some(stream),
+            }),
             Greeting::Denied => bail!("the host denied access to this project"),
         }
     }
@@ -82,20 +84,31 @@ impl RemoteClient {
 /// is unusable. As with the local client, retry a command with the identical
 /// request so that it is applied once.
 pub struct RemoteSession {
-    stream: StreamOwned<ClientConnection, Timed>,
+    stream: Option<StreamOwned<ClientConnection, Timed>>,
 }
 
 impl RemoteSession {
     pub fn send(&mut self, request: &Request) -> anyhow::Result<Response> {
-        self.stream.sock.allow(RESPONSE_TIMEOUT);
-        transport::send(&mut self.stream, request, wire::MAX_REQUEST_BYTES)?;
-        transport::receive(&mut self.stream, wire::MAX_RESPONSE_BYTES)
+        // No request identifiers on this stream. Discard the connection on
+        // any I/O error so a late reply cannot satisfy another request.
+        let mut stream = self
+            .stream
+            .take()
+            .context("session closed, reconnect before retrying")?;
+        stream.sock.allow(RESPONSE_TIMEOUT);
+        transport::send(&mut stream, request, wire::MAX_REQUEST_BYTES)?;
+        let reply = transport::receive(&mut stream, wire::MAX_RESPONSE_BYTES)?;
+        self.stream = Some(stream);
+        Ok(reply)
     }
 
     /// Waits for the host to close an idle session, as it does on revocation.
     pub fn wait_closed(&mut self, timeout: Duration) -> anyhow::Result<()> {
-        self.stream.sock.allow(timeout);
-        match self.stream.read(&mut [0]) {
+        let Some(mut stream) = self.stream.take() else {
+            return Ok(());
+        };
+        stream.sock.allow(timeout);
+        match stream.read(&mut [0]) {
             Ok(0) => Ok(()),
             Ok(_) => bail!("the host sent unrequested data"),
             Err(error)
@@ -104,6 +117,7 @@ impl RemoteSession {
                     io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
                 ) =>
             {
+                self.stream = Some(stream);
                 bail!("the session is still open")
             }
             Err(_) => Ok(()),

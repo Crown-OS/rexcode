@@ -148,7 +148,7 @@ fn follow(
         stdout.write_all(&chunk.data)?;
         stdout.flush()?;
         *offset = chunk.next();
-        if chunk.data.is_empty() && chunk.exit.is_some() {
+        if chunk.data.is_empty() && chunk.closed && chunk.exit.is_some() {
             return Ok(Ending::Exited);
         }
         // Input fails normally once the program has ended.
