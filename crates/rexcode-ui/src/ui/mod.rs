@@ -69,6 +69,9 @@ impl App {
         let Some(snapshot) = snapshot else {
             return;
         };
+        if !snapshot.chrome.files.dirty && !snapshot.chrome.files.saving {
+            set(cx, self.ui.close_prompt, false);
+        }
         self.publish_files(cx);
         set(cx, self.ui.draft, snapshot.draft);
         set(cx, self.ui.entries, snapshot.entries);

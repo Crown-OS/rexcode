@@ -169,3 +169,16 @@ fn a_file_that_is_not_text_leaves_the_editor_alone() -> anyhow::Result<()> {
     assert!(controller.files().message().contains("not UTF-8"));
     Ok(())
 }
+
+#[test]
+fn many_short_lines_never_reach_the_editor() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    fs::write(project.path().join("huge"), "x\n".repeat(100_000))?;
+    let mut controller = start(state.path(), project.path())?;
+    controller.files_mut().select("huge");
+    wait(&mut controller, |files| !files.loading())?;
+    assert!(controller.files().path().is_none());
+    assert!(controller.files().message().contains("Editor limit"));
+    Ok(())
+}

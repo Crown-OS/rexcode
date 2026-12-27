@@ -16,7 +16,7 @@ CLI conversations appear only if linked by a task.
 
 ## Files
 
-**Files** browses the directory `rexcode` was started in and edits UTF-8 text up to 4 MiB. Ctrl+Enter saves. A save that finds the file changed or removed keeps your edits and offers to reload or overwrite. Opening or reloading over unsaved edits asks first. Git status is shown when the directory is in a repository; **Refresh** updates it.
+**Files** browses the directory `rexcode` was started in and edits UTF-8 text up to 256 KiB and 2,000 lines. Ctrl+Enter saves. A save that finds the file changed or removed keeps your edits and offers to reload or overwrite. Opening or reloading over unsaved edits asks first. Git status is shown when the directory is in a repository; **Refresh** updates it.
 
 Unsaved edits are kept while you switch views, and closing the window prompts you to save or discard them.
 

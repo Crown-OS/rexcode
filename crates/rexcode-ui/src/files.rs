@@ -128,7 +128,15 @@ fn perform(root: &Path, workspace: &mut Option<Workspace>, job: Job) -> Update {
         Job::Read { id, path } => {
             let result = opened
                 .and_then(|w| w.read(&path))
-                .map_err(|error| error.to_string());
+                .map_err(|error| error.to_string())
+                .and_then(|doc| {
+                    // CrownUI currently mounts the entire text area. Check on
+                    // the worker before handing any rows to the UI thread.
+                    if doc.text.len() > 256 * 1024 || doc.text.split('\n').nth(2000).is_some() {
+                        return Err("Editor limit exceeded (256 KiB or 2,000 lines). Use rexcode-workspace read for larger files.".into());
+                    }
+                    Ok(doc)
+                });
             Update::Read { id, path, result }
         }
         Job::Save {
