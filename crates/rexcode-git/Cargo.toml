@@ -1,0 +1,19 @@
+[package]
+name = "rexcode-git"
+description = "Git working tree operations and read-only GitHub queries for Rexcode"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.24"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

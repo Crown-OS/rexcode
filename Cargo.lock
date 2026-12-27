@@ -316,6 +316,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rexcode-git"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "rexcode-mcp"
 version = "0.0.0"
 dependencies = [
