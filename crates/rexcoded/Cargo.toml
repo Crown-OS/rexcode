@@ -1,0 +1,20 @@
+[package]
+name = "rexcoded"
+description = "Per-user Rexcode daemon for Linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1.0.100"
+rexcode-cli = { path = "../rexcode-cli" }
+rexcode-engine = { path = "../rexcode-engine" }
+rexcode-protocol = { path = "../rexcode-protocol" }
+rustix = { version = "1.1.2", features = ["process"] }
+
+[dev-dependencies]
+tempfile = "3.23.0"
+
+[lints]
+workspace = true

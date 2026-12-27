@@ -242,6 +242,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rexcoded"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "rexcode-cli",
+ "rexcode-engine",
+ "rexcode-protocol",
+ "rustix",
+ "tempfile",
+]
+
+[[package]]
 name = "rsqlite-vfs"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
