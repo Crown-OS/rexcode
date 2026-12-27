@@ -35,6 +35,7 @@ struct Signals {
     elapsed: Signal<Option<u64>>,
     chats: Signal<Vec<ChatItem>>,
     entries: Signal<Vec<Entry>>,
+    history_version: Signal<u64>,
     tasks: Signal<Vec<TaskCard>>,
     /// The composer text of the selected chat.
     draft: Signal<String>,
@@ -82,7 +83,17 @@ impl App {
         }
         self.publish_files(cx);
         set(cx, self.ui.draft, snapshot.draft);
-        set(cx, self.ui.entries, snapshot.entries);
+        // Only the final message can change without invalidating search history.
+        if self
+            .ui
+            .entries
+            .with_untracked(cx, |current| *current != snapshot.entries)
+        {
+            self.ui.entries.set(cx, snapshot.entries);
+            self.ui
+                .history_version
+                .update(cx, |v| *v = v.wrapping_add(1));
+        }
         set(cx, self.ui.chats, snapshot.chats);
         set(cx, self.ui.tasks, snapshot.tasks);
         set(cx, self.ui.chrome, snapshot.chrome);
@@ -153,6 +164,7 @@ where
             }),
             chats: cx.signal(Vec::new()),
             entries: cx.signal(Vec::new()),
+            history_version: cx.signal(0),
             tasks: cx.signal(Vec::new()),
             draft: cx.signal(String::new()),
             new_title: cx.signal(String::new()),

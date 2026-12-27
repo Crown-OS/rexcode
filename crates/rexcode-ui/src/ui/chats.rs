@@ -1,10 +1,12 @@
 //! The transcript and composer of the selected chat.
 
+mod find;
 pub(super) mod scroll;
 
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
+use self::find::Find;
 use self::scroll::{ROW_ESTIMATE, Session, Tracker};
 use super::theme::{self, tone};
 use super::{App, accented, banner};
@@ -67,19 +69,27 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
         }
     });
 
+    let find = Find::new(
+        cx,
+        ui.scheme,
+        ui.entries,
+        ui.history_version,
+        handle,
+        follow,
+    );
     let list = variable_list(ui.entries, entry_key, ROW_ESTIMATE, {
         let app = app.clone();
         move |cx, item| {
             let key = item.with_untracked(cx, entry_key);
-            tracker.clone().row(key, entry(cx, app.clone(), item))
+            tracker
+                .clone()
+                .row(key, find.measured(key, entry(cx, app.clone(), item, find)))
         }
     })
     .scroll_handle(handle)
     .on_scroll(move |cx, _| {
-        let offset = handle.offset().with_untracked(cx, |offset| offset.y);
-        let viewport = handle.size().with_untracked(cx, |size| size.height);
-        let content = handle.content_size().with_untracked(cx, |size| size.height);
-        let at_end = offset + viewport >= content - FOLLOW_SLACK;
+        find.user_scrolled(cx);
+        let at_end = at_end(cx, handle);
         session.scrolled(at_end);
         follow.update(cx, |follow| *follow = at_end);
     })
@@ -98,11 +108,18 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
     .min_h(0.0);
 
     vstack((
-        text(bind(move |rt| {
-            ui.chrome.with(rt, |c| c.transcript_hint.to_owned())
-        }))
+        hstack((
+            text(bind(move |rt| {
+                ui.chrome.with(rt, |c| c.transcript_hint.to_owned())
+            }))
+            .text_color(tone(ui.scheme, |p| p.muted)),
+            spacer(),
+            find.button(),
+        ))
+        .items_center()
         .px(20.0)
-        .text_color(tone(ui.scheme, |p| p.muted)),
+        .shrink(0.0),
+        find.bar(),
         transcript,
         banner(ui, |chrome| {
             let error = chrome.sync_error.as_ref()?;
@@ -121,11 +138,22 @@ fn entry_key(entry: &Entry) -> EntryKey {
     entry.key
 }
 
-fn entry(cx: &mut Cx, app: App, item: Signal<Entry>) -> impl View + use<> {
+/// Whether the transcript is scrolled close enough to its end to follow it.
+fn at_end(runtime: &Runtime, handle: ScrollHandle) -> bool {
+    let offset = handle.offset().with_untracked(runtime, |offset| offset.y);
+    let viewport = handle.size().with_untracked(runtime, |size| size.height);
+    let content = handle
+        .content_size()
+        .with_untracked(runtime, |size| size.height);
+    offset + viewport >= content - FOLLOW_SLACK
+}
+
+fn entry(cx: &mut Cx, app: App, item: Signal<Entry>, find: Find) -> impl View + use<> {
     let ui = app.ui;
-    // The speaker of a key and whether it has unsent text never change.
-    let (speaker, restorable) =
-        item.with_untracked(cx, |entry| (entry.speaker, entry.unsent.is_some()));
+    // The key and speaker of a row, and whether it has unsent text, never change.
+    let (key, speaker, restorable) = item.with_untracked(cx, |entry| {
+        (entry.key, entry.speaker, entry.unsent.is_some())
+    });
     let name = match speaker {
         Speaker::You => "You",
         Speaker::Assistant => "Assistant",
@@ -172,7 +200,7 @@ fn entry(cx: &mut Cx, app: App, item: Signal<Entry>) -> impl View + use<> {
         .gap(6.0)
         .rounded(12.0)
         .border(1.0)
-        .border_color(tone(ui.scheme, |p| p.border))
+        .border_color(bind(find.border(key)))
         .bg(bind(move |rt| {
             let palette = theme::palette(ui.scheme.get(rt));
             match speaker {

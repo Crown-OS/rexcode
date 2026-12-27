@@ -198,6 +198,14 @@ fn creates_a_chat_sends_and_offers_interrupt() -> anyhow::Result<()> {
     assert!(desktop.shows("Example reply"));
     assert!(!desktop.shows("# Example reply"));
     assert!(desktop.shows("let n = 3;"));
+    desktop.click("Find")?;
+    desktop.type_into("Find", "HELLO")?;
+    desktop.wait_for("1 of 1")?;
+    desktop.click("Next match")?;
+    desktop.click("Clear")?;
+    desktop.type_into("Find", "missing word")?;
+    desktop.wait_for("No results")?;
+    desktop.click("Close find")?;
     assert!(matches!(
         sent.recv_timeout(Duration::from_secs(5))?,
         Command::SendMessage { text, .. } if text == "hello there"
