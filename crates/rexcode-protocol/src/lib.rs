@@ -1,6 +1,6 @@
 //! Command and event contracts shared by Rexcode clients and the daemon.
 //!
-//! These are in-memory types. No wire or storage encoding is defined yet.
+//! Local sockets carry one JSON request or response per line.
 //!
 //! - The sender allocates durable IDs and reuses them when retrying.
 //! - A [`Receipt`] means the command was recorded, not that it ran. The host
@@ -28,7 +28,7 @@ pub use state::{Applied, ConversationState, Message, Replay, Snapshot};
 /// Version carried by every command, event and snapshot.
 pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion(1);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProtocolVersion(pub u16);
 
 impl ProtocolVersion {
@@ -40,4 +40,11 @@ impl ProtocolVersion {
             Err(ProtocolError::UnsupportedVersion(self))
         }
     }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum Response {
+    Submitted(Submission),
+    Replay(Replay),
+    Error(String),
 }

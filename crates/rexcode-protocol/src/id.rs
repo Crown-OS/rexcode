@@ -3,16 +3,9 @@ use std::num::NonZeroU128;
 use std::str::FromStr;
 
 /// An ID was not 32 lowercase hexadecimal digits, or was zero.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("expected a non-zero ID of 32 lowercase hexadecimal digits")]
 pub struct ParseIdError;
-
-impl fmt::Display for ParseIdError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("expected a non-zero ID of 32 lowercase hexadecimal digits")
-    }
-}
-
-impl std::error::Error for ParseIdError {}
 
 fn parse(text: &str) -> Result<NonZeroU128, ParseIdError> {
     let lower_hex = |b| matches!(b, b'0'..=b'9' | b'a'..=b'f');
@@ -38,6 +31,20 @@ macro_rules! durable_id {
         impl fmt::Display for $name {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 write!(f, "{:032x}", self.0.get())
+            }
+        }
+
+        impl serde::Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.collect_str(self)
+            }
+        }
+
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                String::deserialize(deserializer)?
+                    .parse()
+                    .map_err(serde::de::Error::custom)
             }
         }
 

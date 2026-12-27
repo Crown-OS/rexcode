@@ -2,7 +2,7 @@ use std::fmt;
 
 use crate::{CommandId, ConversationId, MessageId, ProtocolVersion, Sequence};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(thiserror::Error, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProtocolError {
     UnsupportedVersion(ProtocolVersion),
     WrongConversation(ConversationId),
@@ -48,5 +48,3 @@ impl fmt::Display for ProtocolError {
         }
     }
 }
-
-impl std::error::Error for ProtocolError {}

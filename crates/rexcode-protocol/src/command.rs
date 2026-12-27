@@ -1,13 +1,13 @@
 use crate::{CommandId, ConversationId, MessageId, ProtocolVersion, Sequence};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     CreateConversation { title: String },
     SendMessage { message_id: MessageId, text: String },
     Interrupt { target: CommandId },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct CommandEnvelope {
     pub version: ProtocolVersion,
     pub id: CommandId,
@@ -15,7 +15,7 @@ pub struct CommandEnvelope {
     pub command: Command,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     Submit(CommandEnvelope),
     /// `after` is the last acknowledged sequence, or [`Sequence::START`].
@@ -27,20 +27,20 @@ pub enum Request {
 }
 
 /// Proof that the host recorded a command. It says nothing about the result.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Receipt {
     pub command_id: CommandId,
     /// Position of the event that accepted the command.
     pub sequence: Sequence,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Failure {
     pub code: String,
     pub message: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Succeeded,
     Failed(Failure),
@@ -52,7 +52,7 @@ pub enum Outcome {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct CommandRecord {
     pub command: Command,
     pub receipt: Receipt,
@@ -70,7 +70,7 @@ impl CommandRecord {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Submission {
     /// Newly recorded; the host may dispatch it once the receipt is persisted.
     Accepted(Receipt),

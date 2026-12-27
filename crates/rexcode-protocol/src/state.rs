@@ -5,14 +5,15 @@ use crate::{
     ProtocolError, ProtocolVersion, Receipt, Sequence,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Message {
+    pub reply_to: Option<CommandId>,
     pub id: MessageId,
     pub text: String,
 }
 
 /// The result of folding a conversation's events in order.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ConversationState {
     conversation: ConversationId,
     through: Sequence,
@@ -23,13 +24,13 @@ pub struct ConversationState {
 
 /// State at a position. It retains command records so that compaction does not
 /// lose receipts, outcomes or duplicate detection.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
     pub version: ProtocolVersion,
     pub state: ConversationState,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Replay {
     Events(Vec<EventEnvelope>),
     /// Replace local state with the snapshot, then apply the events.
@@ -39,7 +40,7 @@ pub enum Replay {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Applied {
     Changed,
     /// The position was already applied, so the event was ignored.
@@ -101,6 +102,40 @@ impl ConversationState {
         }
 
         match &envelope.event {
+            Event::AssistantDelta {
+                message_id,
+                command_id,
+                text,
+            } => {
+                let record = self
+                    .commands
+                    .get(command_id)
+                    .ok_or(ProtocolError::UnknownCommand(*command_id))?;
+                if record.outcome.is_some() {
+                    return Err(ProtocolError::OutcomeAlreadyRecorded(*command_id));
+                }
+                if let Some(message) = self
+                    .messages
+                    .iter_mut()
+                    .rev()
+                    .find(|message| message.reply_to == Some(*command_id))
+                {
+                    if message.id != *message_id {
+                        return Err(ProtocolError::CommandIdConflict(*command_id));
+                    }
+                    message.text.push_str(text);
+                } else {
+                    let id = *message_id;
+                    if self.messages.iter().any(|message| message.id == id) {
+                        return Err(ProtocolError::DuplicateMessage(id));
+                    }
+                    self.messages.push(Message {
+                        id,
+                        reply_to: Some(*command_id),
+                        text: text.clone(),
+                    });
+                }
+            }
             Event::CommandAccepted {
                 command_id,
                 command,
@@ -137,6 +172,7 @@ impl ConversationState {
                     return Err(ProtocolError::DuplicateMessage(*message_id));
                 }
                 self.messages.push(Message {
+                    reply_to: None,
                     id: *message_id,
                     text: text.clone(),
                 });

@@ -230,3 +230,23 @@ fn invalid_positions_and_conversations_are_rejected() -> Result<(), ProtocolErro
     ));
     Ok(())
 }
+
+#[test]
+fn stream_round_trips_across_snapshot() -> Result<(), Box<dyn std::error::Error>> {
+    let mut journal = Journal::new(conversation());
+    journal.submit(send("hi"))?;
+    for text in ["你", "好"] {
+        journal.append(Event::AssistantDelta {
+            message_id: MessageId::new(value(4)),
+            command_id: command_id(),
+            text: text.into(),
+        })?;
+    }
+    journal.compact(Sequence(2))?;
+    let wire = serde_json::to_string(&journal.replay_after(Sequence::START)?)?;
+    assert!(wire.contains(&command_id().to_string()));
+    let mut client = ConversationState::new(conversation());
+    client.resume(&serde_json::from_str(&wire)?)?;
+    assert_eq!(client.messages()[0].text, "你好");
+    Ok(())
+}

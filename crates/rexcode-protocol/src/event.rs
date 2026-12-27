@@ -1,7 +1,9 @@
 use crate::{Command, CommandId, ConversationId, MessageId, Outcome, ProtocolVersion};
 
 /// Position in one conversation's event stream.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
 pub struct Sequence(pub u64);
 
 impl Sequence {
@@ -9,8 +11,13 @@ impl Sequence {
     pub const START: Self = Self(0);
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Event {
+    AssistantDelta {
+        message_id: MessageId,
+        command_id: CommandId,
+        text: String,
+    },
     CommandAccepted {
         command_id: CommandId,
         command: Command,
@@ -28,7 +35,7 @@ pub enum Event {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct EventEnvelope {
     pub version: ProtocolVersion,
     pub conversation: ConversationId,
