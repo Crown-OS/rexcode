@@ -51,6 +51,8 @@ struct Signals {
 struct App {
     controller: Rc<RefCell<Option<Controller>>>,
     ui: Signals,
+    /// Where each chat's transcript was left.
+    scroll: chats::scroll::Positions,
 }
 
 fn set<T: PartialEq + 'static>(runtime: &mut Runtime, signal: Signal<T>, value: T) {
@@ -163,6 +165,7 @@ where
         let app = App {
             controller: Rc::new(RefCell::new(None)),
             ui,
+            scroll: Default::default(),
         };
         let closing = app.clone();
         cx.on_close_requested(move |cx, event| {

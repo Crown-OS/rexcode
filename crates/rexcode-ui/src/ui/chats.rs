@@ -1,7 +1,11 @@
 //! The transcript and composer of the selected chat.
 
-use crownui::prelude::*;
+pub(super) mod scroll;
 
+use crownui::prelude::*;
+use rexcode_protocol::ConversationId;
+
+use self::scroll::{ROW_ESTIMATE, Session, Tracker};
 use super::theme::{self, tone};
 use super::{App, accented, banner};
 use crate::Controller;
@@ -15,7 +19,7 @@ pub(super) fn view(app: App) -> impl View {
     keyed(
         move |rt| ui.chrome.with(rt, |c| c.selected),
         move |cx, selected| {
-            if selected.is_none() {
+            let Some(selected) = selected else {
                 return vstack(
                     text("Select a chat, or create one in the sidebar.")
                         .text_color(tone(ui.scheme, |p| p.muted)),
@@ -24,19 +28,37 @@ pub(super) fn view(app: App) -> impl View {
                 .justify_center()
                 .flex_1()
                 .boxed();
-            }
-            chat(cx, app.clone()).boxed()
+            };
+            chat(cx, app.clone(), selected).boxed()
         },
     )
     .flex_1()
     .min_h(0.0)
 }
 
-/// Built anew for each chat, so scroll position and caret do not carry over.
-fn chat(cx: &mut Cx, app: App) -> impl View + use<> {
+/// Built anew for each chat, so the caret does not carry over. The scroll
+/// position is restored from where this chat was left.
+fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
     let ui = app.ui;
     let handle = ScrollHandle::new(cx);
-    let follow = cx.store(true);
+    let session = Session::new(app.scroll.clone(), id);
+    let follow = cx.store(session.follows());
+    // Set before the list is built, so that it anchors on this row.
+    if let Some(top) = ui
+        .entries
+        .with_untracked(cx, |entries| session.restore(entries))
+    {
+        handle.offset().set(cx, Vector::new(0.0, top));
+    }
+    let tracker = Tracker {
+        session: session.clone(),
+        handle,
+        viewport: cx.signal(Rect::default()),
+        entries: ui.entries,
+    };
+    let viewport_rect = tracker.viewport;
+    let sent = session.clone();
+    cx.effect(move |runtime| sent.set_follow(follow.with(runtime, |follow| *follow)));
     cx.effect(move |runtime| {
         let content = handle.content_size().get(runtime);
         let viewport = handle.size().get(runtime);
@@ -45,22 +67,35 @@ fn chat(cx: &mut Cx, app: App) -> impl View + use<> {
         }
     });
 
-    let transcript = variable_list(ui.entries, entry_key, 72.0, {
+    let list = variable_list(ui.entries, entry_key, ROW_ESTIMATE, {
         let app = app.clone();
-        move |cx, item| entry(cx, app.clone(), item)
+        move |cx, item| {
+            let key = item.with_untracked(cx, entry_key);
+            tracker.clone().row(key, entry(cx, app.clone(), item))
+        }
     })
     .scroll_handle(handle)
     .on_scroll(move |cx, _| {
         let offset = handle.offset().with_untracked(cx, |offset| offset.y);
         let viewport = handle.size().with_untracked(cx, |size| size.height);
         let content = handle.content_size().with_untracked(cx, |size| size.height);
-        follow.update(cx, |follow| {
-            *follow = offset + viewport >= content - FOLLOW_SLACK;
-        });
+        let at_end = offset + viewport >= content - FOLLOW_SLACK;
+        session.scrolled(at_end);
+        follow.update(cx, |follow| *follow = at_end);
     })
     .flex_1()
     .min_h(0.0)
     .px(20.0);
+    let transcript = scroll::watch(list, move |cx, rect| {
+        cx.effect(move |runtime| {
+            let rect = rect.get(runtime);
+            if viewport_rect.with_untracked(runtime, |current| *current != rect) {
+                viewport_rect.set(runtime, rect);
+            }
+        });
+    })
+    .flex_1()
+    .min_h(0.0);
 
     vstack((
         text(bind(move |rt| {

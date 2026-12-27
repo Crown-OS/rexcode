@@ -1,0 +1,333 @@
+//! Where each chat's transcript was scrolled, kept while other chats or screens
+//! are shown.
+//!
+//! A position is a message and how far into it the viewport starts, because a
+//! new list only estimates the heights of rows it has not laid out, which makes
+//! pixel offsets meaningless across rebuilds.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use crownui::ext::{Kind, NodeId};
+use crownui::prelude::*;
+use rexcode_protocol::ConversationId;
+
+use crate::present::{Entry, EntryKey};
+
+/// The height the transcript assumes for a row it has not laid out.
+pub(super) const ROW_ESTIMATE: f32 = 72.0;
+/// Closer than this to the wanted position counts as restored.
+const TOLERANCE: f32 = 1.0;
+/// Bounds the corrections, should layout never agree.
+const MAX_CORRECTIONS: u8 = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Anchor {
+    key: EntryKey,
+    /// Used when the message is gone.
+    index: usize,
+    into_row: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Saved {
+    follow: bool,
+    anchor: Option<Anchor>,
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        Self {
+            follow: true,
+            anchor: None,
+        }
+    }
+}
+
+/// The saved positions of all chats.
+#[derive(Clone, Default)]
+pub(in crate::ui) struct Positions(Rc<RefCell<HashMap<ConversationId, Saved>>>);
+
+/// The position of one shown transcript.
+#[derive(Clone)]
+pub(super) struct Session {
+    positions: Positions,
+    chat: ConversationId,
+    /// The anchor still being scrolled to, and the corrections spent on it.
+    seeking: Rc<Cell<Option<(Anchor, u8)>>>,
+}
+
+impl Session {
+    pub(super) fn new(positions: Positions, chat: ConversationId) -> Self {
+        Self {
+            positions,
+            chat,
+            seeking: Rc::default(),
+        }
+    }
+
+    fn saved(&self) -> Saved {
+        let positions = self.positions.0.borrow();
+        positions.get(&self.chat).copied().unwrap_or_default()
+    }
+
+    fn save(&self, change: impl FnOnce(&mut Saved)) {
+        change(self.positions.0.borrow_mut().entry(self.chat).or_default());
+    }
+
+    pub(super) fn follows(&self) -> bool {
+        self.saved().follow
+    }
+
+    /// Starts restoring a scrolled-away position. Returns the offset to give
+    /// the new list before it is built, which puts the anchor row on top.
+    pub(super) fn restore(&self, entries: &[Entry]) -> Option<f32> {
+        let saved = self.saved();
+        let mut anchor = saved.anchor.filter(|_| !saved.follow)?;
+        let last = entries.len().checked_sub(1)?;
+        if let Some(index) = entries.iter().position(|entry| entry.key == anchor.key) {
+            anchor.index = index;
+        } else {
+            anchor.index = anchor.index.min(last);
+            anchor.key = entries.get(anchor.index)?.key;
+            anchor.into_row = 0.0;
+        }
+        self.seeking.set(Some((anchor, 0)));
+        Some(anchor.index as f32 * ROW_ESTIMATE)
+    }
+
+    /// Whether the transcript follows new text, which ends any restoring.
+    pub(super) fn set_follow(&self, follow: bool) {
+        if follow {
+            self.seeking.set(None);
+        }
+        self.save(|saved| saved.follow = follow);
+    }
+
+    /// The user scrolled, which overrides a restore in progress.
+    pub(super) fn scrolled(&self, follow: bool) {
+        self.seeking.set(None);
+        self.save(|saved| saved.follow = follow);
+    }
+
+    /// Takes where a row and the viewport are laid out. While restoring,
+    /// returns how much further to scroll; afterwards, remembers the row at
+    /// the top of the viewport.
+    fn observe(
+        &self,
+        key: EntryKey,
+        row: Rect,
+        view: Rect,
+        index: impl FnOnce() -> Option<usize>,
+    ) -> Option<f32> {
+        if row.size.width <= 0.0 || view.size.height <= 0.0 || self.follows() {
+            return None;
+        }
+        if let Some((anchor, corrections)) = self.seeking.get() {
+            if anchor.key != key {
+                return None;
+            }
+            let distance = row.min_y() - (view.min_y() - anchor.into_row);
+            if distance.abs() < TOLERANCE || corrections >= MAX_CORRECTIONS {
+                self.seeking.set(None);
+                return None;
+            }
+            self.seeking.set(Some((anchor, corrections + 1)));
+            return Some(distance);
+        }
+        if row.min_y() <= view.min_y()
+            && view.min_y() < row.max_y()
+            && let Some(index) = index()
+        {
+            let into_row = view.min_y() - row.min_y();
+            self.save(|saved| {
+                saved.anchor = Some(Anchor {
+                    key,
+                    index,
+                    into_row,
+                });
+            });
+        }
+        None
+    }
+}
+
+/// What the rows of one transcript need to save and restore its position.
+#[derive(Clone)]
+pub(super) struct Tracker {
+    pub(super) session: Session,
+    pub(super) handle: ScrollHandle,
+    /// Where the transcript is laid out.
+    pub(super) viewport: Signal<Rect>,
+    pub(super) entries: Signal<Vec<Entry>>,
+}
+
+impl Tracker {
+    /// Wraps the view of the row `key` to follow where it is laid out.
+    pub(super) fn row(self, key: EntryKey, content: impl View) -> impl View {
+        watch(content, move |cx, rect| {
+            cx.effect(move |runtime| {
+                let row = rect.get(runtime);
+                let view = self.viewport.get(runtime);
+                // Rows below the anchor can grow without moving it, yet make
+                // room to scroll further.
+                self.handle.content_size().get(runtime);
+                let distance = self.session.observe(key, row, view, || {
+                    self.entries.with_untracked(runtime, |entries| {
+                        entries.iter().position(|entry| entry.key == key)
+                    })
+                });
+                if let Some(distance) = distance {
+                    let offset = self
+                        .handle
+                        .offset()
+                        .with_untracked(runtime, |offset| *offset);
+                    self.handle
+                        .scroll_to_offset(runtime, Vector::new(offset.x, offset.y + distance));
+                }
+            });
+        })
+    }
+}
+
+pub(super) struct Watch<V, F> {
+    content: V,
+    watch: F,
+}
+
+impl<V, F> Kind for Watch<V, F>
+where
+    V: View,
+    F: FnOnce(&mut Cx, Signal<Rect>) + 'static,
+{
+    const NAME: &'static str = "watch_rect";
+
+    fn mount(self, cx: &mut Cx, node: NodeId) {
+        let child = cx.build(self.content);
+        cx.adopt_children(node, vec![child]);
+        let rect = cx.observe_rect(node);
+        (self.watch)(cx, rect);
+    }
+}
+
+/// A column around `content` whose place in the window is handed to `watch`.
+pub(super) fn watch<V, F>(content: V, watch: F) -> Element<Watch<V, F>>
+where
+    V: View,
+    F: FnOnce(&mut Cx, Signal<Rect>) + 'static,
+{
+    Element::new(Watch { content, watch })
+        .flex_col()
+        .items_stretch()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU128;
+
+    use rexcode_protocol::MessageId;
+
+    use super::*;
+    use crate::present::Speaker;
+
+    fn chat_id(number: u128) -> ConversationId {
+        ConversationId::new(NonZeroU128::MIN.saturating_add(number))
+    }
+
+    fn entry(number: u128) -> Entry {
+        Entry {
+            key: EntryKey::Message(MessageId::new(NonZeroU128::MIN.saturating_add(number))),
+            speaker: Speaker::Assistant,
+            text: String::new(),
+            unsent: None,
+        }
+    }
+
+    fn rect(y: f32, height: f32) -> Rect {
+        Rect::new(Point::new(0.0, y), Size::new(300.0, height))
+    }
+
+    /// Scrolls away with the viewport 30 into the second of three rows.
+    fn scrolled_away(positions: &Positions, chat: ConversationId, entries: &[Entry]) {
+        let session = Session::new(positions.clone(), chat);
+        session.scrolled(false);
+        let view = rect(100.0, 400.0);
+        session.observe(entries[0].key, rect(-50.0, 120.0), view, || Some(0));
+        session.observe(entries[1].key, rect(70.0, 200.0), view, || Some(1));
+        session.observe(entries[2].key, rect(270.0, 200.0), view, || Some(2));
+    }
+
+    #[test]
+    fn a_chat_follows_until_scrolled_away_and_chats_are_independent() {
+        let positions = Positions::default();
+        let (first, second) = (chat_id(1), chat_id(2));
+        let entries = [entry(1), entry(2), entry(3)];
+        assert!(Session::new(positions.clone(), first).follows());
+        scrolled_away(&positions, first, &entries);
+
+        assert!(!Session::new(positions.clone(), first).follows());
+        let other = Session::new(positions.clone(), second);
+        assert!(other.follows());
+        assert_eq!(other.restore(&entries), None);
+    }
+
+    #[test]
+    fn restoring_corrects_to_the_same_place_in_the_same_message() {
+        let positions = Positions::default();
+        let chat = chat_id(1);
+        let mut entries = vec![entry(1), entry(2), entry(3)];
+        scrolled_away(&positions, chat, &entries);
+        // A message arrived above while another chat was shown.
+        entries.insert(0, entry(4));
+        let key = entries[2].key;
+
+        let session = Session::new(positions, chat);
+        assert_eq!(session.restore(&entries), Some(2.0 * ROW_ESTIMATE));
+        let view = rect(100.0, 400.0);
+        assert_eq!(
+            session.observe(entries[1].key, rect(100.0, 90.0), view, || Some(1)),
+            None
+        );
+        assert_eq!(
+            session.observe(key, rect(100.0, 200.0), view, || Some(2)),
+            Some(30.0)
+        );
+        assert_eq!(
+            session.observe(key, rect(70.0, 200.0), view, || Some(2)),
+            None
+        );
+        assert!(session.seeking.get().is_none());
+    }
+
+    #[test]
+    fn scrolling_or_sending_ends_a_restore() {
+        let positions = Positions::default();
+        let chat = chat_id(1);
+        let entries = [entry(1), entry(2), entry(3)];
+        scrolled_away(&positions, chat, &entries);
+
+        let session = Session::new(positions.clone(), chat);
+        session.restore(&entries);
+        session.scrolled(false);
+        assert!(session.seeking.get().is_none());
+
+        session.restore(&entries);
+        session.set_follow(true);
+        assert!(session.seeking.get().is_none());
+        assert_eq!(Session::new(positions, chat).restore(&entries), None);
+    }
+
+    #[test]
+    fn a_missing_message_falls_back_to_its_old_position() {
+        let positions = Positions::default();
+        let chat = chat_id(1);
+        let entries = [entry(1), entry(2), entry(3)];
+        scrolled_away(&positions, chat, &entries);
+
+        let session = Session::new(positions, chat);
+        let remaining = [entries[0].clone(), entries[2].clone()];
+        assert_eq!(session.restore(&remaining), Some(ROW_ESTIMATE));
+        assert_eq!(session.restore(&[]), None);
+    }
+}
