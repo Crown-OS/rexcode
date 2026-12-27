@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/rexcode-protocol", "crates/rexcode-store"]
+members = ["crates/rexcode-protocol", "crates/rexcode-store", "crates/rexcode-agents"]
 resolver = "3"
 
 [workspace.package]
