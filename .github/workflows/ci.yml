@@ -1,0 +1,15 @@
+name: Rust
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  headless:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: rexcode
+          persist-credentials: false
+      - run: rexcode/scripts/toolkit.sh
+      - run: scripts/check.sh
+        working-directory: rexcode
