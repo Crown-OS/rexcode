@@ -1,6 +1,7 @@
 //! The CrownUI views. They show a [`Snapshot`] and forward actions to the
 //! [`Controller`].
 
+mod chat_filter;
 mod chats;
 mod dashboard;
 mod files;
@@ -274,61 +275,68 @@ fn window(app: App) -> impl View {
 }
 
 fn sidebar(app: App) -> impl View {
-    let ui = app.ui;
-    let create = {
-        let app = app.clone();
-        move |cx: &mut Cx| {
-            let title = ui.new_title.get(cx);
-            if title.trim().is_empty() {
-                return;
+    component(move |cx| {
+        let ui = app.ui;
+        let query = cx.signal(String::new());
+        let shown = chat_filter::matching(cx, ui.chats, query);
+        let create = {
+            let app = app.clone();
+            move |cx: &mut Cx| {
+                let title = ui.new_title.get(cx);
+                if title.trim().is_empty() {
+                    return;
+                }
+                ui.new_title.set(cx, String::new());
+                // The new chat must not be hidden by an earlier search.
+                query.set(cx, String::new());
+                app.act(cx, |controller| controller.create(&title));
             }
-            ui.new_title.set(cx, String::new());
-            app.act(cx, |controller| controller.create(&title));
-        }
-    };
-    let submit = create.clone();
-    let list = variable_list(ui.chats, chat_key, 52.0, {
-        let app = app.clone();
-        move |_, item| chat_row(app.clone(), item)
-    })
-    .flex_1()
-    .min_h(0.0);
+        };
+        let submit = create.clone();
+        let list = variable_list(shown, chat_key, 52.0, {
+            let app = app.clone();
+            move |_, item| chat_row(app.clone(), item)
+        })
+        .flex_1()
+        .min_h(0.0);
 
-    vstack((
-        text("Rexcode").text_size(20.0).font_bold().p(8.0),
-        nav(app.clone(), "Dashboard", Screen::Dashboard),
-        nav(app.clone(), "Chats", Screen::Chats),
-        nav(app, "Files", Screen::Files),
-        divider(),
-        text_field(ui.new_title, "New chat title")
-            .label("New chat title")
-            .w_full()
-            .on_submit(move |cx, _| submit(cx)),
-        accented(button("New chat"), ui.scheme)
-            .disabled(bind(move |rt| {
-                ui.new_title.with(rt, |title| title.trim().is_empty())
+        vstack((
+            text("Rexcode").text_size(20.0).font_bold().p(8.0),
+            nav(app.clone(), "Dashboard", Screen::Dashboard),
+            nav(app.clone(), "Chats", Screen::Chats),
+            nav(app, "Files", Screen::Files),
+            divider(),
+            text_field(ui.new_title, "New chat title")
+                .label("New chat title")
+                .w_full()
+                .on_submit(move |cx, _| submit(cx)),
+            accented(button("New chat"), ui.scheme)
+                .disabled(bind(move |rt| {
+                    ui.new_title.with(rt, |title| title.trim().is_empty())
+                }))
+                .on_click(move |cx, _| create(cx)),
+            chat_filter::controls(query, shown, ui.scheme),
+            list,
+            button(bind(move |rt| match ui.scheme.get(rt) {
+                ColorScheme::Dark => "Use light theme".to_owned(),
+                _ => "Use dark theme".to_owned(),
             }))
-            .on_click(move |cx, _| create(cx)),
-        list,
-        button(bind(move |rt| match ui.scheme.get(rt) {
-            ColorScheme::Dark => "Use light theme".to_owned(),
-            _ => "Use dark theme".to_owned(),
-        }))
-        .bg(tone(ui.scheme, |p| p.raised))
-        .on_click(move |cx, _| {
-            let next = match ui.scheme.get(cx) {
-                ColorScheme::Dark => ColorScheme::Light,
-                _ => ColorScheme::Dark,
-            };
-            ui.scheme.set(cx, next);
-        }),
-    ))
-    .items_stretch()
-    .w(256.0)
-    .shrink(0.0)
-    .p(12.0)
-    .gap(8.0)
-    .bg(tone(ui.scheme, |p| p.sidebar))
+            .bg(tone(ui.scheme, |p| p.raised))
+            .on_click(move |cx, _| {
+                let next = match ui.scheme.get(cx) {
+                    ColorScheme::Dark => ColorScheme::Light,
+                    _ => ColorScheme::Dark,
+                };
+                ui.scheme.set(cx, next);
+            }),
+        ))
+        .items_stretch()
+        .w(256.0)
+        .shrink(0.0)
+        .p(12.0)
+        .gap(8.0)
+        .bg(tone(ui.scheme, |p| p.sidebar))
+    })
 }
 
 fn nav(app: App, label: &'static str, screen: Screen) -> impl View {

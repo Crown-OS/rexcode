@@ -1,0 +1,214 @@
+//! The sidebar chat filter, driven through the semantic tree of the real views.
+
+use std::collections::BTreeMap;
+use std::sync::{Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, anyhow, ensure};
+use crownui::ext::Ui;
+use crownui::prelude::Size;
+use rexcode_protocol::*;
+use rexcode_ui::Controller;
+use rexcode_ui::index::Index;
+use rexcode_ui::worker::Transport;
+use semantics::{Role, SemanticId, UiAction};
+use view::{TaskExecutor, TaskFuture, TaskId};
+
+/// Records created chats, each with its own history.
+#[derive(Default)]
+struct Daemon(Mutex<BTreeMap<ConversationId, Vec<EventEnvelope>>>);
+
+impl Transport for Daemon {
+    fn send(&self, request: &Request) -> anyhow::Result<Response> {
+        let mut chats = self.0.lock().map_err(|_| anyhow!("poisoned"))?;
+        match request {
+            Request::Submit(envelope) => {
+                let events = chats.entry(envelope.conversation).or_default();
+                if let Command::CreateConversation { title } = &envelope.command {
+                    events.push(EventEnvelope {
+                        version: PROTOCOL_VERSION,
+                        conversation: envelope.conversation,
+                        sequence: Sequence(events.len() as u64 + 1),
+                        event: Event::ConversationCreated {
+                            title: title.clone(),
+                        },
+                    });
+                }
+                Ok(Response::Submitted(Submission::Accepted(Receipt {
+                    command_id: envelope.id,
+                    sequence: Sequence(events.len() as u64),
+                })))
+            }
+            Request::Subscribe {
+                conversation,
+                after,
+                ..
+            } => {
+                let new = chats
+                    .get(conversation)
+                    .into_iter()
+                    .flatten()
+                    .filter(|e| e.sequence > *after);
+                Ok(Response::Replay(Replay::Events(new.cloned().collect())))
+            }
+        }
+    }
+}
+
+struct Timers(mpsc::Sender<TaskId>);
+
+impl TaskExecutor for Timers {
+    fn spawn(&mut self, id: TaskId, _future: TaskFuture) {
+        let _ = self.0.send(id);
+    }
+
+    fn cancel(&mut self, _id: TaskId) {}
+}
+
+struct Desktop {
+    ui: Ui,
+    timers: mpsc::Receiver<TaskId>,
+    frames: u8,
+}
+
+impl Desktop {
+    fn start(index: Index) -> anyhow::Result<Self> {
+        let mut ui = Ui::new(rexcode_ui::ui::root(move || {
+            Controller::new(Daemon::default(), index, None)
+        }));
+        let (sender, timers) = mpsc::channel();
+        ui.set_task_executor(Box::new(Timers(sender)));
+        let mut desktop = Self {
+            ui,
+            timers,
+            frames: 0,
+        };
+        desktop.tick()?;
+        Ok(desktop)
+    }
+
+    fn tick(&mut self) -> anyhow::Result<()> {
+        let id = self.timers.try_recv().context("no timer is scheduled")?;
+        self.ui.complete_task(id, Box::new(()));
+        Ok(())
+    }
+
+    /// Every named node in reading order.
+    fn nodes(&mut self) -> Vec<(SemanticId, Role, String)> {
+        // Without frames, a resize is what marks the semantic tree stale.
+        self.frames ^= 1;
+        let size = 800.0 + f32::from(self.frames);
+        self.ui.set_viewport(Size::new(size, size));
+        let tree = self.ui.semantic_tree();
+        let mut stack: Vec<SemanticId> = tree.root().into_iter().collect();
+        let mut found = Vec::new();
+        while let Some(id) = stack.pop() {
+            if let Some(node) = tree.get(id) {
+                if let Some(name) = &node.name {
+                    found.push((id, node.role, name.clone()));
+                }
+                stack.extend(node.children.iter().rev().copied());
+            }
+        }
+        found
+    }
+
+    fn shows(&mut self, text: &str) -> bool {
+        self.nodes()
+            .iter()
+            .any(|(_, _, name)| name.trim_end() == text)
+    }
+
+    fn find(&mut self, role: Role, name: &str) -> anyhow::Result<SemanticId> {
+        self.nodes()
+            .into_iter()
+            .find(|(_, found, label)| *found == role && label == name)
+            .map(|(id, _, _)| id)
+            .with_context(|| format!("no {name}"))
+    }
+
+    fn click(&mut self, name: &str) -> anyhow::Result<()> {
+        let id = self.find(Role::Button, name)?;
+        self.ui.perform(id, &UiAction::Click)?;
+        Ok(())
+    }
+
+    fn type_into(&mut self, field: &str, text: &str) -> anyhow::Result<()> {
+        let id = self.find(Role::TextField, field)?;
+        self.ui
+            .perform(id, &UiAction::TypeText { text: text.into() })?;
+        Ok(())
+    }
+
+    fn create(&mut self, title: &str) -> anyhow::Result<()> {
+        self.type_into("New chat title", title)?;
+        self.click("New chat")?;
+        // Loaded, with its title in both the heading and the sidebar.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !(self.shows("No messages yet.") && self.shows(title)) {
+            ensure!(Instant::now() < deadline, "never created {title}");
+            std::thread::sleep(Duration::from_millis(5));
+            self.tick()?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn filters_by_title_and_clears() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::start(Index::new(directory.path().join("list.json")))?;
+    desktop.create("Parser work")?;
+    desktop.create("Release notes")?;
+    // The Dashboard heading does not repeat a chat title.
+    desktop.click("Dashboard")?;
+    assert!(desktop.click("Clear search").is_err());
+
+    desktop.type_into("Filter chats", "PARS")?;
+    assert!(desktop.shows("Parser work"));
+    assert!(!desktop.shows("Release notes"));
+    assert!(!desktop.shows("No matching chats"));
+
+    desktop.type_into("Filter chats", "zzz")?;
+    assert!(!desktop.shows("Parser work"));
+    assert!(desktop.shows("No matching chats"));
+
+    desktop.click("Clear search")?;
+    assert!(desktop.shows("Parser work"));
+    assert!(desktop.shows("Release notes"));
+    assert!(!desktop.shows("No matching chats"));
+    Ok(())
+}
+
+#[test]
+fn hiding_the_selected_chat_keeps_it_selected() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::start(Index::new(directory.path().join("list.json")))?;
+    desktop.create("Parser work")?;
+    desktop.create("Release notes")?;
+    desktop.type_into("Message", "unsent words")?;
+
+    desktop.type_into("Filter chats", "parser")?;
+    // Still the heading of the open chat, and its draft can still be sent.
+    assert!(desktop.shows("Release notes"));
+    desktop.find(Role::Button, "Send")?;
+    desktop.click("Move draft")?;
+    desktop.find(Role::Button, "Insert draft")?;
+    desktop.click("Dashboard")?;
+    assert!(!desktop.shows("Release notes"));
+    Ok(())
+}
+
+#[test]
+fn a_new_chat_clears_the_filter() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::start(Index::new(directory.path().join("list.json")))?;
+    desktop.create("Parser work")?;
+    desktop.type_into("Filter chats", "zzz")?;
+    desktop.create("Release notes")?;
+    desktop.click("Dashboard")?;
+    assert!(desktop.shows("Parser work"));
+    assert!(desktop.shows("Release notes"));
+    assert!(desktop.click("Clear search").is_err());
+    Ok(())
+}
