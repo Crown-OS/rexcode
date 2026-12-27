@@ -1,0 +1,25 @@
+# Zeron v3 comparison loop
+
+The [inventory](inventory.csv) lists 100 top-level UI fixtures and 195 top-level UI test files at [Zeron 0.3.39](https://github.com/zeronsh/zeron/tree/1b961e6398c3ed952794c395682431f7bb188429/apps/zgx/ui). Each row identifies the original path and Git blob SHA. A source file can contain many scenarios. Track those separately before marking the row complete.
+
+Use pending, mapped, failing, passed or excluded. Record scenario IDs and a sanitized evidence reference or the precise reason for exclusion. A mixed file needs coverage for every included case. Track the new Dashboard with independent interaction and regression baselines.
+
+## Repeat per screen and state
+
+1. Run pinned Zeron fixtures with isolated profiles, mock providers and synthetic repositories in nested Crownpositor. Never load a personal account or production session. Fix fonts, clock, content, wallpaper, scale and animation checkpoints.
+2. Render the equivalent native CrownUI state. Capture real rendered pixels, semantic nodes and bounds. Use crowntest for deterministic actions and real Wayland input for pointer, keyboard, focus, clipboard, IME and accessibility checks.
+3. Compare layout, typography, focus, hover, pressed, selected, loading, empty, error and recovery states. Exercise transitions and actual actions. Include normal, narrow and wide windows at 1× and 2× in both light and dark appearance.
+4. Codex reviews the paired captures, regional differences and behavior results. Claude corrects the implementation. Repeat on the changed revision and rerun adjacent scenarios. Never replace a reference merely to pass a check.
+5. Require two consecutive passing captures. Pause after three iterations without measurable progress. Preserve the evidence and continue independent work.
+6. Record the accepted revision and baseline digest. Store large artifacts privately. Rerun affected scenarios on subsequent changes.
+
+## Acceptance defaults
+
+- Structural similarity of at least 0.99 on deterministic captures and element geometry within two logical pixels.
+- No missing controls, clipped content, broken focus, unexplained visual differences or incorrect interactions.
+- Document intentional differences for Rexcode branding, Dashboard and excluded functionality. Check adapted controls against their own approved scenarios.
+- Validate the reference harness with a deliberate offset and a missing control. A screenshot score alone cannot establish interaction parity.
+
+## CrownUI work
+
+Contribute reusable multiline editing, IME, selection, caret layout, rich selectable text, variable-height virtualization, anchored scrolling, split panes, draggable tabs, terminal primitives and capture support upstream. Keep application behavior in Rexcode. Verify existing CrownUI applications before consuming a new toolkit revision.
