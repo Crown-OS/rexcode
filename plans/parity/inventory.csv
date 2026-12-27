@@ -9,7 +9,7 @@ apps/zgx/ui/cargo_fixture.luau,53e2cc4ec7f88a4ec824b8c8c326e976433f5714,pending,
 apps/zgx/ui/chart_fixture.luau,2ef4830e92e7fffe75c2d134447525ba47c9621b,pending,,
 apps/zgx/ui/chat_fixture.luau,144851581f690c85091928e3049855bfc8562b27,pending,,
 apps/zgx/ui/chimes_fixture.luau,b861df993d1a0a6e2cbf6adb8bc43ee93c1d92fc,pending,,
-apps/zgx/ui/command_palette_order_fixture.luau,e0a43812b23f310f4d71bd8a9c79580981ce1bcd,pending,,
+apps/zgx/ui/command_palette_order_fixture.luau,e0a43812b23f310f4d71bd8a9c79580981ce1bcd,mapped,search destinations,Ctrl+K semantic tests and search ranking. Other command categories pending.
 apps/zgx/ui/composer_count_fixture.luau,ac03c599f418fe8a0024d281e095643bbaeb1bc8,pending,,
 apps/zgx/ui/composer_fixture.luau,f1aafa6b7a19dcce288c288054c7ae5924b43326,pending,,
 apps/zgx/ui/composer_metrics_fixture.luau,ed634b407813f76f06e9b41184dfb5444f805b17,pending,,
@@ -141,7 +141,7 @@ apps/zgx/ui/tests/cloud_billing.test.luau,d8925b52c3683316928d1d8faa5da1f757ee66
 apps/zgx/ui/tests/cloud_github_accounts.test.luau,c1deb70e83a920b6a1f535b13c3216096866d6a9,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/cloud_machine.test.luau,c7acb1b3e8dd930a977a7960a0340e1b3700bd77,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/codex_resets.test.luau,6f8e7b86deada280e147fd5bdee67c7ee9526428,pending,,
-apps/zgx/ui/tests/command_palette_order.test.luau,57872fc7a7b6eb0afcc4296b17255418aceef81d,pending,,
+apps/zgx/ui/tests/command_palette_order.test.luau,57872fc7a7b6eb0afcc4296b17255418aceef81d,mapped,ranking and narrowing,"palette.rs tests cover prefix, scattered matching and narrowing over chat and screen names. Paired captures pending."
 apps/zgx/ui/tests/composer_deck.test.luau,8dcabe01cdaea4f16c62dde2853ea20159429a60,pending,,
 apps/zgx/ui/tests/composer_focus.test.luau,27f554665438b2d334c2c225b94237313d01b670,pending,,
 apps/zgx/ui/tests/composer_in_place.test.luau,002befef4ee2d6fccf7f8ee63f62e4f2cfdbdb2c,pending,,

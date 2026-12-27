@@ -6,6 +6,7 @@ mod chats;
 mod dashboard;
 mod files;
 mod markdown;
+mod palette;
 mod theme;
 
 use std::cell::RefCell;
@@ -293,6 +294,7 @@ fn window(app: App, settings: Settings) -> impl View {
                 .truncate()
                 .min_w(0.0),
             title_bar_spacer(),
+            palette::view(app.clone()),
             window_controls(),
         ))
         .items_center()
