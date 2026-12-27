@@ -5,8 +5,8 @@ use crownui::prelude::*;
 
 pub(super) const TREE_WIDTH: f32 = 240.0;
 pub(super) const GAP: f32 = 12.0;
-/// Below this the editor would be narrower than the tree beside it.
-const NARROW: f32 = TREE_WIDTH + GAP + TREE_WIDTH;
+/// Keep at least 276 logical pixels for the editor beside the tree.
+const NARROW: f32 = TREE_WIDTH + GAP + 276.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Panes {
@@ -96,6 +96,8 @@ mod tests {
 
     #[test]
     fn narrow_shows_one_pane_at_a_time() {
+        assert!(at(510.0).narrow());
+        assert!(!at(528.0).narrow());
         let mut panes = at(400.0);
         assert!(panes.tree_shown(true, false), "nothing else to show");
         assert!(!panes.tree_shown(false, false));
