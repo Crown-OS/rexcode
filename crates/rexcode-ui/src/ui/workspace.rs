@@ -50,7 +50,7 @@ fn github(ui: Signals, dismissed: Signal<bool>) -> impl View {
                     icon_colored(icons::STAR, 1.8, |t| t.text.icon_muted).size(12.0),
                     text("Star on GitHub")
                         .text_color(tint())
-                        .text_size(sized(11.0)),
+                        .text_size(sized(10.0)),
                 ))
                 .items_center()
                 .gap(6.0)
@@ -88,7 +88,7 @@ fn github(ui: Signals, dismissed: Signal<bool>) -> impl View {
                 })),
         ))
         .items_stretch()
-        .mb(3.0)
+        .mb(1.0)
     })
 }
 
@@ -101,7 +101,7 @@ fn action(
 ) -> impl View {
     hstack((
         icon_colored(mark, 1.7, |t| t.text.icon_muted).size(15.0),
-        text(name).text_size(sized(12.5)),
+        text(name).text_size(sized(12.0)),
         spacer(),
         text(keys)
             .text_size(sized(10.0))
@@ -113,7 +113,7 @@ fn action(
     .items_center()
     .gap(8.0)
     .h(32.0)
-    .px(8.0)
+    .px(7.0)
     .rounded(8.0)
     .hover(|s| s.bg(Color::new(0.5, 0.5, 0.5, 0.12)))
     .on_click(move |cx, _| activate(cx))
@@ -152,7 +152,7 @@ fn rail(app: App, settings: Settings, layout: SidebarLayout) -> impl View {
                         || vstack(()).display_none(),
                     ),
                     hstack((
-                        text("Local").text_size(sized(13.0)).pl(30.0),
+                        text("Local").text_size(sized(12.5)).pl(30.0),
                         spacer(),
                         hstack(
                             icon_colored(icons::SETTINGS, 1.6, |t| t.text.icon_muted).size(15.0),
@@ -169,7 +169,8 @@ fn rail(app: App, settings: Settings, layout: SidebarLayout) -> impl View {
                     .h(32.0),
                 ))
                 .items_stretch()
-                .p(9.0)
+                .px(9.0)
+                .py(8.0)
                 .flex_1()
                 .min_h(0.0)
                 .boxed()

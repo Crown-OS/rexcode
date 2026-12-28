@@ -26,10 +26,10 @@ const RADIUS: f32 = 26.0;
 const EDGE: f32 = 1.0;
 const CIRCLE: f32 = 28.0;
 /// The room around the circles, inside the edge.
-const INSET: f32 = 11.0;
+const INSET: f32 = 12.0;
 /// The text's distance from the card's top and left edges.
 const TEXT_TOP: f32 = 19.0;
-const TEXT_LEFT: f32 = 17.0;
+const TEXT_LEFT: f32 = 18.0;
 /// The toolkit's own padding inside a text area.
 const AREA_PADDING: f32 = 8.0;
 /// What the text area has left between the top of the card and the circles.
@@ -162,7 +162,7 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
                 send(app.clone(), draft),
             ))
             .items_center()
-            .px(INSET - EDGE)
+            .px(INSET)
             .shrink(0.0),
         ))
         .items_stretch()
@@ -220,7 +220,7 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
         .min_w(0.0)
         .min_h(0.0)
         .px(MARGIN)
-        .pb(64.0)
+        .pb(62.0)
     })
 }
 
@@ -236,7 +236,7 @@ fn prompt(app: App, draft: Signal<String>, completion: Completion) -> impl View 
         .label("Message")
         .w_full()
         .h(FIELD_HEIGHT)
-        .text_size(sized(14.0))
+        .text_size(sized(13.0))
         .text_color(card_tone(scheme, |c| c.text))
         .bg(TRANSPARENT)
         .on_submit(move |cx, _| submit(cx, &app, draft))

@@ -398,15 +398,24 @@ fn heading_row(app: App, row: Signal<Row>, folded: Signal<BTreeSet<Option<u64>>>
 fn chat_row(app: App, row: Signal<Row>) -> impl View {
     let ui = app.ui;
     let scheme = ui.scheme;
+    // Status, activity and selection updates borrow the row. Only the visible
+    // text and accessibility label need owned copies of the title.
     let read = move |rt: &mut Runtime| {
         row.with(rt, |row| match row {
-            Row::Chat { chat, agent, last } => Some((chat.clone(), *agent, *last)),
+            Row::Chat { chat, agent, last } => {
+                Some((chat.id, chat.selected, chat.status, *agent, *last))
+            }
             Row::Heading(_) => None,
         })
     };
-    let id = move |rt: &mut Runtime| read(rt).map(|(chat, ..)| chat.id);
-    let title = move |rt: &mut Runtime| read(rt).map_or_else(String::new, |(chat, ..)| chat.title);
-    let selected = move |rt: &mut Runtime| read(rt).is_some_and(|(chat, ..)| chat.selected);
+    let id = move |rt: &mut Runtime| read(rt).map(|(id, ..)| id);
+    let title = move |rt: &mut Runtime| {
+        row.with(rt, |row| match row {
+            Row::Chat { chat, .. } => chat.title.clone(),
+            Row::Heading(_) => String::new(),
+        })
+    };
+    let selected = move |rt: &mut Runtime| read(rt).is_some_and(|(_, selected, ..)| selected);
     let line = move || vstack(()).absolute().bg(tone(scheme, |p| p.border));
     let gutter = vstack((
         line().left(LINE_AT).top(0.0).w(1.0).h(bind(move |rt| {
@@ -424,7 +433,7 @@ fn chat_row(app: App, row: Signal<Row>) -> impl View {
     .h(ROW)
     .shrink(0.0);
     let glyph = keyed(
-        move |rt| read(rt).map(|(_, agent, _)| agent).unwrap_or_default(),
+        move |rt| read(rt).map(|(.., agent, _)| agent).unwrap_or_default(),
         move |_, agent: Agent| {
             icon(
                 agent.art(),
@@ -445,14 +454,14 @@ fn chat_row(app: App, row: Signal<Row>) -> impl View {
     .shrink(0.0);
     // Working chats are marked with a dot; an unconfirmed one says so.
     let status = text(bind(move |rt| {
-        match read(rt).map_or("", |(chat, ..)| chat.status) {
+        match read(rt).map_or("", |(_, _, status, ..)| status) {
             "" => String::new(),
             WORKING => "●".to_owned(),
             other => other.to_owned(),
         }
     }))
     .label(bind(move |rt| {
-        read(rt).map_or_else(String::new, |(chat, ..)| chat.status.to_owned())
+        read(rt).map_or_else(String::new, |(_, _, status, ..)| status.to_owned())
     }))
     .text_size(sized(10.0))
     .text_color(tone(scheme, |p| p.accent))
@@ -465,8 +474,8 @@ fn chat_row(app: App, row: Signal<Row>) -> impl View {
             ages.get(&id).map(ToString::to_string).unwrap_or_default()
         })
     }))
-    .text_size(sized(11.0))
-    .text_color(tone(scheme, |p| p.muted))
+    .text_size(sized(10.0))
+    .text_color(tone(scheme, |p| p.tertiary))
     .shrink(0.0);
     let face = hstack((
         glyph,
@@ -474,7 +483,19 @@ fn chat_row(app: App, row: Signal<Row>) -> impl View {
             .truncate()
             .flex_1()
             .min_w(0.0)
-            .text_size(sized(12.5)),
+            .text_color(bind(move |rt| {
+                let palette = palette(scheme.get(rt));
+                let past = id(rt).is_some_and(|id| ui.ages.with(rt, |ages| ages.contains_key(&id)));
+                if past
+                    && !selected(rt)
+                    && read(rt).is_some_and(|(_, _, status, ..)| status.is_empty())
+                {
+                    palette.muted
+                } else {
+                    palette.text
+                }
+            }))
+            .text_size(sized(12.0)),
         status,
         age,
     ))
