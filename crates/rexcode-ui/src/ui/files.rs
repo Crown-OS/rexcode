@@ -5,6 +5,7 @@ mod filter;
 mod github;
 mod panes;
 pub(crate) mod picture;
+mod preview;
 
 use crownui::prelude::*;
 
@@ -497,47 +498,48 @@ fn contents(app: App, autosave: Signal<bool>, lightbox: Signal<bool>) -> impl Vi
             ui.chrome
                 .with(rt, |c| (c.files.path.clone(), c.files.picture))
         },
-        move |_, (path, image)| {
-            if path.is_none() {
+        move |cx, (path, image)| {
+            let Some(path) = path else {
                 return vstack(()).flex_1().boxed();
-            }
+            };
             if image.is_some() {
                 return picture::viewer(app.clone(), lightbox).boxed();
             }
             let edit = app.clone();
             let submit = app.clone();
             let toggle = app.clone();
+            let editor = text_area(ui.file_text, "Empty file")
+                .label("File contents")
+                .text_size(sized(14.0))
+                .w_full()
+                .flex_1()
+                .min_h(0.0)
+                .bg(tone(ui.scheme, |p| p.surface))
+                .border(1.0)
+                .border_color(tone(ui.scheme, |p| p.border))
+                .on_input(move |cx, _| {
+                    let text = ui.file_text.get(cx);
+                    let mut dirty = None;
+                    if let Some(controller) = edit.controller.borrow_mut().as_mut() {
+                        let files = controller.files_mut();
+                        files.edit(text);
+                        dirty = Some(files.dirty());
+                    }
+                    // Avoid publishing everything on each keystroke.
+                    if let Some(dirty) = dirty
+                        && ui.chrome.with_untracked(cx, |c| {
+                            c.files.dirty != dirty || !c.files.message.is_empty()
+                        })
+                    {
+                        ui.chrome.update(cx, |c| {
+                            c.files.dirty = dirty;
+                            c.files.message.clear();
+                        });
+                    }
+                })
+                .on_submit(move |cx, _| act(&submit, cx, Files::save));
             vstack((
-                text_area(ui.file_text, "Empty file")
-                    .label("File contents")
-                    .text_size(sized(14.0))
-                    .w_full()
-                    .flex_1()
-                    .min_h(0.0)
-                    .bg(tone(ui.scheme, |p| p.surface))
-                    .border(1.0)
-                    .border_color(tone(ui.scheme, |p| p.border))
-                    .on_input(move |cx, _| {
-                        let text = ui.file_text.get(cx);
-                        let mut dirty = None;
-                        if let Some(controller) = edit.controller.borrow_mut().as_mut() {
-                            let files = controller.files_mut();
-                            files.edit(text);
-                            dirty = Some(files.dirty());
-                        }
-                        // Avoid publishing everything on each keystroke.
-                        if let Some(dirty) = dirty
-                            && ui.chrome.with_untracked(cx, |c| {
-                                c.files.dirty != dirty || !c.files.message.is_empty()
-                            })
-                        {
-                            ui.chrome.update(cx, |c| {
-                                c.files.dirty = dirty;
-                                c.files.message.clear();
-                            });
-                        }
-                    })
-                    .on_submit(move |cx, _| act(&submit, cx, Files::save)),
+                preview::view(cx, ui.scheme, ui.file_text, &path, editor),
                 hstack((
                     text("Ctrl+Enter saves")
                         .text_size(sized(12.0))

@@ -93,7 +93,7 @@ apps/zgx/ui/two_fields_dictation_fixture.luau,10fbfd745fd52cb9682e5f0415eb18c6d4
 apps/zgx/ui/ui_errors_fixture.luau,50431e27dd9d4bfdb983aa9d98a02f6451e02f48,pending,,
 apps/zgx/ui/updates_fixture.luau,5eb62abeb958c97dcc43d62ad82be5d5553c2cee,pending,,
 apps/zgx/ui/v0327_luau_stability_fixture.luau,8c44b5ad5d21e8c25b9c0c93ad054cb4bb314e46,pending,,
-apps/zgx/ui/viewer_fixture.luau,a6b507ab31219d7237b8120e2913643c6ba01dc7,pending,,
+apps/zgx/ui/viewer_fixture.luau,a6b507ab31219d7237b8120e2913643c6ba01dc7,mapped,local text and Markdown preview,ui/files/preview.rs toggles_in_place_and_previews_unsaved_edits. Other viewer types and comparisons pending.
 apps/zgx/ui/visuals_fixture.luau,5e8158144c8bb293db04f17e02757897ed3d4495,pending,,Track declarative 2D charts and tables separately from excluded executable visuals.
 apps/zgx/ui/visuals_folder_fixture.luau,33e21ee9a68368d267605cfb219fb6101284c172,pending,,Track declarative 2D charts and tables separately from excluded executable visuals.
 apps/zgx/ui/visuals_waiting_fixture.luau,45f11df977a7a5a0b9e835cc1d00bb61d167cb97,pending,,Track declarative 2D charts and tables separately from excluded executable visuals.
