@@ -534,6 +534,8 @@ fn going_to_a_chat_focuses_its_composer() -> anyhow::Result<()> {
     assert!(desktop.focused(Role::TextField, "Message")?);
 
     desktop.press("Ctrl+K")?;
+    // Search for the chat even when its row is outside the mounted list.
+    desktop.type_into("Search chats and screens", "First")?;
     desktop.click("Open chat First")?;
     assert!(desktop.focused(Role::TextField, "Message")?);
     Ok(())
@@ -590,5 +592,34 @@ fn shift_enter_breaks_the_line_and_enter_sends() -> anyhow::Result<()> {
     desktop.press("Enter")?;
     assert!(matches!(sent.recv_timeout(Duration::from_secs(5))?,
         Command::SendMessage { text, .. } if text == "one\ntwo"));
+    Ok(())
+}
+
+#[test]
+fn all_duplicate_chat_titles_can_be_attached() -> anyhow::Result<()> {
+    let (mut desktop, sent, _directory) = connected()?;
+    for title in std::iter::repeat_n("Same", 9).chain(["Destination"]) {
+        desktop.new_chat(title)?;
+        sent.recv_timeout(Duration::from_secs(5))?;
+        desktop.tick()?;
+    }
+    desktop.wait_for("Tab: Destination")?;
+    desktop.click("Attach chat")?;
+    let matches = |desktop: &mut Desktop| {
+        desktop
+            .nodes()
+            .into_iter()
+            .map(|(_, _, name)| name)
+            .filter(|name| name.starts_with("Attach Same · "))
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let first = matches(&mut desktop);
+    assert_eq!(first.len(), 8);
+    desktop.click("More chats")?;
+    let second = matches(&mut desktop);
+    assert_eq!(second.len(), 1);
+    assert!(first.is_disjoint(&second));
+    desktop.click(second.first().context("last chat")?)?;
+    desktop.wait_for("Remove attached chat Same")?;
     Ok(())
 }
