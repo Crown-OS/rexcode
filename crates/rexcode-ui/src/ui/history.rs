@@ -4,8 +4,8 @@
 //! Places are recorded from what is published, so every way of getting
 //! somewhere counts, whether it starts here, in the sidebar or elsewhere.
 //!
-//! The tabs, their order and the selected chat outlive the window, through
-//! [`SavedTabs`]. Back and Forward do not.
+//! The tabs, their order, the selected chat and the panes beside it outlive the
+//! window, through [`SavedTabs`]. Back and Forward do not.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -107,8 +107,10 @@ struct Saving {
 pub(super) struct SavedTabs(Rc<RefCell<Saving>>);
 
 impl SavedTabs {
-    /// Selects the saved chat, staying on the screen that is showing, and holds
-    /// the saved tabs for the bar. Leave damaged state untouched for recovery.
+    /// Selects the saved chat and reopens the panes beside it, staying on the
+    /// screen that is showing, and holds the saved tabs for the bar. Chats that
+    /// are gone or archived are left out. Leave damaged state untouched for
+    /// recovery.
     pub(super) fn restore(&self, controller: &mut Controller) {
         let Some(index) = controller.index().cloned() else {
             return;
@@ -138,6 +140,16 @@ impl SavedTabs {
                 }
                 Some(_) => {}
             }
+            // The model turns down unknown, repeated, selected and excess chats.
+            let screen = controller.model().screen;
+            for &id in &session.beside {
+                if !controller.archived().contains(&id) {
+                    controller.open_beside(id);
+                }
+            }
+            if controller.model().screen != screen {
+                controller.show(screen);
+            }
         }
         *self.0.borrow_mut() = Saving {
             writer: Writer::start(index).ok(),
@@ -150,21 +162,35 @@ impl SavedTabs {
         self.0.borrow_mut().restored.take()
     }
 
-    fn save(&self, tabs: &[ConversationId], active: Option<ConversationId>) {
+    /// Records a change of panes, which may redraw nothing the bar would notice.
+    pub(super) fn save_panes(&self, active: Option<ConversationId>, beside: &[ConversationId]) {
+        let tabs = match &self.0.borrow().last {
+            Some(last) if last.beside != beside => last.tabs.clone(),
+            _ => return,
+        };
+        self.save(&tabs, active, beside);
+    }
+
+    fn save(
+        &self,
+        tabs: &[ConversationId],
+        active: Option<ConversationId>,
+        beside: &[ConversationId],
+    ) {
         let saving = &mut *self.0.borrow_mut();
         let Some(writer) = &saving.writer else {
             return;
         };
-        let unchanged = saving
-            .last
-            .as_ref()
-            .is_some_and(|last| last.active == active && last.tabs == tabs);
+        let unchanged = saving.last.as_ref().is_some_and(|last| {
+            last.active == active && last.tabs == tabs && last.beside == beside
+        });
         if saving.restored.is_some() || unchanged {
             return;
         }
         let session = Session {
             tabs: tabs.to_vec(),
             active,
+            beside: beside.to_vec(),
         };
         saving.last = Some(session.clone());
         writer.send(Message::Save(session));
@@ -377,9 +403,10 @@ impl Bar {
         if let Ok(controller) = self.app.controller.try_borrow()
             && let Some(controller) = controller.as_ref()
         {
+            let model = controller.model();
             self.app
                 .saved_tabs
-                .save(&ids, controller.model().selected());
+                .save(&ids, model.selected(), model.beside());
         }
         let tabs: Vec<TabItem> = ui.chats.with_untracked(runtime, |chats| {
             let by_id: HashMap<_, _> = chats.iter().map(|chat| (chat.id, chat)).collect();
@@ -951,6 +978,7 @@ mod tests {
         index.save_session(&Session {
             tabs: vec![c, gone, a, b, c],
             active: Some(a),
+            beside: Vec::new(),
         })?;
         let order = ["Tab: Chat 3", "Tab: Chat 1", "Tab: Chat 2"];
 
@@ -971,6 +999,7 @@ mod tests {
             Some(Session {
                 tabs: vec![c, a, b],
                 active: Some(b),
+                beside: Vec::new(),
             })
         );
 
@@ -978,6 +1007,50 @@ mod tests {
         window.click("Chats")?;
         assert_eq!(window.tabs().0, order);
         assert_eq!(window.tabs().1.as_deref(), Some("Tab: Chat 2"));
+        Ok(())
+    }
+
+    #[test]
+    fn panes_survive_restarts_without_stale_chats() -> anyhow::Result<()> {
+        let [a, b, c, gone] = chats()?;
+        let directory = tempfile::tempdir()?;
+        let index = Index::new(directory.path().join("list.json"));
+        index.save(&[a, b, c])?;
+        index.save_session(&Session {
+            tabs: vec![a],
+            active: Some(a),
+            beside: vec![c, gone, a, c, b],
+        })?;
+
+        // Launching and closing keeps the panes for the next window.
+        drop(Window::launch(index.clone())?);
+        let mut window = Window::launch(index.clone())?;
+        window.click("Chats")?;
+        window.button("Close pane Chat 3")?;
+        window.click("Close pane Chat 2")?;
+        drop(window);
+        let saved = index.load_session()?.context("no session")?;
+        assert_eq!((saved.active, saved.beside), (Some(a), vec![c]));
+        Ok(())
+    }
+
+    #[test]
+    fn a_session_saved_without_panes_still_loads() -> anyhow::Result<()> {
+        let [a, ..] = chats()?;
+        let directory = tempfile::tempdir()?;
+        let index = Index::new(directory.path().join("list.json"));
+        std::fs::write(
+            directory.path().join("list.tabs"),
+            format!(r#"{{"tabs":["{a}"],"active":"{a}"}}"#),
+        )?;
+        assert_eq!(
+            index.load_session()?,
+            Some(Session {
+                tabs: vec![a],
+                active: Some(a),
+                beside: Vec::new(),
+            })
+        );
         Ok(())
     }
 
@@ -992,6 +1065,7 @@ mod tests {
             writer.send(Message::Save(Session {
                 tabs: vec![a, b],
                 active: Some(if i % 2 == 0 { a } else { b }),
+                beside: Vec::new(),
             }));
         }
         writer.flush();

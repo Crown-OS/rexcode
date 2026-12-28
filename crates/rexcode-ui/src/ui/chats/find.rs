@@ -163,7 +163,7 @@ pub(super) struct Find {
     scheme: Signal<crate::ui::theme::Look>,
     entries: Signal<Vec<Entry>>,
     handle: ScrollHandle,
-    follow: Store<bool>,
+    follow: Signal<bool>,
     open: Signal<bool>,
     query: Signal<String>,
     found: Memo<Found>,
@@ -186,7 +186,7 @@ impl Find {
         entries: Signal<Vec<Entry>>,
         history_version: Signal<u64>,
         handle: ScrollHandle,
-        follow: Store<bool>,
+        follow: Signal<bool>,
     ) -> Self {
         let query = cx.signal(String::new());
         // Only the tail receives deltas. Keep the other results shared while
@@ -313,7 +313,7 @@ impl Find {
             return;
         };
         let row = self.row_offset(cx, target.key);
-        let Some(row) = row.filter(|_| !self.follow.with(cx, |follow| *follow)) else {
+        let Some(row) = row.filter(|_| !self.follow.with_untracked(cx, |follow| *follow)) else {
             self.cancel(cx);
             return;
         };
@@ -671,7 +671,7 @@ mod tests {
             let entries = cx.signal(vec![entry(key(1), "one two")]);
             let version = cx.signal(0);
             let handle = ScrollHandle::new(cx);
-            let follow = cx.store(true);
+            let follow = cx.signal(true);
             let find = Find::new(cx, scheme, entries, version, handle, follow);
             let target = |cx: &Cx| find.pending(cx).map(|found| found.offset);
             let flush = |cx: &mut Cx| assert!(cx.flush().is_ok());
@@ -679,7 +679,7 @@ mod tests {
             find.query.set(cx, "one".into());
             flush(cx);
             assert_eq!(target(cx), Some(0));
-            assert!(!follow.with(cx, |follow| *follow));
+            assert!(!follow.with_untracked(cx, |follow| *follow));
             find.user_scrolled(cx);
             flush(cx);
             assert_eq!(target(cx), None);

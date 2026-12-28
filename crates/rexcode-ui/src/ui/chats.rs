@@ -4,20 +4,23 @@ mod composer;
 mod find;
 pub(super) mod scroll;
 
+use crownui::ext::NodeId;
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
 use self::composer::composer;
 use self::find::Find;
-use self::scroll::{ROW_ESTIMATE, Session, Tracker};
+use self::scroll::{Positions, Session, Tracker};
 use super::markdown::mounted;
-use super::theme::{self, tone};
-use super::{App, accented, banner};
+use super::theme::{self, Look, tone};
+use super::{App, accented, banner, set};
 use crate::Controller;
 use crate::present::{Entry, EntryKey, Speaker};
 
 /// Scrolled this close to the end, the transcript follows new text.
 const FOLLOW_SLACK: f32 = 32.0;
+/// The height a transcript list assumes for a row it has not laid out.
+pub(super) const ROW_ESTIMATE: f32 = scroll::ROW_ESTIMATE;
 
 pub(super) fn view(app: App) -> impl View {
     let ui = app.ui;
@@ -41,36 +44,118 @@ pub(super) fn view(app: App) -> impl View {
     .min_h(0.0)
 }
 
+/// The scrolling of one shown transcript. Every pane has its own, while where
+/// a chat was left is kept for whichever pane shows it next.
+#[derive(Clone)]
+pub(super) struct Place {
+    tracker: Tracker,
+    /// Whether new text is scrolled into view.
+    pub(super) follow: Signal<bool>,
+}
+
+impl Place {
+    /// Restores where `id` was left. Call this before building its list, so
+    /// that the list anchors on the restored row.
+    pub(super) fn new(
+        cx: &mut Cx,
+        positions: Positions,
+        id: ConversationId,
+        entries: Signal<Vec<Entry>>,
+    ) -> Self {
+        let handle = ScrollHandle::new(cx);
+        let session = Session::new(positions, id);
+        let follow = cx.signal(session.follows());
+        if let Some(top) = entries.with_untracked(cx, |entries| session.restore(entries)) {
+            handle.offset().set(cx, Vector::new(0.0, top));
+        }
+        let sent = session.clone();
+        cx.effect(move |runtime| sent.set_follow(follow.get(runtime)));
+        cx.effect(move |runtime| {
+            let content = handle.content_size().get(runtime);
+            let viewport = handle.size().get(runtime);
+            if content.height > viewport.height && follow.get(runtime) {
+                handle.scroll_to_offset(runtime, Vector::new(0.0, content.height));
+            }
+        });
+        let tracker = Tracker {
+            session,
+            handle,
+            viewport: cx.signal(Rect::default()),
+            entries,
+        };
+        Self { tracker, follow }
+    }
+
+    pub(super) fn handle(&self) -> ScrollHandle {
+        self.tracker.handle
+    }
+
+    /// Wraps the view of the row `key` to remember where it is.
+    pub(super) fn row<V: View>(&self, key: EntryKey, content: V) -> impl View + use<V> {
+        self.tracker.clone().row(key, content)
+    }
+
+    /// Call when the user scrolls the list.
+    pub(super) fn scrolled(&self, cx: &mut Cx) {
+        let at_end = at_end(cx, self.tracker.handle);
+        self.tracker.session.scrolled(at_end);
+        // Only on a change: following again scrolls to the very end.
+        set(cx, self.follow, at_end);
+    }
+
+    /// The list, filling its column, with its place in the window observed.
+    pub(super) fn watch<V: View>(&self, list: V) -> impl View + use<V> {
+        let viewport = self.tracker.viewport;
+        scroll::watch(list, move |cx, rect| {
+            cx.effect(move |runtime| {
+                let rect = rect.get(runtime);
+                if viewport.with_untracked(runtime, |current| *current != rect) {
+                    viewport.set(runtime, rect);
+                }
+            });
+        })
+        .flex_1()
+        .min_h(0.0)
+    }
+}
+
+/// Offered while a transcript is scrolled away. Pressing it follows new text
+/// again and gives the keyboard to the composer of the same pane, `field`.
+pub(super) fn jump(
+    scheme: Signal<Look>,
+    follow: Signal<bool>,
+    field: Store<Option<NodeId>>,
+    label: impl Fn(&mut Runtime) -> String + Copy + 'static,
+) -> impl View {
+    show(
+        bind(move |rt| !follow.get(rt)),
+        move || {
+            hstack(
+                button("Jump to latest")
+                    .label(bind(label))
+                    .bg(tone(scheme, |p| p.raised))
+                    .on_click(move |cx, _| {
+                        follow.set(cx, true);
+                        if let Some(field) = field.with(cx, |field| *field) {
+                            cx.request_focus(field);
+                        }
+                    }),
+            )
+            .justify_center()
+        },
+        || vstack(()).display_none(),
+    )
+    .shrink(0.0)
+}
+
 /// Built anew for each chat, so the caret does not carry over. The scroll
 /// position is restored from where this chat was left.
 fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
     let ui = app.ui;
-    let handle = ScrollHandle::new(cx);
-    let session = Session::new(app.scroll.clone(), id);
-    let follow = cx.store(session.follows());
-    // Set before the list is built, so that it anchors on this row.
-    if let Some(top) = ui
-        .entries
-        .with_untracked(cx, |entries| session.restore(entries))
-    {
-        handle.offset().set(cx, Vector::new(0.0, top));
-    }
-    let tracker = Tracker {
-        session: session.clone(),
-        handle,
-        viewport: cx.signal(Rect::default()),
-        entries: ui.entries,
-    };
-    let viewport_rect = tracker.viewport;
-    let sent = session.clone();
-    cx.effect(move |runtime| sent.set_follow(follow.with(runtime, |follow| *follow)));
-    cx.effect(move |runtime| {
-        let content = handle.content_size().get(runtime);
-        let viewport = handle.size().get(runtime);
-        if content.height > viewport.height && follow.with(runtime, |follow| *follow) {
-            handle.scroll_to_offset(runtime, Vector::new(0.0, content.height));
-        }
-    });
+    let place = Place::new(cx, app.scroll.clone(), id, ui.entries);
+    let handle = place.handle();
+    let follow = place.follow;
+    let field = cx.store(None);
 
     let find = Find::new(
         cx,
@@ -82,33 +167,24 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
     );
     let list = variable_list(ui.entries, entry_key, ROW_ESTIMATE, {
         let app = app.clone();
+        let place = place.clone();
         move |cx, item| {
             let key = item.with_untracked(cx, entry_key);
-            tracker
-                .clone()
-                .row(key, find.measured(key, entry(cx, app.clone(), item, find)))
+            place.row(key, find.measured(key, entry(cx, app.clone(), item, find)))
         }
     })
     .scroll_handle(handle)
-    .on_scroll(move |cx, _| {
-        find.user_scrolled(cx);
-        let at_end = at_end(cx, handle);
-        session.scrolled(at_end);
-        follow.update(cx, |follow| *follow = at_end);
+    .on_scroll({
+        let place = place.clone();
+        move |cx, _| {
+            find.user_scrolled(cx);
+            place.scrolled(cx);
+        }
     })
     .flex_1()
     .min_h(0.0)
     .px(20.0);
-    let transcript = scroll::watch(list, move |cx, rect| {
-        cx.effect(move |runtime| {
-            let rect = rect.get(runtime);
-            if viewport_rect.with_untracked(runtime, |current| *current != rect) {
-                viewport_rect.set(runtime, rect);
-            }
-        });
-    })
-    .flex_1()
-    .min_h(0.0);
+    let transcript = place.watch(list);
 
     vstack((
         hstack((
@@ -124,12 +200,13 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
         .shrink(0.0),
         find.bar(),
         transcript,
+        jump(ui.scheme, follow, field, |_| "Jump to latest".to_owned()),
         banner(ui, |chrome| {
             let error = chrome.sync_error.as_ref()?;
             Some(format!("Not up to date: {error}"))
         }),
         unconfirmed(app.clone()),
-        composer(app, follow),
+        composer(app, follow, field),
     ))
     .items_stretch()
     .gap(4.0)

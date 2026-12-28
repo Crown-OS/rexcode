@@ -109,6 +109,8 @@ impl App {
             let working = running::collect(controller.model(), &snapshot.chats);
             set(cx, self.ui.running, working);
             splits::publish(cx, self.ui.panes, controller.model());
+            let model = controller.model();
+            self.saved_tabs.save_panes(model.selected(), model.beside());
         }
         self.publish_files(cx);
         set(cx, self.ui.draft, snapshot.draft);

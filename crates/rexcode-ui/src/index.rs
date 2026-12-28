@@ -14,11 +14,15 @@ pub struct Index {
     path: PathBuf,
 }
 
-/// The open chat tabs in order and the selected chat, kept across restarts.
+/// The open chat tabs in order, the selected chat and the panes beside it, kept
+/// across restarts.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Session {
     pub tabs: Vec<ConversationId>,
     pub active: Option<ConversationId>,
+    /// The side panes in the order shown. Absent from older files.
+    #[serde(default)]
+    pub beside: Vec<ConversationId>,
 }
 
 impl Index {

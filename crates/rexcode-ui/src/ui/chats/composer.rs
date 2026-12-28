@@ -23,10 +23,12 @@ const FOCUS: Keybind = Keybind {
     },
 };
 
-pub(super) fn composer(app: App, follow: Store<bool>) -> impl View {
+/// `shown` is told the node of the draft, so that others can focus it.
+pub(super) fn composer(app: App, follow: Signal<bool>, shown: Store<Option<NodeId>>) -> impl View {
     component(move |cx| {
         // Built ahead of its container, which needs the node to focus it.
         let field = cx.build(draft(app.clone(), follow));
+        shown.update(cx, |shown| *shown = Some(field));
         cx.request_focus(field);
         vstack((Built(field), actions(app, follow)))
             .role(Role::Group)
@@ -57,15 +59,15 @@ fn enter_sends() -> bool {
     std::env::var_os("REXCODE_SEND_KEY").as_deref() != Some(OsStr::new("ctrl-enter"))
 }
 
-fn send(cx: &mut Cx, app: &App, follow: Store<bool>) {
+fn send(cx: &mut Cx, app: &App, follow: Signal<bool>) {
     // The shortcut works while the button is disabled.
     if app.ui.chrome.with_untracked(cx, |c| c.can_send) {
-        follow.update(cx, |follow| *follow = true);
+        follow.set(cx, true);
         app.act(cx, Controller::send);
     }
 }
 
-fn draft(app: App, follow: Store<bool>) -> impl View {
+fn draft(app: App, follow: Signal<bool>) -> impl View {
     let ui = app.ui;
     let edit = app.clone();
     let enter_sends = enter_sends();
@@ -98,7 +100,7 @@ fn draft(app: App, follow: Store<bool>) -> impl View {
 
 /// The status line and buttons. Each button keeps its click to itself, so that
 /// using it does not also move the keyboard to the draft.
-fn actions(app: App, follow: Store<bool>) -> impl View {
+fn actions(app: App, follow: Signal<bool>) -> impl View {
     let ui = app.ui;
     let enter_sends = enter_sends();
     let transfer = app.clone();

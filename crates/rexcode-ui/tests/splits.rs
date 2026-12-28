@@ -462,6 +462,129 @@ fn two_panes_stream_send_and_interrupt_independently() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A window that is laid out, so that transcripts can be scrolled.
+struct LaidOut {
+    ui: Ui,
+    timers: mpsc::Receiver<TaskId>,
+    layout: view::LayoutState<taffy_layout::TaffyEngine>,
+    text: view::TextCache<graphics::RecordingTextSystem>,
+    start: Instant,
+}
+
+impl LaidOut {
+    fn settle(&mut self) {
+        for _ in 0..20 {
+            if let Ok(id) = self.timers.try_recv() {
+                self.ui.complete_task(id, Box::new(()));
+            }
+            self.ui.update(self.start.elapsed());
+            self.ui.layout(&mut self.layout, &mut self.text);
+            let _ = self.ui.take_frame();
+            self.text.finish_frame();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn find(&mut self, role: Option<Role>, name: &str) -> Option<SemanticId> {
+        let tree = self.ui.semantic_tree();
+        let mut stack: Vec<SemanticId> = tree.root().into_iter().collect();
+        while let Some(id) = stack.pop() {
+            if let Some(node) = tree.get(id) {
+                if role.is_none_or(|role| node.role == role)
+                    && node.name.as_ref().is_some_and(|n| n.trim_end() == name)
+                {
+                    return Some(id);
+                }
+                stack.extend(node.children.iter().copied());
+            }
+        }
+        None
+    }
+
+    fn perform(&mut self, role: Option<Role>, name: &str, action: &UiAction) -> anyhow::Result<()> {
+        let id = self
+            .find(role, name)
+            .with_context(|| format!("no {name}"))?;
+        self.ui.perform(id, action)?;
+        self.settle();
+        Ok(())
+    }
+
+    fn offers(&mut self, button: &str) -> bool {
+        self.find(Some(Role::Button), button).is_some()
+    }
+
+    fn focused_on(&mut self, field: &str) -> bool {
+        let id = self.find(Some(Role::TextField), field);
+        id.is_some() && self.ui.focused_semantic_id() == id
+    }
+}
+
+#[test]
+fn each_pane_jumps_to_its_latest_and_takes_the_keyboard() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let index = Index::new(directory.path().join("list.json"));
+    index.save(&[chat(0), chat(1)])?;
+    let daemon = Daemon::default();
+    {
+        let mut histories = daemon.0.lock().map_err(|_| anyhow!("poisoned"))?;
+        for i in 0..2 {
+            let id = chat(i);
+            let events = histories.entry(id).or_default();
+            let title = format!("Pane {i}");
+            append(events, id, Event::ConversationCreated { title });
+            for n in 0..60 {
+                let appended = Event::MessageAppended {
+                    message_id: MessageId::new(NonZeroU128::MIN.saturating_add(n)),
+                    text: format!("old {i} / {n}"),
+                };
+                append(events, id, appended);
+            }
+        }
+    }
+    let transport = daemon.clone();
+    let mut ui = Ui::new(rexcode_ui::ui::root_with_preferences(
+        move || {
+            let mut controller = Controller::new(transport, index, None)?;
+            // The last chat is selected.
+            controller.open_beside(chat(0));
+            Ok(controller)
+        },
+        rexcode_ui::ui::Store::in_memory(),
+    ));
+    let (sender, timers) = mpsc::channel();
+    ui.set_task_executor(Box::new(Timers(sender)));
+    ui.set_viewport(Size::new(1600.0, 900.0));
+    let mut window = LaidOut {
+        ui,
+        timers,
+        layout: view::LayoutState::new(taffy_layout::TaffyEngine::new()),
+        text: view::TextCache::new(graphics::RecordingTextSystem),
+        start: Instant::now(),
+    };
+    window.settle();
+
+    let main = "Jump to latest";
+    let side = "Jump to latest in Pane 0";
+    assert!(!window.offers(main) && !window.offers(side));
+    let up = UiAction::Scroll {
+        delta: crownui::prelude::Vector::new(0.0, -1500.0),
+    };
+    window.perform(None, "old 0 / 59", &up)?;
+    assert!(window.offers(side) && !window.offers(main));
+    window.perform(None, "old 1 / 59", &up)?;
+    assert!(window.offers(side) && window.offers(main));
+
+    window.perform(Some(Role::Button), side, &UiAction::Click)?;
+    assert!(!window.offers(side) && window.offers(main));
+    assert!(window.focused_on("Message Pane 0"));
+
+    window.perform(Some(Role::Button), main, &UiAction::Click)?;
+    assert!(!window.offers(main) && !window.offers(side));
+    assert!(window.focused_on("Message"));
+    Ok(())
+}
+
 #[test]
 fn six_visible_panes_follow_ten_thousand_messages_each() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;

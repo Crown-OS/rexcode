@@ -10,6 +10,7 @@ use crownui::ext::NodeId;
 use crownui::prelude::*;
 use rexcode_protocol::{ConversationId, Message};
 
+use super::chats::{Place, ROW_ESTIMATE};
 use super::theme::{self, tone};
 use super::{App, accented, chats, set};
 use crate::Controller;
@@ -21,9 +22,6 @@ const GAP: f32 = 8.0;
 /// Panes narrower or shorter than this wrap onto more rows, which scroll.
 const MIN_WIDTH: f32 = 340.0;
 const MIN_HEIGHT: f32 = 380.0;
-const ROW_ESTIMATE: f32 = 72.0;
-/// Scrolled this close to the end, a transcript follows new text.
-const FOLLOW_SLACK: f32 = 32.0;
 
 /// An open side pane and the slot holding what it shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -298,13 +296,18 @@ fn entry_key(entry: &Entry) -> EntryKey {
     entry.key
 }
 
-fn at_end(runtime: &Runtime, handle: ScrollHandle) -> bool {
-    let offset = handle.offset().with_untracked(runtime, |offset| offset.y);
-    let viewport = handle.size().with_untracked(runtime, |size| size.height);
-    let content = handle
-        .content_size()
-        .with_untracked(runtime, |size| size.height);
-    offset + viewport >= content - FOLLOW_SLACK
+/// Keeps the node of `view` in `node`, so that it can be focused.
+struct Noted<V> {
+    view: V,
+    node: Store<Option<NodeId>>,
+}
+
+impl<V: View> View for Noted<V> {
+    fn build(self, cx: &mut Cx) -> NodeId {
+        let built = self.view.build(cx);
+        self.node.update(cx, |node| *node = Some(built));
+        built
+    }
 }
 
 fn side_pane(cx: &mut Cx, app: App, pane: PaneRef) -> impl View + use<> {
@@ -312,27 +315,26 @@ fn side_pane(cx: &mut Cx, app: App, pane: PaneRef) -> impl View + use<> {
     let id = pane.id;
     let slot = ui.panes.slots[pane.slot];
     let chrome = slot.chrome;
-    let handle = ScrollHandle::new(cx);
-    let follow = cx.signal(true);
-    cx.effect(move |runtime| {
-        let content = handle.content_size().get(runtime);
-        let viewport = handle.size().get(runtime);
-        if content.height > viewport.height && follow.get(runtime) {
-            handle.scroll_to_offset(runtime, Vector::new(0.0, content.height));
-        }
-    });
+    let place = Place::new(cx, app.scroll.clone(), id, slot.entries);
+    let follow = place.follow;
+    let field = cx.store(None);
 
-    let transcript = variable_list(slot.entries, entry_key, ROW_ESTIMATE, {
+    let list = variable_list(slot.entries, entry_key, ROW_ESTIMATE, {
         let app = app.clone();
-        move |cx, item| row(cx, app.clone(), id, slot, item)
+        let place = place.clone();
+        move |cx, item| {
+            let key = item.with_untracked(cx, entry_key);
+            place.row(key, row(cx, app.clone(), id, slot, item))
+        }
     })
-    .scroll_handle(handle)
-    .on_scroll(move |cx, _| {
-        let end = at_end(cx, handle);
-        set(cx, follow, end);
+    .scroll_handle(place.handle())
+    .on_scroll({
+        let place = place.clone();
+        move |cx, _| place.scrolled(cx)
     })
     .flex_1()
     .min_h(0.0);
+    let transcript = place.watch(list);
 
     let promote = app.clone();
     let close = app.clone();
@@ -357,17 +359,9 @@ fn side_pane(cx: &mut Cx, app: App, pane: PaneRef) -> impl View + use<> {
     .gap(6.0)
     .shrink(0.0);
 
-    let jump = show(
-        bind(move |rt| !follow.get(rt)),
-        move || {
-            button("Jump to latest")
-                .label(named(chrome, |title| format!("Jump to latest in {title}")))
-                .bg(tone(ui.scheme, |p| p.raised))
-                .on_click(move |cx, _| follow.set(cx, true))
-        },
-        || vstack(()).display_none(),
-    )
-    .shrink(0.0);
+    let jump = chats::jump(ui.scheme, follow, field, move |rt| {
+        chrome.with(rt, |c| format!("Jump to latest in {}", c.title))
+    });
 
     vstack((
         header,
@@ -380,7 +374,7 @@ fn side_pane(cx: &mut Cx, app: App, pane: PaneRef) -> impl View + use<> {
         jump,
         sync_warning(app.clone(), chrome),
         unconfirmed(app.clone(), id, chrome),
-        composer(app, id, slot, follow),
+        composer(app, id, slot, follow, field),
     ))
     .items_stretch()
     .flex_1()
@@ -523,7 +517,13 @@ fn unconfirmed(app: App, id: ConversationId, chrome: Signal<PaneChrome>) -> impl
     .shrink(0.0)
 }
 
-fn composer(app: App, id: ConversationId, slot: Slot, follow: Signal<bool>) -> impl View {
+fn composer(
+    app: App,
+    id: ConversationId,
+    slot: Slot,
+    follow: Signal<bool>,
+    field: Store<Option<NodeId>>,
+) -> impl View {
     let ui = app.ui;
     let chrome = slot.chrome;
     let send = {
@@ -540,29 +540,33 @@ fn composer(app: App, id: ConversationId, slot: Slot, follow: Signal<bool>) -> i
         std::env::var_os("REXCODE_SEND_KEY").as_deref() != Some(OsStr::new("ctrl-enter"));
     let submit = send.clone();
     let edit = app.clone();
-    vstack((
-        text_area(slot.draft, "Message the assistant")
-            .configure(move |kind| kind.submit_on_enter(enter_sends))
-            .label(named(chrome, |title| format!("Message {title}")))
-            .w_full()
-            .h(64.0)
-            .bg(tone(ui.scheme, |p| p.surface))
-            .border(1.0)
-            .border_color(tone(ui.scheme, |p| p.border))
-            .on_input(move |cx, _| {
-                let draft = slot.draft.get(cx);
-                if let Some(controller) = edit.controller.borrow_mut().as_mut() {
-                    controller.set_draft_for(id, draft);
-                    let ready = controller
-                        .model()
-                        .conversation(id)
-                        .is_some_and(Conversation::can_send);
-                    if chrome.with_untracked(cx, |c| c.can_send != ready) {
-                        chrome.update(cx, |c| c.can_send = ready);
-                    }
+    let draft = text_area(slot.draft, "Message the assistant")
+        .configure(move |kind| kind.submit_on_enter(enter_sends))
+        .label(named(chrome, |title| format!("Message {title}")))
+        .w_full()
+        .h(64.0)
+        .bg(tone(ui.scheme, |p| p.surface))
+        .border(1.0)
+        .border_color(tone(ui.scheme, |p| p.border))
+        .on_input(move |cx, _| {
+            let draft = slot.draft.get(cx);
+            if let Some(controller) = edit.controller.borrow_mut().as_mut() {
+                controller.set_draft_for(id, draft);
+                let ready = controller
+                    .model()
+                    .conversation(id)
+                    .is_some_and(Conversation::can_send);
+                if chrome.with_untracked(cx, |c| c.can_send != ready) {
+                    chrome.update(cx, |c| c.can_send = ready);
                 }
-            })
-            .on_submit(move |cx, _| submit(cx)),
+            }
+        })
+        .on_submit(move |cx, _| submit(cx));
+    vstack((
+        Noted {
+            view: draft,
+            node: field,
+        },
         hstack((
             text(bind(move |rt| chrome.with(rt, |c| c.activity.to_owned())))
                 .text_size(12.0)

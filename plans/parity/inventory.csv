@@ -265,7 +265,7 @@ apps/zgx/ui/tests/sidebar_panel_parity.test.luau,dbd217612e405385079339777f9540e
 apps/zgx/ui/tests/sidebar_repository.test.luau,fba63a743dc06fb6b2cab1b9856bd74dbf1067ad,pending,,
 apps/zgx/ui/tests/sidebar_tree.test.luau,e92a08504d5c7c8d65afcf778ea511308d673314,pending,,
 apps/zgx/ui/tests/solid_text.test.luau,b8837ff56600cc8fbc8ecec3a0f2df403bdb61e3,pending,,
-apps/zgx/ui/tests/split_jump.test.luau,b481deb3fac6d754a4c296078b5abd20c3e4ac10,pending,,
+apps/zgx/ui/tests/split_jump.test.luau,b481deb3fac6d754a4c296078b5abd20c3e4ac10,mapped,pane focus after jump,each_pane_jumps_to_its_latest_and_takes_the_keyboard in tests/splits.rs. Wayland input pending.
 apps/zgx/ui/tests/split_pills.test.luau,091de10ce1f5ed7251b691a044bce429719c0614,mapped,pane-local follow,Side panes expose Jump to latest when scrolled away. Placement and input comparisons pending.
 apps/zgx/ui/tests/startup_account.test.luau,4626416666c4762bea414b0f9569beb0e85e7512,pending,,
 apps/zgx/ui/tests/status_ring_phase.test.luau,555bdced4873429fbf683c718a3cac844f030f3f,pending,,
