@@ -6,7 +6,7 @@
 
 use std::ffi::OsStr;
 
-use crownui::ext::NodeId;
+use crownui::ext::{Key, NamedKey, NodeId};
 use crownui::prelude::*;
 use rexcode_protocol::{ConversationId, Message};
 
@@ -22,6 +22,12 @@ const GAP: f32 = 8.0;
 /// Panes narrower or shorter than this wrap onto more rows, which scroll.
 const MIN_WIDTH: f32 = 340.0;
 const MIN_HEIGHT: f32 = 380.0;
+/// The least a pane can be resized to.
+const FLOOR_WIDTH: f32 = 288.0;
+const FLOOR_HEIGHT: f32 = 260.0;
+/// How far an arrow key moves a divider, without and with Shift.
+const STEP: f32 = 16.0;
+const BIG_STEP: f32 = 64.0;
 
 /// An open side pane and the slot holding what it shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -42,6 +48,9 @@ pub(super) struct Panes {
     /// The side panes in the order shown.
     open: Signal<Vec<PaneRef>>,
     slots: [Slot; SLOTS],
+    /// Column and row lengths as last resized, empty while even. Indexed by
+    /// [`Axis`], and kept here so they outlast the grid.
+    weights: [Signal<Vec<f32>>; 2],
 }
 
 impl Panes {
@@ -53,6 +62,7 @@ impl Panes {
                 draft: cx.signal(String::new()),
                 chrome: cx.signal(PaneChrome::default()),
             }),
+            weights: std::array::from_fn(|_| cx.signal(Vec::new())),
         }
     }
 
@@ -177,19 +187,124 @@ fn columns(panes: usize, width: f32) -> usize {
     preferred.min(fit)
 }
 
-/// The size of each of `panes` equal cells in `room`.
-fn cell_size(panes: usize, room: Size) -> Size {
-    // Not laid out yet.
-    if room.width <= 0.0 || room.height <= 0.0 {
-        return Size::new(MIN_WIDTH, MIN_HEIGHT);
+/// The least length of each of `count` tracks sharing `length`: `floor`, or
+/// an even share when there is not room for that.
+fn pane_floor(length: f32, count: usize, floor: f32) -> f32 {
+    floor.min(length / count.max(1) as f32).max(0.0)
+}
+
+/// Lengths of `count` tracks filling `length` in proportion to `weights`, none
+/// under its floor. Weights made for another number of tracks count as even.
+fn resolve(weights: &[f32], count: usize, length: f32, floor: f32) -> Vec<f32> {
+    if weights.len() != count || !weights.iter().all(|w| w.is_finite() && *w > 0.0) {
+        return vec![length / count.max(1) as f32; count];
     }
-    let across = columns(panes, room.width);
-    let down = panes.div_ceil(across).max(1);
-    let share = |length: f32, count: usize| (length - GAP * (count - 1) as f32) / count as f32;
-    Size::new(
-        share(room.width, across).floor(),
-        share(room.height, down).floor().max(MIN_HEIGHT),
-    )
+    let least = pane_floor(length, count, floor);
+    let mut pinned = vec![false; count];
+    loop {
+        let (mut weight, mut free) = (0.0, length);
+        for (w, &pinned) in weights.iter().zip(&pinned) {
+            if pinned {
+                free -= least;
+            } else {
+                weight += w;
+            }
+        }
+        let mut changed = false;
+        for (w, pinned) in weights.iter().zip(&mut pinned) {
+            if !*pinned && w / weight * free < least {
+                *pinned = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            return weights
+                .iter()
+                .zip(&pinned)
+                .map(|(w, &pinned)| if pinned { least } else { w / weight * free })
+                .collect();
+        }
+    }
+}
+
+/// Moves the boundary after track `index` by `delta`, trading length between
+/// the two tracks beside it only.
+fn shift(sizes: &mut [f32], index: usize, delta: f32, floor: f32) {
+    let Some([before, after]) = sizes.get_mut(index..index + 2) else {
+        return;
+    };
+    let pair = *before + *after;
+    let least = pane_floor(pair, 2, floor);
+    *before = (*before + delta).clamp(least, pair - least);
+    *after = pair - *before;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Axis {
+    Columns,
+    Rows,
+}
+
+impl Axis {
+    fn floor(self) -> f32 {
+        match self {
+            Self::Columns => FLOOR_WIDTH,
+            Self::Rows => FLOOR_HEIGHT,
+        }
+    }
+}
+
+/// The column widths and row heights of the grid, before rounding.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Tracks {
+    widths: Vec<f32>,
+    heights: Vec<f32>,
+}
+
+impl Tracks {
+    fn of(panes: usize, room: Size, columns_at: &[f32], rows_at: &[f32]) -> Self {
+        // Not laid out yet.
+        if room.width <= 0.0 || room.height <= 0.0 {
+            return Self {
+                widths: vec![MIN_WIDTH],
+                heights: vec![MIN_HEIGHT; panes],
+            };
+        }
+        let across = columns(panes, room.width);
+        let down = panes.div_ceil(across).max(1);
+        let width = room.width - GAP * (across - 1) as f32;
+        // Rows that do not fit keep their height and scroll.
+        let height = (room.height - GAP * (down - 1) as f32).max(MIN_HEIGHT * down as f32);
+        Self {
+            widths: resolve(columns_at, across, width, FLOOR_WIDTH),
+            heights: resolve(rows_at, down, height, FLOOR_HEIGHT),
+        }
+    }
+
+    fn along(&self, axis: Axis) -> &[f32] {
+        match axis {
+            Axis::Columns => &self.widths,
+            Axis::Rows => &self.heights,
+        }
+    }
+
+    /// The size of the cell at `index`, counting along rows.
+    fn cell(&self, index: usize) -> Size {
+        let across = self.widths.len().max(1);
+        let length = |sizes: &[f32], at: usize| sizes.get(at).copied().unwrap_or_default().floor();
+        Size::new(
+            length(&self.widths, index % across),
+            length(&self.heights, index / across),
+        )
+    }
+
+    /// The length of the first `count` tracks and the gaps between them.
+    fn span(&self, axis: Axis, count: usize) -> f32 {
+        let sizes = self.along(axis);
+        let count = count.min(sizes.len());
+        sizes[..count].iter().map(|size| size.floor()).sum::<f32>()
+            + GAP * count.saturating_sub(1) as f32
+    }
 }
 
 /// Keeps `size` at the laid out size of `view`.
@@ -231,46 +346,67 @@ pub(super) fn view(app: App) -> impl View {
     .min_h(0.0)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Cell {
     /// The selected chat. It stays mounted while side panes come and go.
     Primary,
     Side(PaneRef),
+    /// The handle after a column or row, laid over the gap.
+    Divider(Axis, usize),
 }
 
-fn cell_key(cell: &Cell) -> Option<PaneRef> {
-    match cell {
-        Cell::Primary => None,
-        Cell::Side(pane) => Some(*pane),
-    }
+fn cell_key(cell: &Cell) -> Cell {
+    *cell
 }
 
 fn grid(cx: &mut Cx, app: App) -> impl View + use<> {
     let open = app.ui.panes.open;
+    let weights = app.ui.panes.weights;
+    let scheme = app.ui.scheme;
     let room = cx.signal(Size::ZERO);
+    let tracks = cx.signal(Tracks::default());
     let cells = cx.signal(Vec::new());
     cx.effect(move |runtime| {
-        let next: Vec<Cell> = open.with(runtime, |open| {
+        let panes = open.with(runtime, Vec::len) + 1;
+        let room = room.get(runtime);
+        let [columns_at, rows_at] = weights.map(|w| w.with(runtime, Vec::clone));
+        let next = Tracks::of(panes, room, &columns_at, &rows_at);
+        set(runtime, tracks, next);
+    });
+    cx.effect(move |runtime| {
+        let (across, down) = tracks.with(runtime, |t| (t.widths.len(), t.heights.len()));
+        let mut next: Vec<Cell> = open.with(runtime, |open| {
             std::iter::once(Cell::Primary)
                 .chain(open.iter().map(|&pane| Cell::Side(pane)))
                 .collect()
         });
+        next.extend((1..across).map(|i| Cell::Divider(Axis::Columns, i - 1)));
+        next.extend((1..down).map(|i| Cell::Divider(Axis::Rows, i - 1)));
         set(runtime, cells, next);
     });
-    let size = move |rt: &mut Runtime| {
-        let panes = open.with(rt, Vec::len) + 1;
-        cell_size(panes, room.get(rt))
-    };
     let content = for_each(cells, cell_key, move |cx, item| {
-        let pane = match item.with_untracked(cx, |cell| *cell) {
-            Cell::Primary => chats::view(app.clone()).boxed(),
-            Cell::Side(pane) => side_pane(cx, app.clone(), pane).boxed(),
+        let cell = item.with_untracked(cx, |cell| *cell);
+        let (pane, side) = match cell {
+            Cell::Primary => (chats::view(app.clone()).boxed(), None),
+            Cell::Side(pane) => (side_pane(cx, app.clone(), pane).boxed(), Some(pane)),
+            Cell::Divider(axis, index) => {
+                return divider_handle(cx, scheme, weights, tracks, axis, index).boxed();
+            }
+        };
+        let size = move |rt: &mut Runtime| {
+            let index = side.map_or(0, |side| {
+                open.with(rt, |open| {
+                    open.iter().position(|p| *p == side).map_or(0, |i| i + 1)
+                })
+            });
+            tracks.with(rt, |t| t.cell(index))
         };
         vstack(pane)
             .items_stretch()
             .w(bind(move |rt| size(rt).width))
             .h(bind(move |rt| size(rt).height))
             .shrink(0.0)
+            .boxed()
     })
     .flex_row()
     .flex_wrap()
@@ -285,6 +421,115 @@ fn grid(cx: &mut Cx, app: App) -> impl View + use<> {
             .min_h(0.0),
         size: room,
     }
+}
+
+/// Drag to resize the two tracks beside it. Arrow keys nudge (further with
+/// Shift); Home, Enter or a double click makes the tracks even again.
+fn divider_handle(
+    cx: &mut Cx,
+    scheme: Signal<theme::Look>,
+    weights: [Signal<Vec<f32>>; 2],
+    tracks: Signal<Tracks>,
+    axis: Axis,
+    index: usize,
+) -> impl View + use<> {
+    let weight = weights[axis as usize];
+    // The track lengths when the drag began.
+    let grabbed = cx.store(Vec::new());
+    let resize = move |cx: &mut Cx, mut sizes: Vec<f32>, delta: f32| {
+        shift(&mut sizes, index, delta, axis.floor());
+        set(cx, weight, sizes);
+    };
+    let current = move |cx: &mut Cx| tracks.with_untracked(cx, |t| t.along(axis).to_vec());
+    let dragged = move |cx: &mut Cx, total: Vector| {
+        let from = grabbed.with(cx, Vec::clone);
+        let delta = match axis {
+            Axis::Columns => total.x,
+            Axis::Rows => total.y,
+        };
+        resize(cx, from, delta);
+    };
+
+    let start = move |rt: &mut Runtime| tracks.with(rt, |t| t.span(axis, index + 1));
+    let across = move |rt: &mut Runtime| {
+        let other = match axis {
+            Axis::Columns => Axis::Rows,
+            Axis::Rows => Axis::Columns,
+        };
+        tracks.with(rt, |t| t.span(other, t.along(other).len()))
+    };
+    let line = vstack(()).bg(tone(scheme, |p| p.muted)).rounded(1.0);
+    let handle = match axis {
+        Axis::Columns => hstack(line.w(2.0))
+            .items_stretch()
+            .justify_center()
+            .left(bind(start))
+            .top(0.0)
+            .w(GAP)
+            .h(bind(across))
+            .cursor(CursorIcon::ColResize),
+        Axis::Rows => vstack(line.h(2.0))
+            .items_stretch()
+            .justify_center()
+            .top(bind(start))
+            .left(0.0)
+            .h(GAP)
+            .w(bind(across))
+            .cursor(CursorIcon::RowResize),
+    };
+    let name = match axis {
+        Axis::Columns => "columns",
+        Axis::Rows => "rows",
+    };
+    handle
+        .opacity(0.25)
+        .hover(|style| style.opacity(1.0))
+        .focus_visible(|style| style.opacity(1.0))
+        .absolute()
+        .role(Role::Separator)
+        .focusable(true)
+        .label(format!("Resize {name} {} and {}", index + 1, index + 2))
+        .value(bind(move |rt| {
+            tracks.with(rt, |t| {
+                let size = t.along(axis).get(index).copied().unwrap_or_default();
+                format!("{:.0}", size.floor())
+            })
+        }))
+        .on_drag_start(move |cx, event| {
+            event.stop_propagation();
+            let sizes = current(cx);
+            grabbed.update(cx, |grabbed| *grabbed = sizes);
+            dragged(cx, event.total);
+        })
+        .on_drag(move |cx, event| {
+            event.stop_propagation();
+            dragged(cx, event.total);
+        })
+        .on_double_click(move |cx, _| set(cx, weight, Vec::new()))
+        .on_key_down(move |cx, event| {
+            let step = if event.modifiers.shift_key {
+                BIG_STEP
+            } else {
+                STEP
+            };
+            let delta = match (axis, &event.key) {
+                (_, Key::Named(NamedKey::Home | NamedKey::Enter)) => None,
+                (Axis::Columns, Key::Named(NamedKey::ArrowLeft))
+                | (Axis::Rows, Key::Named(NamedKey::ArrowUp)) => Some(-step),
+                (Axis::Columns, Key::Named(NamedKey::ArrowRight))
+                | (Axis::Rows, Key::Named(NamedKey::ArrowDown)) => Some(step),
+                _ => return,
+            };
+            event.prevent_default();
+            event.stop_propagation();
+            match delta {
+                Some(delta) => {
+                    let sizes = current(cx);
+                    resize(cx, sizes, delta);
+                }
+                None => set(cx, weight, Vec::new()),
+            }
+        })
 }
 
 /// A label naming the chat of a pane, so that panes can be told apart.
@@ -631,14 +876,44 @@ mod tests {
         let wide = Size::new(1600.0, 900.0);
         for (panes, across) in [(2, 2), (3, 3), (4, 2), (5, 3), (6, 3)] {
             assert_eq!(columns(panes, wide.width), across);
-            let cell = cell_size(panes, wide);
+            let tracks = Tracks::of(panes, wide, &[], &[]);
+            let cell = tracks.cell(0);
             assert!(cell.width >= MIN_WIDTH && cell.height >= MIN_HEIGHT);
-            assert!(cell.width * across as f32 + GAP * (across - 1) as f32 <= wide.width);
+            assert!(tracks.span(Axis::Columns, across) <= wide.width);
         }
         for panes in 2..=6 {
             assert_eq!(columns(panes, 500.0), 1);
-            assert_eq!(cell_size(panes, Size::new(500.0, 600.0)).width, 500.0);
+            let tracks = Tracks::of(panes, Size::new(500.0, 600.0), &[], &[]);
+            assert_eq!(tracks.cell(0).width, 500.0);
         }
         assert_eq!(columns(6, 700.0), 2);
+    }
+
+    #[test]
+    fn tracks_keep_their_proportions_above_the_floor() {
+        assert_eq!(resolve(&[1.0, 3.0], 2, 2000.0, 288.0), [500.0, 1500.0]);
+        assert_eq!(resolve(&[1.0, 9.0], 2, 1000.0, 288.0), [288.0, 712.0]);
+        // Pinning one track can push another under the floor.
+        assert_eq!(
+            resolve(&[1.0, 3.0, 6.0], 3, 900.0, 288.0),
+            [288.0, 288.0, 324.0]
+        );
+        // No room for the floor, or weights for another layout: even.
+        assert_eq!(resolve(&[1.0, 9.0], 2, 400.0, 288.0), [200.0, 200.0]);
+        assert_eq!(resolve(&[1.0, 9.0], 3, 900.0, 288.0), [300.0; 3]);
+        assert_eq!(resolve(&[0.0, f32::NAN], 2, 900.0, 288.0), [450.0; 2]);
+    }
+
+    #[test]
+    fn a_boundary_trades_only_between_its_neighbours() {
+        let mut sizes = [400.0, 400.0, 400.0];
+        shift(&mut sizes, 0, 50.0, 288.0);
+        assert_eq!(sizes, [450.0, 350.0, 400.0]);
+        shift(&mut sizes, 0, 1000.0, 288.0);
+        assert_eq!(sizes, [512.0, 288.0, 400.0]);
+        shift(&mut sizes, 1, -1000.0, 288.0);
+        assert_eq!(sizes, [512.0, 288.0, 400.0]);
+        shift(&mut sizes, 2, 10.0, 288.0);
+        assert_eq!(sizes, [512.0, 288.0, 400.0]);
     }
 }

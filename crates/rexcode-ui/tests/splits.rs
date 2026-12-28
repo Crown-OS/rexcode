@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, ensure};
-use crownui::ext::Ui;
-use crownui::prelude::Size;
+use crownui::ext::{Keybind, PointerButton, PointerEvent, Ui, WindowEvent};
+use crownui::prelude::{Point, Size};
 use rexcode_protocol::*;
 use rexcode_ui::Controller;
 use rexcode_ui::index::Index;
@@ -582,6 +582,105 @@ fn each_pane_jumps_to_its_latest_and_takes_the_keyboard() -> anyhow::Result<()> 
     window.perform(Some(Role::Button), main, &UiAction::Click)?;
     assert!(!window.offers(main) && !window.offers(side));
     assert!(window.focused_on("Message"));
+    Ok(())
+}
+
+impl LaidOut {
+    /// The announced length of the track before a divider.
+    fn divider(&mut self, name: &str) -> anyhow::Result<f32> {
+        let id = self
+            .find(Some(Role::Separator), name)
+            .with_context(|| format!("no {name}"))?;
+        let node = self.ui.semantic_tree().get(id).context("no node")?;
+        Ok(node.value.as_deref().context("no value")?.parse()?)
+    }
+
+    /// Drags with the pointer from a quarter of the way along the divider,
+    /// clear of where it crosses the dividers of the other direction.
+    fn drag(&mut self, name: &str, dx: f32, dy: f32) -> anyhow::Result<f32> {
+        let id = self
+            .find(Some(Role::Separator), name)
+            .with_context(|| format!("no {name}"))?;
+        let bounds = self.ui.semantic_tree().get(id).context("no node")?.bounds;
+        let from = Point::new(
+            bounds.min_x() + bounds.size.width / 4.0,
+            bounds.min_y() + bounds.size.height / 4.0,
+        );
+        let to = Point::new(from.x + dx, from.y + dy);
+        let primary = |at| PointerEvent {
+            button: Some(PointerButton::Primary),
+            ..PointerEvent::mouse(at)
+        };
+        self.ui
+            .handle_event(&WindowEvent::PointerDown(primary(from)));
+        self.ui
+            .handle_event(&WindowEvent::PointerMove(PointerEvent::mouse(to)));
+        self.ui.handle_event(&WindowEvent::PointerUp(primary(to)));
+        self.settle();
+        self.divider(name)
+    }
+
+    fn press(&mut self, name: &str, key: &str) -> anyhow::Result<f32> {
+        self.perform(Some(Role::Separator), name, &UiAction::Focus)?;
+        let keybind: Keybind = key.parse().map_err(|_| anyhow!("bad key {key}"))?;
+        self.perform(Some(Role::Separator), name, &UiAction::PressKey { keybind })?;
+        self.divider(name)
+    }
+}
+
+#[test]
+fn dividers_resize_panes_down_to_a_floor_and_reset() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let index = Index::new(directory.path().join("list.json"));
+    index.save(&(0..4).map(chat).collect::<Vec<_>>())?;
+    let daemon = Daemon::default();
+    {
+        let mut histories = daemon.0.lock().map_err(|_| anyhow!("poisoned"))?;
+        for i in 0..4 {
+            let title = format!("Pane {i}");
+            let events = histories.entry(chat(i)).or_default();
+            append(events, chat(i), Event::ConversationCreated { title });
+        }
+    }
+    let transport = daemon.clone();
+    let mut ui = Ui::new(rexcode_ui::ui::root_with_preferences(
+        move || {
+            let mut controller = Controller::new(transport, index, None)?;
+            for i in 0..3 {
+                controller.open_beside(chat(i));
+            }
+            Ok(controller)
+        },
+        rexcode_ui::ui::Store::in_memory(),
+    ));
+    let (sender, timers) = mpsc::channel();
+    ui.set_task_executor(Box::new(Timers(sender)));
+    ui.set_viewport(Size::new(1600.0, 1200.0));
+    let mut window = LaidOut {
+        ui,
+        timers,
+        layout: view::LayoutState::new(taffy_layout::TaffyEngine::new()),
+        text: view::TextCache::new(graphics::RecordingTextSystem),
+        start: Instant::now(),
+    };
+    window.settle();
+
+    let columns = "Resize columns 1 and 2";
+    let even = window.divider(columns)?;
+    let dragged = window.drag(columns, 100.0, 0.0)?;
+    assert!((dragged - even - 100.0).abs() <= 1.0, "{even} {dragged}");
+    assert!((window.drag(columns, -2000.0, 0.0)? - 288.0).abs() <= 1.0);
+    assert!((window.press(columns, "ArrowRight")? - 304.0).abs() <= 1.0);
+    assert!((window.press(columns, "ArrowLeft")? - 288.0).abs() <= 1.0);
+    assert!((window.press(columns, "ArrowLeft")? - 288.0).abs() <= 1.0);
+    assert_eq!(window.press(columns, "Home")?, even);
+
+    let rows = "Resize rows 1 and 2";
+    let even = window.divider(rows)?;
+    let dragged = window.drag(rows, 0.0, 50.0)?;
+    assert!((dragged - even - 50.0).abs() <= 1.0, "{even} {dragged}");
+    window.perform(Some(Role::Separator), rows, &UiAction::DoubleClick)?;
+    assert_eq!(window.divider(rows)?, even);
     Ok(())
 }
 
