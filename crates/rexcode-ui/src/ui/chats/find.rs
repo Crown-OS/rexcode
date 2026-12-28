@@ -83,7 +83,8 @@ impl Found {
 /// as they are shown, which `document` parses.
 fn search_entry(entry: &Entry, needle: &str, document: &mut Document, matches: &mut Vec<Match>) {
     let before = matches.len();
-    let mut add = |segment, text: &str| {
+    // `text` starts at byte `base` of the shown text.
+    let mut add = |segment, base: usize, text: &str| {
         let lower = text.to_lowercase();
         // Lowercasing can change lengths, so offsets are mapped back to `text`.
         let mut characters = text.chars();
@@ -100,17 +101,17 @@ fn search_entry(entry: &Entry, needle: &str, document: &mut Document, matches: &
                 key: entry.key,
                 ordinal: matches.len() - before,
                 segment,
-                offset,
+                offset: base + offset,
             });
         }
     };
     if entry.speaker == Speaker::Assistant {
         document.update(&entry.text);
-        for (segment, text) in document.segments() {
-            add(segment, text);
+        for (segment, base, text) in document.segments() {
+            add(segment, base, text);
         }
     } else {
-        add((0, 0), &entry.text);
+        add((0, 0), 0, &entry.text);
     }
 }
 
@@ -654,6 +655,21 @@ mod tests {
         assert!(search(std::slice::from_ref(&message), "#").is_empty());
         message.speaker = Speaker::You;
         assert_eq!(search(&[message], "#").len(), 2);
+    }
+
+    #[test]
+    fn pictures_are_not_searched_and_no_match_spans_one() {
+        let count = |text: &str, query| search(&[entry(key(1), text)], query).len();
+        assert_eq!(count("A shot ![shot](a.png) of the shot.", "shot"), 2);
+        assert_eq!(count("Fi![x](a.png)sh", "fish"), 0);
+        assert_eq!(count("![shot](shot.png)\n- ![shot](shot.png)", "shot"), 0);
+        assert_eq!(
+            count("`![shot](a.png)`\n```\n![shot](a.png)\n```", "shot"),
+            2
+        );
+        let found = search(&[entry(key(1), "é ![x](x.png) x")], "x");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].offset, "é ![x](x.png) ".len());
     }
 
     #[test]

@@ -6,6 +6,9 @@
 //! Display math, in `$$` or a `math` fence, is typeset by [`super::math`].
 //! Links to project files are listed separately by [`super::file_links`], and
 //! links to web pages by [`super::web_links`].
+//! An image alone on its line is a block of its own, and one among words is a
+//! run of its text. Both are shown as written here (project pictures are drawn
+//! under the reply), and Find skips them.
 //!
 //! A reply streams in, so [`Document`] keeps the blocks which later text cannot
 //! change and reparses only the tail. Long code, paragraphs and tables are
@@ -13,7 +16,8 @@
 //! unfinished line which can no longer change its meaning is added to the last
 //! block without parsing anything, so a huge single line stays cheap.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::ops::Range;
 use std::rc::Rc;
 
 use crownui::ext::{Kind, NodeId};
@@ -33,6 +37,11 @@ const MAX_COLUMNS: usize = 16;
 const MAX_DEPTH: usize = 6;
 /// The most parser rows, header included, that one table view is given.
 const TABLE_ROWS: usize = 200;
+/// The longest image alt text and destination. Longer ones are plain words.
+const MAX_ALT: usize = 512;
+const MAX_TARGET: usize = 1024;
+/// No longer line is a picture block.
+const MAX_PICTURE: usize = 2 * (MAX_ALT + MAX_TARGET);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Block {
@@ -69,6 +78,9 @@ enum Block {
     Rule,
     /// Display math as written, from its opening `$$`. It may be unclosed.
     Math(String),
+    /// An image alone on its line, as written. [`Document::rows`] joins
+    /// neighbouring ones, one to a line.
+    Picture(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,9 +116,9 @@ pub(super) struct Document {
     /// Cache the delimiter scan so a streamed paragraph need only inspect new bytes.
     line_has_math: bool,
     blocks: Vec<Parsed>,
-    /// Grouped tables by the index of their first row, with their row count.
-    /// An unchanged table is handed out again instead of copying its cells.
-    tables: HashMap<usize, (usize, Rc<Block>)>,
+    /// Grouped tables and pictures by the index of their first block, with their
+    /// block count. An unchanged group is handed out again instead of copied.
+    groups: HashMap<usize, (usize, Rc<Block>)>,
 }
 
 /// One text node of a reply: the index of its block, and which of the block's
@@ -120,8 +132,10 @@ pub(super) type TextHook = Rc<dyn Fn(&mut Cx, Segment, NodeId)>;
 const LANGUAGE: usize = 1;
 
 impl Document {
-    /// The texts as they are shown, in reading order. List markers are left out.
-    pub(super) fn segments(&self) -> impl Iterator<Item = (Segment, &str)> {
+    /// The searchable parts of the texts as they are shown, in reading order,
+    /// each with the byte it starts at in its text. List markers and pictures
+    /// are left out, so a text holding pictures comes in several parts.
+    pub(super) fn segments(&self) -> impl Iterator<Item = (Segment, usize, &str)> {
         self.blocks.iter().enumerate().flat_map(|(index, parsed)| {
             let (label, body, cells): (Option<&str>, Option<&str>, &[String]) = match &*parsed.block
             {
@@ -132,13 +146,38 @@ impl Document {
                     &[],
                 ),
                 Block::Row { cells, .. } => (None, None, cells),
+                Block::Picture(_) => (None, None, &[]),
                 block => (None, body(block), &[]),
             };
+            // The block past the limit is raw source, code included.
+            let prose = index < MAX_BLOCKS
+                && matches!(
+                    *parsed.block,
+                    Block::Paragraph { .. }
+                        | Block::Heading { .. }
+                        | Block::Item { .. }
+                        | Block::Row { .. }
+                );
             let label = label.map(|label| ((index, LANGUAGE), label));
             let body = body.map(|body| ((index, 0), body));
             let cells = cells.iter().enumerate();
             let cells = cells.map(move |(column, cell)| ((index, column), cell.as_str()));
-            label.into_iter().chain(body).chain(cells)
+            label
+                .into_iter()
+                .chain(body)
+                .chain(cells)
+                .flat_map(move |(segment, text)| {
+                    let found = if prose { pictures(text) } else { Vec::new() };
+                    let mut from = 0;
+                    let ends = found
+                        .into_iter()
+                        .chain(std::iter::once(text.len()..text.len()));
+                    ends.map(move |picture| {
+                        let part = (segment, from, &text[from..picture.start]);
+                        from = picture.end;
+                        part
+                    })
+                })
         })
     }
 
@@ -150,7 +189,7 @@ impl Document {
             self.line_has_math = false;
             self.push_source(text);
             self.blocks.clear();
-            self.tables.clear();
+            self.groups.clear();
             parse(&self.source, 0, State::Normal, &mut self.blocks);
             return true;
         };
@@ -190,7 +229,7 @@ impl Document {
                 }
             }
         }
-        self.tables
+        self.groups
             .retain(|first, (count, _)| first + *count <= unchanged);
         true
     }
@@ -259,30 +298,46 @@ impl Document {
         let mut items: Vec<BlockRow> = Vec::with_capacity(self.blocks.len());
         let mut index = 0;
         while let Some(parsed) = self.blocks.get(index) {
-            if !matches!(*parsed.block, Block::Row { .. }) {
+            let rest = self.blocks[index + 1..].iter();
+            let count = match *parsed.block {
+                Block::Row { .. } => {
+                    let body = rest
+                        .take(TABLE_ROWS - 1)
+                        .take_while(|next| matches!(*next.block, Block::Row { header: false, .. }));
+                    1 + body.count()
+                }
+                Block::Picture(_) => {
+                    let more = rest.take_while(|next| matches!(*next.block, Block::Picture(_)));
+                    1 + more.count()
+                }
+                _ => 1,
+            };
+            // A lone block other than a table row needs no grouping.
+            if count == 1 && !matches!(*parsed.block, Block::Row { .. }) {
                 items.push((index, Rc::clone(&parsed.block)));
                 index += 1;
                 continue;
             }
-            let body = self.blocks[index + 1..]
-                .iter()
-                .take(TABLE_ROWS - 1)
-                .take_while(|next| matches!(*next.block, Block::Row { header: false, .. }));
-            let count = 1 + body.count();
-            let table = match self.tables.get(&index) {
-                Some((cached, table)) if *cached == count => Rc::clone(table),
+            let group = match self.groups.get(&index) {
+                Some((cached, group)) if *cached == count => Rc::clone(group),
                 _ => {
-                    let rows = self.blocks[index..index + count].iter();
-                    let cells = rows.filter_map(|parsed| match &*parsed.block {
-                        Block::Row { cells, .. } => Some(cells.clone()),
-                        _ => None,
+                    let members = &self.blocks[index..index + count];
+                    let group = Rc::new(if matches!(*parsed.block, Block::Picture(_)) {
+                        let written: Vec<_> =
+                            members.iter().filter_map(|p| body(&p.block)).collect();
+                        Block::Picture(written.join("\n"))
+                    } else {
+                        let cells = members.iter().filter_map(|p| match &*p.block {
+                            Block::Row { cells, .. } => Some(cells.clone()),
+                            _ => None,
+                        });
+                        Block::Table(cells.collect())
                     });
-                    let table = Rc::new(Block::Table(cells.collect()));
-                    self.tables.insert(index, (count, Rc::clone(&table)));
-                    table
+                    self.groups.insert(index, (count, Rc::clone(&group)));
+                    group
                 }
             };
-            items.push((index, table));
+            items.push((index, group));
             index += count;
         }
         items
@@ -340,6 +395,14 @@ fn settled(line: &str) -> bool {
             marks < 3 && bytes.len() > marks
         }
         b'$' => bytes.get(1).is_some_and(|&byte| byte != b'$'),
+        // A picture block, unless words follow the image or the line is too long.
+        b'!' => match bytes.get(1) {
+            Some(b'[') => {
+                let line = line.trim();
+                line.len() > MAX_PICTURE || image(line).is_some_and(|used| used < line.len())
+            }
+            next => next.is_some(),
+        },
         b'#' => {
             let marks = run(|byte, first| byte == first);
             marks < bytes.len() && (marks > 6 || !spaced(marks))
@@ -362,6 +425,115 @@ fn settled(line: &str) -> bool {
         }
         _ => true,
     }
+}
+
+/// The length of the image `![alt](destination "title")` which starts `text`.
+/// It is on one line, and the work is bounded by the limits on its parts.
+fn image(text: &str) -> Option<usize> {
+    let alt = text.strip_prefix("![")?;
+    let mut depth = 0_usize;
+    let mut escaped = false;
+    let end = alt.bytes().take(MAX_ALT + 1).position(|byte| {
+        match byte {
+            b'\n' => return true,
+            _ if escaped => escaped = false,
+            b'\\' => escaped = true,
+            b'[' => depth += 1,
+            b']' if depth == 0 => return true,
+            b']' => depth -= 1,
+            _ => {}
+        }
+        false
+    })?;
+    let after = alt[end..].strip_prefix("](")?;
+    let after = &after[..after.floor_char_boundary(MAX_TARGET + MAX_ALT)];
+    let (target, at) = if let Some(angled) = after.strip_prefix('<') {
+        let close = angled.find(['>', '\n'])?;
+        angled[close..].starts_with('>').then_some(())?;
+        (&angled[..close], close + 2)
+    } else {
+        let mut depth = 0_usize;
+        let close = after.bytes().position(|byte| match byte {
+            b'(' => {
+                depth += 1;
+                false
+            }
+            b')' if depth == 0 => true,
+            b')' => {
+                depth -= 1;
+                false
+            }
+            byte => byte.is_ascii_whitespace(),
+        })?;
+        (&after[..close], close)
+    };
+    let blank = [' ', '\t'];
+    let mut tail = after[at..].trim_start_matches(blank);
+    if let Some(quote @ ('"' | '\'')) = tail.chars().next() {
+        let close = tail[1..].find([quote, '\n'])?;
+        tail = tail[close + 1..]
+            .strip_prefix(quote)?
+            .trim_start_matches(blank);
+    }
+    let tail = tail.strip_prefix(')')?;
+    let used = "![".len() + end + "](".len() + after.len() - tail.len();
+    (!target.is_empty() && target.len() <= MAX_TARGET).then_some(used)
+}
+
+/// The line as a picture block, if an image is all it holds.
+fn alone(line: &str) -> Option<&str> {
+    let line = line.trim();
+    (line.len() <= MAX_PICTURE && image(line) == Some(line.len())).then_some(line)
+}
+
+/// Where the images among the words of `text` are, outside code spans. Takes
+/// time linear in the length of `text`.
+fn pictures(text: &str) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    if !text.contains("![") {
+        return found;
+    }
+    let bytes = text.as_bytes();
+    let run = |at: usize| bytes[at..].iter().take_while(|&&byte| byte == b'`').count();
+    // Where the runs of backticks of each length start, so that the end of a
+    // code span is found without scanning ahead for every opening run.
+    let mut runs: HashMap<usize, VecDeque<usize>> = HashMap::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let length = run(at);
+        if length > 0 {
+            runs.entry(length).or_default().push_back(at);
+        }
+        at += length.max(1);
+    }
+    at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\\' => at += 2,
+            b'`' => {
+                let length = run(at);
+                at += length;
+                if let Some(starts) = runs.get_mut(&length) {
+                    while starts.front().is_some_and(|&start| start < at) {
+                        starts.pop_front();
+                    }
+                    // An unmatched run is literal.
+                    if let Some(&close) = starts.front() {
+                        at = close + length;
+                    }
+                }
+            }
+            b'!' => match image(&text[at..]) {
+                Some(used) => {
+                    found.push(at..at + used);
+                    at += used;
+                }
+                None => at += 1,
+            },
+            _ => at += 1,
+        }
+    }
+    found
 }
 
 /// The line at `position` without its ending, and where the next one starts.
@@ -523,6 +695,7 @@ fn interrupts_paragraph(source: &str, line: &str, next: usize) -> bool {
         || rule(line)
         || item(line).is_some()
         || starts_math(line)
+        || alone(line).is_some()
         || table(source, line, next).is_some()
 }
 
@@ -715,6 +888,8 @@ fn parse(source: &str, mut position: usize, mut state: State, blocks: &mut Vec<P
                         marker,
                         text: text.to_owned(),
                     }
+                } else if let Some(picture) = alone(line) {
+                    Block::Picture(picture.to_owned())
                 } else {
                     let cut = math_within(line);
                     let mut text = cut.map_or(line, |at| line[..at].trim_end()).to_owned();
@@ -770,6 +945,7 @@ enum Shape {
     Math { fenced: bool },
     Diagram,
     Rule,
+    Picture,
 }
 
 fn shape(block: &Block) -> Shape {
@@ -784,6 +960,7 @@ fn shape(block: &Block) -> Shape {
         Block::Diagram { .. } => Shape::Diagram,
         Block::Table(_) | Block::Row { .. } => Shape::Table,
         Block::Rule => Shape::Rule,
+        Block::Picture(_) => Shape::Picture,
     }
 }
 
@@ -805,6 +982,7 @@ fn body(block: &Block) -> Option<&str> {
         | Block::Item { text, .. }
         | Block::Code { text, .. }
         | Block::Math(text)
+        | Block::Picture(text)
         | Block::Diagram { text, .. } => Some(text),
         Block::Row { .. } | Block::Table(_) | Block::Rule => None,
     }
@@ -939,6 +1117,11 @@ fn block_view(
             .boxed()
         }
         Shape::Rule => vstack(divider()).items_stretch().pt(8.0).boxed(),
+        // Only as written: the gallery under the reply does the drawing.
+        Shape::Picture => vstack(text(content(row, body)).leading(1.4))
+            .items_stretch()
+            .pt(8.0)
+            .boxed(),
     }
 }
 
@@ -950,7 +1133,8 @@ fn redact(block: Rc<Block>, mut hide: impl FnMut(&mut String)) -> Rc<Block> {
         Block::Paragraph { text, .. }
         | Block::Heading { text, .. }
         | Block::Item { text, .. }
-        | Block::Math(text) => private(text),
+        | Block::Math(text)
+        | Block::Picture(text) => private(text),
         Block::Code { language, text, .. } | Block::Diagram { language, text } => {
             private(language) || private(text)
         }
@@ -966,7 +1150,8 @@ fn redact(block: Rc<Block>, mut hide: impl FnMut(&mut String)) -> Rc<Block> {
         Block::Paragraph { text, .. }
         | Block::Heading { text, .. }
         | Block::Item { text, .. }
-        | Block::Math(text) => hide(text),
+        | Block::Math(text)
+        | Block::Picture(text) => hide(text),
         Block::Code { language, text, .. } | Block::Diagram { language, text } => {
             hide(language);
             hide(text);
@@ -1081,7 +1266,10 @@ mod tests {
     fn segments_are_the_shown_texts_in_reading_order() {
         let mut document = Document::default();
         document.update("# T\n- item\n```rs\ncode\n```\na|b\n-|-\n***");
-        let found: Vec<_> = document.segments().collect();
+        let found: Vec<_> = document
+            .segments()
+            .map(|(at, _, text)| (at, text))
+            .collect();
         assert_eq!(
             found,
             [
@@ -1208,7 +1396,62 @@ mod tests {
         document.update("```math\nx^2\n```");
         assert_eq!(shape(&document.rows()[0].1), Shape::Math { fenced: true });
         let found: Vec<_> = document.segments().collect();
-        assert_eq!(found, [((0, 0), "x^2")]);
+        assert_eq!(found, [((0, 0), 0, "x^2")]);
+    }
+
+    #[test]
+    fn a_picture_alone_on_its_line_is_a_block() {
+        let picture = |source: &str| Block::Picture(source.into());
+        let (a, b) = ("![a](a.png)", "![b](b.png \"t\")");
+        assert_blocks(
+            &format!("Here it is:\n{a}\nAfter."),
+            &[paragraph("Here it is:"), picture(a), paragraph("After.")],
+        );
+        assert_blocks(&format!("{a}\n{b}"), &[picture(a), picture(b)]);
+        assert_blocks(
+            &format!("{a}\n\nAfter."),
+            &[picture(a), paragraph("After.")],
+        );
+        assert!(matches!(
+            &*blocks(&format!("```\n{a}\n```"))[0],
+            Block::Code { .. }
+        ));
+        for words in ["![a](a.png) and", "![a]()", "![a](a b)", "\\![a](a.png)"] {
+            assert_blocks(words, &[paragraph(words)]);
+        }
+    }
+
+    #[test]
+    fn neighbouring_pictures_are_drawn_as_one_block() {
+        let mut document = Document::default();
+        document.update("![a](a.png)\n\n![b](b.png)\n\nWords.\n\n![c](c.png)");
+        let rows = document.rows();
+        let found: Vec<_> = rows.iter().map(|row| &*row.1).collect();
+        assert_eq!(
+            found,
+            [
+                &Block::Picture("![a](a.png)\n![b](b.png)".into()),
+                &paragraph("Words."),
+                &Block::Picture("![c](c.png)".into()),
+            ],
+        );
+        assert!(Rc::ptr_eq(&rows[0].1, &document.rows()[0].1));
+    }
+
+    #[test]
+    fn pictures_among_words_are_runs_outside_code() {
+        let text = "é ![a URL](https://e.com/x.png) and `![c](c.png)` ``![d](d.png)";
+        let found: Vec<_> = pictures(text).into_iter().map(|at| &text[at]).collect();
+        assert_eq!(found, ["![a URL](https://e.com/x.png)", "![d](d.png)"]);
+        assert!(pictures(&"![x](".repeat(20_000)).is_empty());
+        assert!(pictures(&"![`".repeat(20_000)).is_empty());
+    }
+
+    #[test]
+    fn streamed_pictures_match_reading_the_whole_reply() {
+        let source = "p\n![a](a.png)\n![b](b.png) c\n![d](<d e.png> 'f')  \r\n![e](e.png)x\nq";
+        let pieces = source.char_indices();
+        assert_streams("", pieces.map(|(at, c)| &source[at..at + c.len_utf8()]));
     }
 
     #[test]
@@ -1297,7 +1540,7 @@ mod tests {
         const PIECES: &[&str] = &[
             "a", "x y", "{\"k\":", "é表", "İ", " ", "\t", "\n", "\n", "\n\n", "\r", "\r\n", "|",
             "-", "*", "_", "+", "#", "`", "```", "~~~", "chart", "1", ".", ")", ":", "\\", "|---|",
-            "- ", "## ", "$", "$$", "mermaid",
+            "- ", "## ", "$", "$$", "mermaid", "![", "](", "![a](b)",
         ];
         // A fixed xorshift sequence, so that a failure can be repeated.
         let mut seed = 0x2545_f491_4f6c_dd1d_u64;
