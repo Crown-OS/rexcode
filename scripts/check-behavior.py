@@ -13,6 +13,9 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("history arriving above the top of the rows shown", "restoring_corrects_to_the_same_place_in_the_same_message"),
+    ("lazy markdown: a long reply that goes on keeps the runs", "settled_blocks_are_kept_and_replaced_text_is_reread"),
+    ("Show N more is per innermost group", "a_long_list_shows_more_and_less"),
     ("words: only links exactly as written count", "only_links_written_like_mentions_are_attachments"),
     ("one of Zeron's own picked runs at once", "a_command_runs_from_the_keyboard_and_clears_its_text"),
     ("a folder that's a project already just opens it", "adds_each_folder_once_and_checks_edits"),
