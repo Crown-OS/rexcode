@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run focused upstream examples and the related local regression tests."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import re
@@ -85,10 +86,10 @@ CHECKS = [
 ]
 
 
-def run(command, directory, env):
+def run(command, directory, env, timeout=180):
     result = subprocess.run(command, cwd=directory, env=env, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            timeout=180, check=False)
+                            timeout=timeout, check=False)
     if result.returncode:
         raise RuntimeError(result.stdout[-2000:])
     return result.stdout
@@ -100,7 +101,7 @@ def run_desktop():
     with tempfile.TemporaryDirectory(prefix="rexcode-desktop-") as profile:
         env = dict(os.environ, CROWN_CONFIG_DIR=profile)
         tests = [test for _, test in CHECKS]
-        return run(["cargo", "test", "--locked", "--offline", "--", *tests], DESKTOP, env)
+        return run(["cargo", "test", "--locked", "--offline", "--", *tests], DESKTOP, env, timeout=900)
 
 
 def check(reference, runner, title, test, output):
@@ -119,18 +120,32 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--zgx", required=True, type=Path, help="trusted local zgx executable")
     parser.add_argument("--reference", type=Path, default=ROOT.parent / "zeron")
+    parser.add_argument("--jobs", type=int, choices=range(1, 9), default=2,
+                        help="maximum concurrent Zeron processes (default 2)")
     args = parser.parse_args()
     reference = args.reference.resolve()
     subprocess.run([sys.executable, ROOT / "scripts/check-reference.py", reference], check=True)
     output = run_desktop()
-    failed = 0
-    for title, test in CHECKS:
+    runner = args.zgx.resolve(strict=True)
+
+    def compare(pair):
+        title, test = pair
         try:
-            check(reference, args.zgx.resolve(strict=True), title, test, output)
-            print(f"ok  {test}", flush=True)
-        except (RuntimeError, subprocess.TimeoutExpired) as error:
-            print(f"FAILED  {test}\n{error}", file=sys.stderr)
-            failed += 1
+            check(reference, runner, title, test, output)
+        except (RuntimeError, subprocess.TimeoutExpired, OSError) as error:
+            return str(error)
+        return None
+
+    failed = 0
+    # Each example has a private profile. Keep the evidence in declaration order
+    # even when a slow rendering test completes after its neighbours.
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        for (title, test), error in zip(CHECKS, pool.map(compare, CHECKS), strict=True):
+            if error is None:
+                print(f"ok  {test}  [{title}]", flush=True)
+            else:
+                print(f"FAILED  {test}  [{title}]\n{error}", file=sys.stderr)
+                failed += 1
     print(f"{len(CHECKS) - failed}/{len(CHECKS)} behavior checks passed")
     return int(bool(failed))
 

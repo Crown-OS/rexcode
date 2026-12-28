@@ -49,6 +49,10 @@ reference checkout above. The checks were exercised on Linux with zgx 0.4.1.
 python3 scripts/check-behavior.py --zgx /path/to/zgx
 ```
 
+The runner launches two isolated Zeron processes at a time. Set `--jobs 1`
+to serialize captures or raise it up to eight on a larger machine. Results
+stay in declaration order and include both test names.
+
 Each pair runs one named Zeron example and one related Rust regression test.
 The runner rejects missing or ambiguous matches. Zeron receives a temporary
 profile and a minimal environment. Only use trusted code as the profile does
