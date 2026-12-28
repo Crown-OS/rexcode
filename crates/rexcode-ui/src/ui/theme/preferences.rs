@@ -1,8 +1,10 @@
-//! Appearance preferences and the file that keeps them between launches.
+//! Appearance and notification preferences, and the file that keeps them
+//! between launches.
 
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context;
 use rexcode_cli::paths;
@@ -134,6 +136,37 @@ pub struct Preferences {
     /// As `interface_font`, for code and the terminal.
     pub code_font: Option<String>,
     pub reduce_motion: bool,
+    // Stored as "off", so that older files and the default leave these on.
+    #[serde(default)]
+    pub notifications_off: bool,
+    #[serde(default)]
+    pub sounds_off: bool,
+    #[serde(default)]
+    pub completion_sound_off: bool,
+}
+
+/// The notification choices within [`Preferences`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::ui) struct Alerts {
+    pub notifications: bool,
+    pub sounds: bool,
+    pub completion_sound: bool,
+}
+
+impl Alerts {
+    pub(in crate::ui) fn of(preferences: &Preferences) -> Self {
+        Self {
+            notifications: !preferences.notifications_off,
+            sounds: !preferences.sounds_off,
+            completion_sound: !preferences.completion_sound_off,
+        }
+    }
+
+    fn write(self, preferences: &mut Preferences) {
+        preferences.notifications_off = !self.notifications;
+        preferences.sounds_off = !self.sounds;
+        preferences.completion_sound_off = !self.completion_sound;
+    }
 }
 
 /// Where preferences are kept, and whether "System" reads the desktop's setting.
@@ -143,6 +176,10 @@ pub struct Store {
     pub(super) follows_desktop: bool,
     /// Where the fonts on offer are installed.
     pub(super) font_directories: Vec<PathBuf>,
+    /// The choices made through [`Store::save_alerts`], shared with every
+    /// [`Store::share`]. The appearance controls save their own copy of the
+    /// preferences, which must not bring back older choices.
+    alerts: Arc<Mutex<Option<Alerts>>>,
 }
 
 impl Store {
@@ -154,6 +191,7 @@ impl Store {
                 .map(|directory| directory.join(FILE_NAME)),
             follows_desktop: true,
             font_directories: super::fonts::system_directories(),
+            alerts: Arc::default(),
         }
     }
 
@@ -164,6 +202,7 @@ impl Store {
             path: Some(path.into()),
             follows_desktop: false,
             font_directories: Vec::new(),
+            alerts: Arc::default(),
         }
     }
 
@@ -178,7 +217,26 @@ impl Store {
             path: None,
             follows_desktop: false,
             font_directories: Vec::new(),
+            alerts: Arc::default(),
         }
+    }
+
+    /// Another handle on the same file and notification choices.
+    pub(in crate::ui) fn share(&self) -> Self {
+        Self {
+            path: self.path.clone(),
+            follows_desktop: self.follows_desktop,
+            font_directories: self.font_directories.clone(),
+            alerts: self.alerts.clone(),
+        }
+    }
+
+    /// Saves the notification choices, leaving the rest of the file as it is.
+    /// A damaged file is an error and is not overwritten.
+    pub(in crate::ui) fn save_alerts(&self, alerts: Alerts) -> anyhow::Result<()> {
+        // Recorded first: if writing fails, a later save still includes them.
+        *self.alerts.lock().unwrap_or_else(PoisonError::into_inner) = Some(alerts);
+        self.save(&self.load()?)
     }
 
     /// Another file kept beside this one, if anything is kept.
@@ -210,7 +268,11 @@ impl Store {
         let parent = path.parent().unwrap_or(Path::new("."));
         fs::create_dir_all(parent).context("cannot create the state directory")?;
         let mut file = tempfile::NamedTempFile::new_in(parent)?;
-        file.write_all(&serde_json::to_vec(preferences)?)?;
+        let mut preferences = preferences.clone();
+        if let Some(alerts) = *self.alerts.lock().unwrap_or_else(PoisonError::into_inner) {
+            alerts.write(&mut preferences);
+        }
+        file.write_all(&serde_json::to_vec(&preferences)?)?;
         file.as_file().sync_all()?;
         file.persist(path)
             .context("cannot replace the preferences")?;

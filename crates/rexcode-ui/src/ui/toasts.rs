@@ -14,6 +14,7 @@ use crownui::prelude::*;
 use rexcode_protocol::{CommandId, ConversationId, Outcome};
 
 use self::chimes::{Chime, Player};
+use super::theme::preferences::{Alerts, Store};
 use super::theme::tone;
 use super::theme::typography::sized;
 use super::{App, set};
@@ -88,6 +89,23 @@ impl Default for Notifications {
 }
 
 impl Notifications {
+    fn with(alerts: Alerts) -> Self {
+        Self {
+            enabled: alerts.notifications,
+            sound: alerts.sounds,
+            completion_sound: alerts.completion_sound,
+            ..Self::default()
+        }
+    }
+
+    fn alerts(&self) -> Alerts {
+        Alerts {
+            notifications: self.enabled,
+            sounds: self.sound,
+            completion_sound: self.completion_sound,
+        }
+    }
+
     pub fn enabled(&self) -> bool {
         self.enabled
     }
@@ -264,12 +282,22 @@ pub(super) struct Hook {
     sound: Signal<bool>,
     completion_sound: Signal<bool>,
     player: Rc<RefCell<Player>>,
+    store: Rc<Store>,
+    /// Why the last change of a switch was not saved.
+    unsaved: Signal<String>,
 }
 
 impl Hook {
-    pub(super) fn new(cx: &mut Cx) -> Self {
-        let state = Notifications::default();
+    pub(super) fn new(cx: &mut Cx, store: Store) -> Self {
+        // A damaged file means the defaults here too. The appearance panel
+        // says so, and it is never overwritten.
+        let state = store.load().map_or_else(
+            |_| Notifications::default(),
+            |saved| Notifications::with(Alerts::of(&saved)),
+        );
         Self {
+            store: Rc::new(store),
+            unsaved: cx.signal(String::new()),
             enabled: cx.signal(state.enabled),
             sound: cx.signal(state.sound),
             completion_sound: cx.signal(state.completion_sound),
@@ -302,7 +330,16 @@ impl Hook {
     }
 
     fn change(&self, cx: &mut Cx, edit: impl FnOnce(&mut Notifications)) {
+        let before = self.state.borrow().alerts();
         edit(&mut self.state.borrow_mut());
+        let after = self.state.borrow().alerts();
+        if before != after {
+            let message = match self.store.save_alerts(after) {
+                Ok(()) => String::new(),
+                Err(error) => format!("Not saved: {error:#}"),
+            };
+            set(cx, self.unsaved, message);
+        }
         self.publish(cx);
     }
 
@@ -326,6 +363,7 @@ impl Hook {
 /// The sidebar switches.
 pub(super) fn switch(app: App, search: super::theme::controls::search::Search) -> impl View {
     let (hook, scheme) = (app.toasts, app.ui.scheme);
+    let unsaved = hook.unsaved;
     let toggle = |name: &'static str, shown: Signal<bool>, flip: fn(&mut Notifications)| {
         let hook = hook.clone();
         button(bind(move |rt| {
@@ -365,6 +403,20 @@ pub(super) fn switch(app: App, search: super::theme::controls::search::Search) -
                 state.set_completion_sound(!state.completion_sound());
             }),
         ),
+        keyed(
+            move |rt| unsaved.get(rt),
+            move |_, message: String| {
+                if message.is_empty() {
+                    return vstack(()).display_none().boxed();
+                }
+                text(message)
+                    .text_size(sized(11.0))
+                    .text_color(tone(scheme, |p| p.on_warning))
+                    .boxed()
+            },
+        )
+        .flex_col()
+        .items_stretch(),
     ))
     .items_stretch()
     .gap(4.0)

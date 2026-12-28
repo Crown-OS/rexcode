@@ -225,6 +225,7 @@ where
     component(move |cx| {
         let dock_path = store.sibling(terminal_dock::FILE_NAME);
         let mcp = Rc::new(mcp::State::beside(&store));
+        let alert_store = store.share();
         let settings = controls::install(cx, store);
         let scheme = cx.color_scheme();
         // The window controls take their colors from the kit theme.
@@ -272,7 +273,7 @@ where
             ui,
             scroll: Default::default(),
             saved_tabs: Default::default(),
-            toasts: toasts::Hook::new(cx),
+            toasts: toasts::Hook::new(cx, alert_store),
             ages: Default::default(),
             mentions: Default::default(),
             terminal: Default::default(),

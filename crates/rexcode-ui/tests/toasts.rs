@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::num::NonZeroU128;
+use std::path::Path;
 use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -17,6 +18,7 @@ use rexcode_ui::ui::toasts::chimes::{Chime, MAX_PENDING, Player};
 use rexcode_ui::ui::toasts::{
     COMPLETED_TICKS, FAILED_TICKS, MAX_QUEUED, MAX_VISIBLE, Notifications, SETTLE_TICKS, Status,
 };
+use rexcode_ui::ui::{Appearance, Preferences, Store};
 use rexcode_ui::worker::{Transport, Update};
 use semantics::{Role, SemanticId, UiAction};
 use view::{TaskExecutor, TaskFuture, TaskId};
@@ -535,6 +537,107 @@ impl Desktop {
         }
         self.click(&interrupt)
     }
+}
+
+/// A window on `store`, as at launch, before any timer has run.
+fn launch(list: &Path, store: Store) -> Desktop {
+    let index = Index::new(list);
+    let mut ui = Ui::new(rexcode_ui::ui::root_with_preferences(
+        move || Controller::new(Daemon::default(), index, None),
+        store,
+    ));
+    let (sender, timers) = mpsc::channel();
+    ui.set_task_executor(Box::new(Timers(sender)));
+    Desktop {
+        ui,
+        timers,
+        frames: 0,
+    }
+}
+
+const SWITCHES: [&str; 3] = ["Notifications", "Sounds", "Completion sound"];
+
+#[test]
+fn switches_persist_across_launches() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let list = directory.path().join("list.json");
+    let file = directory.path().join("preferences.json");
+
+    let mut first = launch(&list, Store::at(&file));
+    for name in SWITCHES {
+        first.find(Role::Button, &format!("{name}: on"))?;
+    }
+    assert!(!file.exists(), "launching saves nothing");
+    for name in SWITCHES {
+        first.click(&format!("{name}: on"))?;
+    }
+    // The appearance controls hold older preferences, which must not win.
+    first.click("Appearance")?;
+    first.click("Dark")?;
+    drop(first);
+    let saved = Store::at(&file).load()?;
+    assert_eq!(saved.appearance, Appearance::Dark);
+    assert!(saved.notifications_off && saved.sounds_off && saved.completion_sound_off);
+
+    let mut second = launch(&list, Store::at(&file));
+    for name in SWITCHES {
+        second.find(Role::Button, &format!("{name}: off"))?;
+    }
+    second.tick()?;
+    second.fail_unwatched("Quiet")?;
+    second.wait_for("Nothing is running")?;
+    assert!(!second.shows("Quiet: Failed"));
+    // One switch turned back on leaves the others and the appearance alone.
+    second.click("Sounds: off")?;
+    drop(second);
+    assert_eq!(
+        Store::at(&file).load()?,
+        Preferences {
+            appearance: Appearance::Dark,
+            notifications_off: true,
+            completion_sound_off: true,
+            ..Preferences::default()
+        }
+    );
+
+    let mut third = launch(&list, Store::at(&file));
+    third.find(Role::Button, "Notifications: off")?;
+    third.find(Role::Button, "Sounds: on")?;
+    third.find(Role::Button, "Completion sound: off")?;
+    Ok(())
+}
+
+#[test]
+fn older_preferences_leave_the_switches_on_and_searchable() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let file = directory.path().join("preferences.json");
+    let older = r#"{"appearance":"dark"}"#;
+    std::fs::write(&file, older)?;
+
+    let mut desktop = launch(&directory.path().join("list.json"), Store::at(&file));
+    for name in SWITCHES {
+        desktop.find(Role::Button, &format!("{name}: on"))?;
+    }
+    assert_eq!(std::fs::read_to_string(&file)?, older);
+
+    desktop.click("Appearance")?;
+    desktop.type_into("Search settings", "task completed")?;
+    desktop.find(Role::Button, "Go to Completion sound")?;
+    Ok(())
+}
+
+#[test]
+fn a_damaged_file_is_reported_and_kept() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let file = directory.path().join("preferences.json");
+    std::fs::write(&file, "not json")?;
+
+    let mut desktop = launch(&directory.path().join("list.json"), Store::at(&file));
+    desktop.click("Sounds: on")?;
+    desktop.find(Role::Button, "Sounds: off")?;
+    assert!(desktop.shows("Not saved:"));
+    assert_eq!(std::fs::read_to_string(&file)?, "not json");
+    Ok(())
 }
 
 #[test]
