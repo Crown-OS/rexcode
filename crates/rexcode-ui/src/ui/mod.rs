@@ -247,7 +247,12 @@ where
                 .borrow_mut()
                 .as_mut()
                 .is_none_or(Controller::flush_archive);
-            if !archive_saved {
+            let drafts_saved = closing
+                .controller
+                .borrow_mut()
+                .as_mut()
+                .is_none_or(Controller::flush_drafts);
+            if !archive_saved || !drafts_saved {
                 // Stay open once, so that the failure can be read.
                 event.prevent_default();
                 closing.publish(cx);

@@ -10,6 +10,7 @@ use anyhow::Context;
 use rexcode_cli::{Client, paths, request};
 use rexcode_protocol::{CommandId, ConversationId};
 
+use crate::drafts::Drafts;
 use crate::files::Files;
 use crate::index::Index;
 use crate::model::{Model, Reference, Screen, compose_message};
@@ -40,6 +41,12 @@ pub struct Controller {
     writes: VecDeque<(ConversationId, bool)>,
     /// `None` without a readable chat list.
     archive: Option<ArchiveWriter>,
+    /// `None` without a readable chat list.
+    drafts: Option<Drafts>,
+    /// The latest draft write failure, until a write succeeds.
+    draft_error: Option<String>,
+    /// Whether closing was already held back for that failure.
+    draft_warned: bool,
 }
 
 /// One thread that writes archive changes in order, away from the UI thread.
@@ -123,7 +130,16 @@ impl Controller {
         if let Some(index) = &index {
             model.lifted = index.transfer()?;
         }
+        let mut drafts = None;
+        if let Some(index) = &index {
+            let (recovered, failure) = Drafts::recover(index.clone(), &mut model)?;
+            drafts = Some(recovered);
+            error = failure.or(error);
+        }
         let mut controller = Self {
+            drafts,
+            draft_error: None,
+            draft_warned: false,
             tail_only: false,
             streamed: Vec::new(),
             stored: archived.clone(),
@@ -286,6 +302,54 @@ impl Controller {
 
     pub fn set_draft_for(&mut self, conversation: ConversationId, text: impl Into<String>) {
         self.model.set_draft_for(conversation, text);
+        self.note_draft(conversation);
+    }
+
+    fn note_draft(&mut self, id: ConversationId) {
+        if let Some(drafts) = &mut self.drafts {
+            drafts.note(&self.model, id);
+        }
+    }
+
+    fn note_selected_draft(&mut self) {
+        if let Some(id) = self.model.selected() {
+            self.note_draft(id);
+        }
+    }
+
+    /// Writes unsent drafts now, for use when closing. Returns `false` once for
+    /// a failure, so that it can be read, and `true` if asked again.
+    pub fn flush_drafts(&mut self) -> bool {
+        let Some(drafts) = &self.drafts else {
+            return true;
+        };
+        let result = drafts.flush();
+        // This result covers any still waiting.
+        while drafts.finished().is_some() {}
+        let failed = result.is_err();
+        self.finish_draft_write(result);
+        !failed || std::mem::replace(&mut self.draft_warned, true)
+    }
+
+    /// Returns whether the banner changed.
+    fn finish_draft_write(&mut self, result: Result<(), String>) -> bool {
+        match result {
+            Ok(()) => {
+                self.draft_warned = false;
+                let shown = self.draft_error.take();
+                let clear = shown.is_some() && self.error == shown;
+                if clear {
+                    self.error = None;
+                }
+                clear
+            }
+            Err(error) => {
+                let changed = self.error.as_ref() != Some(&error);
+                self.draft_error = Some(error.clone());
+                self.error = Some(error);
+                changed
+            }
+        }
     }
 
     /// Sends the draft of any chat. Does nothing while it cannot send.
@@ -307,6 +371,7 @@ impl Controller {
 
     pub fn set_draft(&mut self, text: impl Into<String>) {
         self.model.set_draft(text);
+        self.note_selected_draft();
     }
 
     /// The chats a picker offers for `target`. Archived ones are left out.
@@ -318,14 +383,17 @@ impl Controller {
 
     pub fn attach(&mut self, target: ConversationId, id: ConversationId) {
         self.model.attach(target, id);
+        self.note_draft(target);
     }
 
     pub fn detach(&mut self, target: ConversationId, id: ConversationId) {
         self.model.detach(target, id);
+        self.note_draft(target);
     }
 
     pub fn restore_draft(&mut self, text: &str) {
         self.model.restore_draft(text);
+        self.note_selected_draft();
     }
 
     pub fn create(&mut self, title: &str) {
@@ -363,7 +431,13 @@ impl Controller {
             return;
         }
         self.error = None;
+        let inserting = self.model.lifted.is_some();
         self.model.move_draft();
+        self.note_selected_draft();
+        // The transfer slot is gone, so do not wait to save its words.
+        if inserting {
+            self.flush_drafts();
+        }
     }
 
     pub fn send(&mut self) {
@@ -400,6 +474,7 @@ impl Controller {
         let selected = self.model.selected() == Some(id);
         let known = self.model.conversation(id).is_some();
         self.model.discard_chat(id);
+        self.note_draft(id);
         if known && self.model.conversation(id).is_none() {
             self.saved = self.saved.min(self.model.conversation_ids().len());
             if selected {
@@ -451,7 +526,21 @@ impl Controller {
                 self.tail_only = false;
                 received = true;
             }
+            // A receipt clears the draft that was sent.
+            let submitted = match &update {
+                crate::worker::Update::Submitted { conversation, .. } => Some(*conversation),
+                crate::worker::Update::Polled { .. } => None,
+            };
             self.model.apply(update);
+            if let Some(id) = submitted {
+                self.note_draft(id);
+            }
+        }
+        while let Some(result) = self.drafts.as_ref().and_then(Drafts::finished) {
+            if self.finish_draft_write(result) {
+                self.tail_only = false;
+                received = true;
+            }
         }
         while let Some(result) = self
             .archive

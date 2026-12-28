@@ -69,6 +69,37 @@ impl Index {
         self.replace(&self.path.with_extension(extension), &temporary, &contents)
     }
 
+    /// [`Self::update_sidecar`] for contents only the owner may read.
+    pub(crate) fn update_private_sidecar<T>(
+        &self,
+        extension: &str,
+        change: impl FnOnce(&mut T),
+    ) -> anyhow::Result<()>
+    where
+        T: Default + Serialize + serde::de::DeserializeOwned,
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let _lock = self.lock()?;
+        let mut contents = self.load_sidecar(extension)?;
+        change(&mut contents);
+        let temporary = self.path.with_extension(format!("{extension}.tmp"));
+        // A leftover would keep its old permissions.
+        match fs::remove_file(&temporary) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+        let mut file = fs::File::options()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)?;
+        file.write_all(&serde_json::to_vec(&contents)?)?;
+        file.sync_all()?;
+        fs::rename(&temporary, self.path.with_extension(extension))?;
+        fs::File::open(self.parent())?.sync_all()?;
+        Ok(())
+    }
+
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self { path: path.into() }
     }

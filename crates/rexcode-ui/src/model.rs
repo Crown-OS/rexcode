@@ -81,7 +81,7 @@ const REFERENCES_HEADER: &str = "Chats attached:\n";
 const REFERENCE_SCHEME: &str = "](rexcode-chat:";
 
 /// Another chat named by a draft. Only its ID and title are ever sent.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Reference {
     pub id: ConversationId,
     /// The title when attached, without characters that would break the link.
@@ -602,6 +602,21 @@ impl Model {
             }
             chat.draft = body.to_owned();
             chat.merge(attached);
+        }
+    }
+
+    /// Puts a draft saved by an earlier run into a known chat.
+    pub(crate) fn recover_draft(&mut self, id: ConversationId, text: &str, attached: &[Reference]) {
+        if let Some(chat) = self.conversations.get_mut(&id)
+            && chat.accepts(id, attached)
+        {
+            chat.draft = text.to_owned();
+            chat.merge(
+                attached
+                    .iter()
+                    .map(|r| Reference::new(r.id, &r.title))
+                    .collect(),
+            );
         }
     }
 
