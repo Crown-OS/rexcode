@@ -9,6 +9,7 @@ mod drafts;
 pub mod files;
 pub mod index;
 pub mod model;
+pub mod new_chat;
 pub mod present;
 pub mod queue;
 pub mod tasks;

@@ -630,10 +630,22 @@ impl Model {
     }
 
     pub fn create(&mut self, command: CommandId, title: &str) -> anyhow::Result<Job> {
+        self.create_with_choice(command, title, &crate::new_chat::Choice::default())
+    }
+
+    pub fn create_with_choice(
+        &mut self,
+        command: CommandId,
+        title: &str,
+        choice: &crate::new_chat::Choice,
+    ) -> anyhow::Result<Job> {
         let title = title.trim();
         ensure!(!title.is_empty(), "a chat needs a title");
         let id = request::created_conversation(command)?;
-        let request = request::create_conversation(command, title.into())?;
+        let request = match choice.binding()? {
+            None => request::create_conversation(command, title.into())?,
+            Some(binding) => request::create_bound_conversation(command, title.into(), binding)?,
+        };
         self.open(id);
         let conversation = self.conversations.get_mut(&id).context("unknown chat")?;
         Ok(conversation.submit(request, None))
@@ -947,7 +959,8 @@ impl Model {
             && matches!(
                 pending.request,
                 Request::Submit(CommandEnvelope {
-                    command: Command::CreateConversation { .. },
+                    command: Command::CreateConversation { .. }
+                        | Command::CreateBoundConversation { .. },
                     ..
                 })
             )

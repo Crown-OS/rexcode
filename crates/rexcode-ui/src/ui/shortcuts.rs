@@ -7,7 +7,7 @@
 use std::ffi::OsStr;
 
 use crownui::ext::{Key, Keybind, Modifiers, NamedKey, NodeId};
-use crownui::kit::dialog;
+use crownui::kit::{dialog, radio_group};
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
@@ -15,6 +15,7 @@ use super::theme::tone;
 use super::theme::typography::{self, sized};
 use super::{App, accented, set};
 use crate::model::Screen;
+use crate::new_chat::{Agent, Choice};
 use crate::present::{ChatItem, WORKING};
 
 const ALT: Modifiers = Modifiers {
@@ -180,6 +181,18 @@ pub(super) fn view(app: App) -> impl View {
         let jumps = app.ui.jumps;
         let help = cx.signal(false);
         let naming = cx.signal(false);
+        let picks = Picks {
+            agent: cx.signal(Some(0)),
+            model: cx.signal(String::new()),
+            loaded: cx.signal(None),
+        };
+        // However the dialog closes, keep what was picked in it.
+        let keeper = app.clone();
+        cx.effect(move |rt| {
+            if !naming.get(rt) {
+                picks.keep(rt, &keeper);
+            }
+        });
 
         let mut unseen = Vec::with_capacity(SCREENS.len() + 3);
         for (digit, screen, name) in SCREENS {
@@ -231,25 +244,87 @@ pub(super) fn view(app: App) -> impl View {
                 }),
             vstack(unseen).hidden(true).w(0.0).h(0.0),
             dialog(help, move || sheet(app.clone(), help)),
-            dialog(naming, move || new_chat(creator.clone(), naming)),
+            dialog(naming, move || new_chat(creator.clone(), naming, picks)),
         ))
         .shrink(0.0)
     })
 }
 
-fn new_chat(app: App, open: Signal<bool>) -> impl View {
+/// The agent and model shown in the new chat dialog.
+#[derive(Clone, Copy)]
+struct Picks {
+    /// 0 for the daemon's default, then [`Agent::ALL`].
+    agent: Signal<Option<usize>>,
+    model: Signal<String>,
+    /// The project and choice the dialog opened with, until it is kept.
+    loaded: Signal<Option<(Option<u64>, Choice)>>,
+}
+
+impl Picks {
+    fn show(self, cx: &mut Cx, app: &App) {
+        let found = app
+            .controller
+            .borrow()
+            .as_ref()
+            .map(|controller| controller.new_chat_choice());
+        // What cannot be read is shown unset and, unless changed, not written.
+        let (loaded, choice) = match found {
+            Some(Ok((project, choice))) => (Some((project, choice.clone())), choice),
+            _ => (None, Choice::default()),
+        };
+        let at = Agent::ALL
+            .iter()
+            .position(|agent| Some(*agent) == choice.agent)
+            .map_or(0, |at| at + 1);
+        self.agent.set(cx, Some(at));
+        self.model.set(cx, choice.model);
+        self.loaded.set(cx, loaded);
+    }
+
+    fn choice(self, rt: &mut Runtime) -> Choice {
+        let agent = self
+            .agent
+            .get(rt)
+            .and_then(|at| at.checked_sub(1))
+            .and_then(|at| Agent::ALL.get(at).copied());
+        Choice {
+            agent,
+            model: self.model.get(rt),
+        }
+    }
+
+    fn keep(self, cx: &mut Runtime, app: &App) {
+        let Some((project, before)) = self.loaded.with_untracked(cx, Clone::clone) else {
+            return;
+        };
+        self.loaded.set(cx, None);
+        let choice = self.choice(cx);
+        if choice != before
+            && let Some(controller) = app.controller.borrow_mut().as_mut()
+        {
+            controller.remember_new_chat(project, choice);
+        }
+    }
+}
+
+fn new_chat(app: App, open: Signal<bool>, picks: Picks) -> impl View {
     component(move |cx| {
         let scheme = app.ui.scheme;
         let title = cx.signal(String::new());
+        picks.show(cx, &app);
         let create = move |cx: &mut Cx| {
             let named = title.get(cx);
             if named.trim().is_empty() {
                 return;
             }
+            let choice = picks.choice(cx);
+            if choice.binding().is_err() {
+                return;
+            }
             open.set(cx, false);
             app.act(cx, |controller| {
                 controller.show(Screen::Chats);
-                controller.create(&named);
+                controller.create_with_choice(&named, &choice);
             });
         };
         let submit = create.clone();
@@ -259,9 +334,27 @@ fn new_chat(app: App, open: Signal<bool>) -> impl View {
                 .label("Title for the new chat")
                 .w_full()
                 .on_submit(move |cx, _| submit(cx)),
+            text("Preferred agent"),
+            radio_group(
+                std::iter::once("Daemon default").chain(Agent::ALL.map(Agent::name)),
+                picks.agent,
+            ),
+            text_field(picks.model, "Daemon default")
+                .label("Preferred model")
+                .w_full(),
+            text(bind(move |rt| match picks.choice(rt).binding() {
+                Err(error) => error.to_string(),
+                Ok(None) => "Use the current daemon settings.".to_owned(),
+                Ok(Some(binding)) => format!(
+                    "Requires the {} daemon. Saved for this project.",
+                    binding.provider
+                ),
+            }))
+            .text_size(sized(12.0)),
             accented(button("Create chat"), scheme)
                 .disabled(bind(move |rt| {
                     title.with(rt, |title| title.trim().is_empty())
+                        || picks.choice(rt).binding().is_err()
                 }))
                 .on_click(move |cx, _| create(cx)),
         ))
@@ -491,6 +584,29 @@ mod tests {
         let (mut ui, _directory) = connected()?;
         press(&mut ui, Role::Button, "Keyboard shortcuts", "Ctrl+Shift+N")?;
         assert!(find(&mut ui, Role::TextField, "Title for the new chat").is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn picks_in_the_new_chat_dialog_are_kept_when_it_closes() -> anyhow::Result<()> {
+        let (mut ui, directory) = connected()?;
+        press(&mut ui, Role::Button, "Keyboard shortcuts", "Ctrl+Shift+N")?;
+        let codex = find(&mut ui, Role::RadioButton, "Codex").context("no Codex")?;
+        ui.perform(codex, &UiAction::Click)?;
+        let model = find(&mut ui, Role::TextField, "Preferred model").context("no model")?;
+        ui.perform(model, &UiAction::TypeText { text: "o9".into() })?;
+        press(&mut ui, Role::TextField, "Preferred model", "Escape")?;
+        assert!(find(&mut ui, Role::TextField, "Preferred model").is_none());
+
+        // As a later launch reads it.
+        let index = Index::new(directory.path().join("list.json"));
+        assert_eq!(
+            crate::new_chat::load(&index, None)?,
+            Choice {
+                agent: Some(Agent::Codex),
+                model: "o9".into(),
+            }
+        );
         Ok(())
     }
 }

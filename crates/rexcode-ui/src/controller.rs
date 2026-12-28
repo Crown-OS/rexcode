@@ -14,6 +14,7 @@ use crate::drafts::Drafts;
 use crate::files::Files;
 use crate::index::Index;
 use crate::model::{Model, Reference, Screen, compose_message};
+use crate::new_chat::{self, Choice};
 use crate::tasks::{Dashboard, RUN_PATH};
 use crate::ui::projects::{self, Registry};
 use crate::worker::{Job, Transport, Worker};
@@ -309,6 +310,33 @@ impl Controller {
         Ok(value)
     }
 
+    /// The listed project that is open, and the agent and model last picked
+    /// for a new chat in it.
+    pub fn new_chat_choice(&self) -> anyhow::Result<(Option<u64>, Choice)> {
+        let root = self.files.root().canonicalize().ok();
+        let project = self
+            .projects
+            .projects
+            .iter()
+            .find(|project| Some(&project.root) == root.as_ref())
+            .map(|project| project.id);
+        let index = self.index.as_ref().context("there is no chat list")?;
+        Ok((project, new_chat::load(index, project)?))
+    }
+
+    /// Keeps `choice` for new chats in `project`. A failure is reported by
+    /// [`Self::error`].
+    pub fn remember_new_chat(&mut self, project: Option<u64>, choice: Choice) {
+        let saved = self
+            .index
+            .as_ref()
+            .context("there is no chat list")
+            .and_then(|index| new_chat::save(index, project, choice));
+        if let Err(error) = saved {
+            self.error = Some(format!("{error:#}"));
+        }
+    }
+
     /// Points Files at another folder. Nothing changes if the folder cannot be
     /// opened or the editor holds anything not on disk. Returns whether the
     /// folder is a different one.
@@ -541,6 +569,10 @@ impl Controller {
     pub fn restore_draft(&mut self, text: &str) {
         self.model.restore_draft(text);
         self.note_selected_draft();
+    }
+
+    pub fn create_with_choice(&mut self, title: &str, choice: &Choice) {
+        self.submit(|model, command| model.create_with_choice(command, title, choice));
     }
 
     pub fn create(&mut self, title: &str) {
