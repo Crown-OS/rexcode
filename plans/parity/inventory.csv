@@ -46,7 +46,7 @@ apps/zgx/ui/markdown_stream_fixture.luau,8ba4fff0d3e3022d3e040f6e18a489a50e554da
 apps/zgx/ui/markdown_window_fixture.luau,3f80b63c387361c506a7ef1117622cc33bb3b656,pending,,
 apps/zgx/ui/math_fixture.luau,5b9d64a9bd0904b172fb91d4f238329605d11676,mapped,display math,ui/math.rs reads_fractions_roots_scripts_and_greek. Unsupported input falls back to source.
 apps/zgx/ui/math_live_fixture.luau,5022e7a6733fbe5485221778eece977a886648cb,mapped,streamed formulas,ui/markdown.rs streamed_math_matches_reading_the_whole_reply.
-apps/zgx/ui/mcp_page_fixture.luau,4a238676e8e0f0729c23b0efbd712103d7cd8ae8,pending,,
+apps/zgx/ui/mcp_page_fixture.luau,4a238676e8e0f0729c23b0efbd712103d7cd8ae8,mapped,private stdio server list,"tests/mcp.rs the_list_is_private_and_survives_a_reload. Discovery runs on demand, separate from agent chats."
 apps/zgx/ui/md_blocks_fixture.luau,d173d20935223102183ff3885e662e97cbaf9971,mapped,heading and fenced code,creates_a_chat_sends_and_offers_interrupt checks styled reply content. Inline styles and math pending.
 apps/zgx/ui/mermaid_fixture.luau,7970b5c80461a787d45102cb6a26b5be987d9ccf,mapped,flowcharts,ui/mermaid.rs reads_shapes_links_chains_and_groups and lays_out_every_direction_without_overlap. Other diagram kinds show code.
 apps/zgx/ui/panel_context_fixture.luau,fe26ad98454cdda726f2e774d5067ebf7bffe7e1,pending,,
@@ -239,7 +239,7 @@ apps/zgx/ui/tests/settings_archived.test.luau,8f1bb439c03960d1f3f6bb4057067cf127
 apps/zgx/ui/tests/settings_cloud_projects.test.luau,814761a8a1e8057a03b2e937a33c1d6e73efb36a,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/settings_devices_projects.test.luau,070e25f33a237c47e35d65ec12c7338a6c0a494a,pending,,
 apps/zgx/ui/tests/settings_in_place.test.luau,8da5717c627c5577f8c0e6351e89b237c0023b25,pending,,
-apps/zgx/ui/tests/settings_mcp.test.luau,fd38d1c15a9bcf1905b40ddfc7fed6ecd06991f3,pending,,
+apps/zgx/ui/tests/settings_mcp.test.luau,fd38d1c15a9bcf1905b40ddfc7fed6ecd06991f3,mapped,add and disable servers,tests/mcp.rs the_page_adds_disables_and_removes_a_server and discovery_requires_enabled_server_and_never_calls_tools. Agent integration pending.
 apps/zgx/ui/tests/shell_in_place.test.luau,565df5fcd059e773d86826a5789056d378671b8c,pending,,
 apps/zgx/ui/tests/shell_keyboard.test.luau,fa529b5fd888f188551cf0c0680ead4ea83380b4,pending,,
 apps/zgx/ui/tests/shell_relaunch.test.luau,028fa79736d88fad5a8adc147305746afcd7a802,mapped,restore active chat,tab_order_and_active_chat_survive_restarts restores local tabs. The Dashboard remains the default start screen.

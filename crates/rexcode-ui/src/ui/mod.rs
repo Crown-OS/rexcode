@@ -12,6 +12,7 @@ pub(crate) mod files;
 mod history;
 mod markdown;
 mod math;
+pub mod mcp;
 mod mermaid;
 mod palette;
 mod private;
@@ -103,6 +104,8 @@ struct App {
     mentions: chats::file_mentions::Memory,
     /// The terminal page's session, kept while other screens show.
     terminal: Rc<RefCell<crate::terminal::Terminal>>,
+    /// Where the MCP server list is kept.
+    mcp: Rc<mcp::State>,
 }
 
 fn set<T: PartialEq + 'static>(runtime: &mut Runtime, signal: Signal<T>, value: T) {
@@ -213,6 +216,7 @@ where
 {
     component(move |cx| {
         let dock_path = store.sibling(terminal_dock::FILE_NAME);
+        let mcp = Rc::new(mcp::State::beside(&store));
         let settings = controls::install(cx, store);
         let scheme = cx.color_scheme();
         // The window controls take their colors from the kit theme.
@@ -262,6 +266,7 @@ where
             ages: Default::default(),
             mentions: Default::default(),
             terminal: Default::default(),
+            mcp,
         };
         let closing = app.clone();
         cx.on_close_requested(move |cx, event| {
@@ -418,6 +423,7 @@ fn window(app: App, settings: Settings) -> impl View {
                         Screen::Chats => splits::view(app.clone()).boxed(),
                         Screen::Files => files::view(app.clone()).boxed(),
                         Screen::Terminal => terminal::view(app.clone(), true).boxed(),
+                        Screen::Mcp => mcp::view(app.clone()).boxed(),
                     }
                 })
                 .flex_1()
@@ -474,7 +480,8 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
             nav(app.clone(), "Dashboard", Screen::Dashboard),
             nav(app.clone(), "Chats", Screen::Chats),
             nav(app.clone(), "Files", Screen::Files),
-            nav(app, "Terminal", Screen::Terminal),
+            nav(app.clone(), "Terminal", Screen::Terminal),
+            nav(app, "MCP", Screen::Mcp),
             divider(),
             text_field(ui.new_title, "New chat title")
                 .label("New chat title")

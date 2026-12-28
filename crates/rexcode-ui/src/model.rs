@@ -19,6 +19,7 @@ pub enum Screen {
     Chats,
     Files,
     Terminal,
+    Mcp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

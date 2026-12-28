@@ -1614,6 +1614,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rexcode-mcp"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "rustix",
+ "serde_json",
+]
+
+[[package]]
 name = "rexcode-protocol"
 version = "0.0.0"
 dependencies = [
@@ -1656,6 +1665,7 @@ dependencies = [
  "png",
  "rexcode-cli",
  "rexcode-git",
+ "rexcode-mcp",
  "rexcode-protocol",
  "rexcode-teams",
  "rexcode-terminal",

@@ -274,6 +274,7 @@ impl Snapshot {
             Screen::Dashboard => chrome.heading = "Dashboard".into(),
             Screen::Files => chrome.heading = "Files".into(),
             Screen::Terminal => chrome.heading = "Terminal".into(),
+            Screen::Mcp => chrome.heading = "MCP".into(),
             Screen::Chats if selected.is_none() => chrome.heading = "Chats".into(),
             Screen::Chats => {}
         }

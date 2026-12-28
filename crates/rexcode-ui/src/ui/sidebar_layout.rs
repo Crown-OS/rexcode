@@ -116,6 +116,7 @@ impl SidebarLayout {
                     nav(app.clone(), "Chats", Screen::Chats),
                     nav(app.clone(), "Files", Screen::Files),
                     nav(app.clone(), "Terminal", Screen::Terminal),
+                    nav(app.clone(), "MCP", Screen::Mcp),
                 ))
                 .flex_wrap()
                 .gap(4.0)

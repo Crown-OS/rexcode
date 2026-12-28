@@ -209,6 +209,7 @@ enum Route {
     Dashboard,
     Files,
     Terminal,
+    Mcp,
     Chat(Option<ConversationId>),
 }
 
@@ -218,6 +219,7 @@ impl Route {
             Screen::Dashboard => Self::Dashboard,
             Screen::Files => Self::Files,
             Screen::Terminal => Self::Terminal,
+            Screen::Mcp => Self::Mcp,
             Screen::Chats => Self::Chat(selected),
         }
     }
@@ -225,7 +227,7 @@ impl Route {
     fn chat(self) -> Option<ConversationId> {
         match self {
             Self::Chat(id) => id,
-            Self::Dashboard | Self::Files | Self::Terminal => None,
+            Self::Dashboard | Self::Files | Self::Terminal | Self::Mcp => None,
         }
     }
 }
@@ -435,6 +437,7 @@ impl Bar {
             Route::Dashboard => controller.show(Screen::Dashboard),
             Route::Files => controller.show(Screen::Files),
             Route::Terminal => controller.show(Screen::Terminal),
+            Route::Mcp => controller.show(Screen::Mcp),
             Route::Chat(Some(id)) => controller.open(id),
             Route::Chat(None) => {
                 controller.deselect();

@@ -26,6 +26,7 @@ crownui = { path = "../../../crownui/crownui", default-features = false, feature
 rexcode-cli = { path = "../rexcode-cli" }
 rexcode-workspace = {path="../rexcode-workspace"}
 rexcode-git = {path="../rexcode-git"}
+rexcode-mcp = {path="../rexcode-mcp"}
 rexcode-teams = { path = "../rexcode-teams" }
 rexcode-protocol = { path = "../rexcode-protocol" }
 rexcode-terminal = { path = "../rexcode-terminal" }
