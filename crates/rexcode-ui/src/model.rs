@@ -242,6 +242,10 @@ impl Conversation {
             && !self.draft.trim().is_empty()
     }
 
+    pub(crate) fn turn_outcome(&self, turn: CommandId) -> Option<&Outcome> {
+        self.state.command(turn)?.outcome.as_ref()
+    }
+
     pub fn rows(&self) -> Vec<Row<'_>> {
         let messages = self.state.messages();
         let mut rows = Vec::with_capacity(messages.len() + self.notices.len());

@@ -36,7 +36,7 @@ apps/zgx/ui/github_fixture.luau,086e70db13ff1050793e3cc1fe3a579d9c688954,pending
 apps/zgx/ui/github_viewer_fixture.luau,40dad20b9e3dc633322a889db6e97ce872ae2f86,pending,,
 apps/zgx/ui/hit_cover_fixture.luau,07452b9510b561fc1b1d6cdd472e738a2fd7c305,pending,,
 apps/zgx/ui/hit_fixture.luau,6c8b97851e1210439c4184c77b7f5f55bdea9f14,pending,,
-apps/zgx/ui/host_toasts_fixture.luau,6a189c83b986fafb387619787c416705f6245078,pending,,
+apps/zgx/ui/host_toasts_fixture.luau,6a189c83b986fafb387619787c416705f6245078,mapped,background notifications,"tests/toasts.rs tests view, dismiss and suppression. Host-specific sources pending."
 apps/zgx/ui/invite_fixture.luau,1c409291d97a3fec7abc5e061ab6e1d36e292e81,pending,,
 apps/zgx/ui/lanes_fixture.luau,d21d166b59b2e2b0a70be3140fb37058a9dfab46,mapped,side chats,six_visible_panes_follow_ten_thousand_messages_each checks six mounted transcripts and deltas. Reference geometry pending.
 apps/zgx/ui/lightbox_fixture.luau,331d9ca69f6b0725c09891675c567b556b1d51f5,pending,,
@@ -292,5 +292,5 @@ apps/zgx/ui/tests/ui_errors.test.luau,9ac981996579fddcd381a88ba2ca89e6a9963c30,p
 apps/zgx/ui/tests/updates_button.test.luau,a02b1530966715fda0bd463a56a585c5f853388e,pending,,
 apps/zgx/ui/tests/voice_models.test.luau,cba6b8874ecf7d387a09dd27b8fed7f02840442d,pending,,
 apps/zgx/ui/tests/voice_wave.test.luau,f3cbac53c0b8a9ff002e6e590f60694d11f0867e,pending,,
-apps/zgx/ui/tests/waiting_toasts.test.luau,5aadaf52d31a642f3683759b174d2d0d735f3701,pending,,
+apps/zgx/ui/tests/waiting_toasts.test.luau,5aadaf52d31a642f3683759b174d2d0d735f3701,mapped,four visible notices,bounded_and_only_shown_toasts_expire tests queue order and expiry. Plugin review not covered.
 apps/zgx/ui/tests/wallpaper.test.luau,954029a244ec2c574df77dfead0ccbb6bffff5c4,pending,,

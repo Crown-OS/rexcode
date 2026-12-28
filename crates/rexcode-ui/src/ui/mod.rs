@@ -15,6 +15,7 @@ mod sidebar_layout;
 mod splits;
 mod table;
 mod theme;
+pub mod toasts;
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -73,6 +74,7 @@ struct App {
     scroll: chats::scroll::Positions,
     /// The chat tabs kept across restarts.
     saved_tabs: history::SavedTabs,
+    toasts: toasts::Hook,
 }
 
 fn set<T: PartialEq + 'static>(runtime: &mut Runtime, signal: Signal<T>, value: T) {
@@ -111,6 +113,7 @@ impl App {
             splits::publish(cx, self.ui.panes, controller.model());
             let model = controller.model();
             self.saved_tabs.save_panes(model.selected(), model.beside());
+            self.toasts.observe(cx, controller);
         }
         self.publish_files(cx);
         set(cx, self.ui.draft, snapshot.draft);
@@ -223,6 +226,7 @@ where
             ui,
             scroll: Default::default(),
             saved_tabs: Default::default(),
+            toasts: toasts::Hook::new(cx),
         };
         let closing = app.clone();
         cx.on_close_requested(move |cx, event| {
@@ -273,6 +277,7 @@ where
                 }
             }
         }
+        app.toasts.tick(cx);
         let mut changed = ticks == 0;
         if let Some(controller) = app.controller.borrow_mut().as_mut() {
             let tick = controller.tick();
@@ -309,6 +314,7 @@ fn window(app: App, settings: Settings) -> impl View {
         let ui = app.ui;
         // Held here, above the screens, so that switching keeps it.
         let layout = sidebar_layout::SidebarLayout::new(cx);
+        let notices = toasts::view(app.clone());
         let main = vstack((
             hstack((
                 layout.toggle(&app),
@@ -342,6 +348,7 @@ fn window(app: App, settings: Settings) -> impl View {
             })
             .flex_1()
             .min_h(0.0),
+            notices,
         ))
         .items_stretch()
         .flex_1()
@@ -385,6 +392,8 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
         .flex_1()
         .min_h(0.0);
 
+        let notifications = toasts::switch(app.clone());
+
         vstack((
             text("Rexcode").text_size(20.0).font_bold().p(8.0),
             nav(app.clone(), "Dashboard", Screen::Dashboard),
@@ -402,6 +411,7 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
                 .on_click(move |cx, _| create(cx)),
             chat_filter::controls(query, archive_view, shown, ui.scheme),
             list,
+            notifications,
             controls::panel(settings),
         ))
         .items_stretch()
