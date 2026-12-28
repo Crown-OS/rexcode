@@ -9,7 +9,21 @@ use super::super::theme::tone;
 use super::super::{App, Signals};
 use crate::model::{Reference, compose_message};
 
-/// Matches listed at once. The filter reaches the others.
+/// Add stable identities to otherwise indistinguishable choices. These
+/// display labels never become part of the outgoing message.
+fn distinguish(rows: &mut [Reference]) {
+    let mut names = std::collections::HashMap::new();
+    for row in rows.iter() {
+        *names.entry(row.title.clone()).or_insert(0usize) += 1;
+    }
+    for row in rows {
+        if names[&row.title] > 1 {
+            row.title = format!("{} · {}", row.title, row.id);
+        }
+    }
+}
+
+/// Matches listed on one page.
 const SHOWN: usize = 8;
 
 /// A button that goes to `reference`, disabled while that chat is not listed
@@ -100,6 +114,11 @@ pub(super) fn picker(app: App, target: ConversationId, field: NodeId) -> impl Vi
         // What is on offer while the list is open.
         let offered = cx.signal(None::<Vec<Reference>>);
         let query = cx.signal(String::new());
+        let page = cx.signal(0usize);
+        cx.effect(move |rt| {
+            query.with(rt, |_| ());
+            page.set(rt, 0);
+        });
         let toggle = app.clone();
         let panel = keyed(
             move |rt| offered.with(rt, Option::is_some),
@@ -111,17 +130,20 @@ pub(super) fn picker(app: App, target: ConversationId, field: NodeId) -> impl Vi
                 let matches = keyed(
                     move |rt| {
                         let wanted = query.with(rt, |query| query.trim().to_lowercase());
+                        let at = page.get(rt);
                         offered.with(rt, |offered| {
-                            offered
+                            let mut matches = offered
                                 .iter()
                                 .flatten()
-                                .filter(|r| r.title.to_lowercase().contains(&wanted))
-                                .take(SHOWN)
-                                .cloned()
-                                .collect::<Vec<_>>()
+                                .filter(|r| {
+                                    wanted.is_empty() || r.title.to_lowercase().contains(&wanted)
+                                })
+                                .skip(at);
+                            let found = matches.by_ref().take(SHOWN).cloned().collect::<Vec<_>>();
+                            (at, found, matches.next().is_some())
                         })
                     },
-                    move |_, found| {
+                    move |_, (at, found, more)| {
                         if found.is_empty() {
                             return text("No chats to attach")
                                 .text_color(tone(ui.scheme, |p| p.muted))
@@ -144,7 +166,26 @@ pub(super) fn picker(app: App, target: ConversationId, field: NodeId) -> impl Vi
                                     })
                             })
                             .collect();
-                        vstack(rows).items_stretch().gap(2.0).boxed()
+                        let buttons = if at > 0 || more {
+                            hstack((
+                                button("Previous chats").disabled(at == 0).on_click(
+                                    move |cx, e| {
+                                        e.stop_propagation();
+                                        page.set(cx, at.saturating_sub(SHOWN));
+                                    },
+                                ),
+                                button("More chats").disabled(!more).on_click(move |cx, e| {
+                                    e.stop_propagation();
+                                    page.set(cx, at + SHOWN);
+                                }),
+                            ))
+                            .boxed()
+                        } else {
+                            vstack(()).display_none().boxed()
+                        };
+                        vstack((vstack(rows).items_stretch().gap(2.0), buttons))
+                            .items_stretch()
+                            .boxed()
                     },
                 );
                 vstack((
@@ -177,8 +218,13 @@ pub(super) fn picker(app: App, target: ConversationId, field: NodeId) -> impl Vi
                         None
                     } else {
                         let controller = toggle.controller.borrow();
-                        controller.as_ref().map(|c| c.attachable(target))
+                        controller.as_ref().map(|c| {
+                            let mut rows = c.attachable(target);
+                            distinguish(&mut rows);
+                            rows
+                        })
                     };
+                    page.set(cx, 0);
                     query.set(cx, String::new());
                     offered.set(cx, next);
                 }),

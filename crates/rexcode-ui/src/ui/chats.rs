@@ -208,7 +208,9 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
             Some(format!("Not up to date: {error}"))
         }),
         unconfirmed(app.clone()),
-        composer(app, id, follow, field),
+        scroll_view(composer(app, id, follow, field))
+            .max_h(240.0)
+            .min_h(0.0),
     ))
     .items_stretch()
     .gap(4.0)
