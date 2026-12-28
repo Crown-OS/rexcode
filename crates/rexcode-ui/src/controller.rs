@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, VecDeque};
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 
@@ -15,6 +15,7 @@ use crate::files::Files;
 use crate::index::Index;
 use crate::model::{Model, Reference, Screen, compose_message};
 use crate::tasks::{Dashboard, RUN_PATH};
+use crate::ui::projects::{self, Registry};
 use crate::worker::{Job, Transport, Worker};
 
 const INDEX_NAME: &str = "ui-conversations.json";
@@ -34,6 +35,7 @@ pub struct Controller {
     dashboard: Dashboard,
     error: Option<String>,
     files: Files,
+    projects: Registry,
     /// What the sidebar hides, including changes still being written.
     archived: BTreeSet<ConversationId>,
     /// The archive as last known to be on disk.
@@ -159,7 +161,9 @@ impl Controller {
             run_path,
             error,
             files: Files::new("."),
+            projects: Registry::default(),
         };
+        controller.open_default_project();
         controller.avoid_archived_selection();
         Ok(controller)
     }
@@ -257,6 +261,79 @@ impl Controller {
     pub fn with_project(mut self, root: impl Into<PathBuf>) -> Self {
         self.files = Files::new(root);
         self
+    }
+
+    /// Loads the project list and points Files at its default, if it can.
+    fn open_default_project(&mut self) {
+        let Some(index) = &self.index else { return };
+        let failure = match projects::load(index) {
+            Ok(registry) => {
+                self.projects = registry;
+                let Some(project) = self.projects.default_project() else {
+                    return;
+                };
+                match projects::check_root(&project.root) {
+                    Ok(root) => {
+                        self.files = Files::new(root);
+                        return;
+                    }
+                    Err(error) => format!(
+                        "Default project {} cannot be opened: {error:#}",
+                        project.name
+                    ),
+                }
+            }
+            Err(error) => format!("{error:#}"),
+        };
+        self.error.get_or_insert(failure);
+    }
+
+    pub fn projects(&self) -> &Registry {
+        &self.projects
+    }
+
+    /// Changes the project list, in memory alone without a readable chat list.
+    pub fn change_projects<T>(
+        &mut self,
+        edit: impl FnOnce(&mut Registry) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        let (registry, value) = match &self.index {
+            Some(index) => projects::persist(index, edit)?,
+            None => {
+                let mut registry = self.projects.clone();
+                let value = edit(&mut registry)?;
+                (registry, value)
+            }
+        };
+        self.projects = registry;
+        Ok(value)
+    }
+
+    /// Points Files at another folder. Nothing changes if the folder cannot be
+    /// opened or the editor holds anything not on disk. Returns whether the
+    /// folder is a different one.
+    pub fn switch_project(&mut self, root: &Path) -> anyhow::Result<bool> {
+        let root = projects::check_root(root)?;
+        if self
+            .files
+            .root()
+            .canonicalize()
+            .is_ok_and(|now| now == root)
+        {
+            return Ok(false);
+        }
+        anyhow::ensure!(
+            !self.files.dirty() && !self.files.saving() && !self.files.conflicted(),
+            "Save or reload the open file in Files before switching projects."
+        );
+        let mut files = Files::new(root);
+        files.set_autosave(self.files.autosave());
+        files.set_hide_dotfiles(self.files.hide_dotfiles());
+        self.files = files;
+        if self.model.screen == Screen::Files {
+            self.files.start();
+        }
+        Ok(true)
     }
 
     pub fn files(&self) -> &Files {

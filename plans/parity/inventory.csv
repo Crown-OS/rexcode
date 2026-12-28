@@ -197,7 +197,7 @@ apps/zgx/ui/tests/model_picker_motion.test.luau,f254b9d27c5ee2d2b548f59ff0c9fb0e
 apps/zgx/ui/tests/model_picker_sources.test.luau,165890c6bec19acf28b55113d96d80db9c79fb00,pending,,
 apps/zgx/ui/tests/new_chat_composer_top.test.luau,3024714e46eca84fd2588d0fd6f62963e9d2c24c,pending,,
 apps/zgx/ui/tests/new_chat_remembers.test.luau,2be056b6d5625c51f585b2ffd99cda2224ae49ad,pending,,
-apps/zgx/ui/tests/new_project.test.luau,e67a3222c779affb3fc25a11d9ffebb9b85818c0,pending,,
+apps/zgx/ui/tests/new_project.test.luau,e67a3222c779affb3fc25a11d9ffebb9b85818c0,mapped,local folders,projects.rs adds_each_folder_once_and_checks_edits and keeps_the_list_and_opens_the_default_at_startup. Remote creation and clone pending.
 apps/zgx/ui/tests/new_project_cloud.test.luau,282797366c2a145851e61d190fd1418d539f3279,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/onboarding_order.test.luau,0477f69e94e6a3dea161919f1757bca031011896,pending,,
 apps/zgx/ui/tests/open_links.test.luau,ab80be78b71be9413a5b36a7e0681bacecb21c73,mapped,desktop opener,ui/web_links.rs accepts_only_plain_web_addresses and opening_reports_why_it_failed. Live opener verification pending.
@@ -218,8 +218,8 @@ apps/zgx/ui/tests/plugins_devices.test.luau,9dbb9578c15b822e7b28f1d1282539712fa5
 apps/zgx/ui/tests/plugins_in_place.test.luau,36968f8550b422b27f06610a5799344f311be20f,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
 apps/zgx/ui/tests/private_text.test.luau,85e82f2f0c572da3d69393a3b9c882ad02ab2ae4,mapped,reply-email-mask,"ui::private tests exercise stable substitutions, punctuation, bounded controls and reveal. Other surfaces pending."
 apps/zgx/ui/tests/project_default.test.luau,f827ef6f32d2fcedde3bbb3b3b01732865950c03,pending,,
-apps/zgx/ui/tests/project_edit.test.luau,dae32d7122146e4e2e6c00ff375cc253ebdf8288,pending,,
-apps/zgx/ui/tests/project_icon.test.luau,f2dc9698e44bcf89984cd5781d13571d376aef9b,pending,,
+apps/zgx/ui/tests/project_edit.test.luau,dae32d7122146e4e2e6c00ff375cc253ebdf8288,mapped,edit and remove,"projects.rs adds_each_folder_once_and_checks_edits validates names, icons and removal. Image uploads pending."
+apps/zgx/ui/tests/project_icon.test.luau,f2dc9698e44bcf89984cd5781d13571d376aef9b,mapped,local project icons,projects.rs adds_each_folder_once_and_checks_edits covers initial and emoji icons in Projects. Shell-wide display pending.
 apps/zgx/ui/tests/provider_groups.test.luau,193da2fb7db2a39a9943a8f973b9d402f1116903,pending,,
 apps/zgx/ui/tests/providers_cloud.test.luau,8984bcff15ea543241f918a19c47069fa0e26a6d,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/providers_stability.test.luau,678335384aad6e3a54a002839f9c75af721c5ad0,pending,,

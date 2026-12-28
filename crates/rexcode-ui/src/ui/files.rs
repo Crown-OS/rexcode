@@ -9,6 +9,7 @@ pub(crate) mod picture;
 use crownui::prelude::*;
 
 use self::panes::{GAP, Measured, Panes, TREE_WIDTH};
+use super::projects::{self, Projects};
 use super::theme::typography::sized;
 use super::theme::{self, tone};
 use super::{App, accented, set};
@@ -34,7 +35,55 @@ struct Local {
     lightbox: Signal<bool>,
 }
 
+/// The project list, over the views of the open project.
 pub(super) fn view(app: App) -> impl View {
+    component(move |cx| {
+        let ui = app.ui;
+        let projects = Projects::new(cx, &app);
+        let shown = projects.shown;
+        // The question about unsaved edits is asked in the editor.
+        cx.effect(move |rt| {
+            if ui.close_prompt.get(rt) {
+                set(rt, shown, false);
+            }
+        });
+        let list = app.clone();
+        vstack((
+            projects.header(),
+            keyed(
+                move |rt| shown.get(rt),
+                move |_, shown| {
+                    if shown {
+                        projects::panel(list.clone(), projects).boxed()
+                    } else {
+                        vstack(()).display_none().boxed()
+                    }
+                },
+            )
+            .flex_col()
+            .items_stretch()
+            .flex_1()
+            .min_h(0.0)
+            .hidden(bind(move |rt| !shown.get(rt))),
+            // Only hidden under the list, so the editor keeps its place.
+            keyed(
+                move |rt| projects.generation.get(rt),
+                move |_, _| project_view(app.clone()),
+            )
+            .flex_col()
+            .items_stretch()
+            .flex_1()
+            .min_h(0.0)
+            .hidden(bind(move |rt| shown.get(rt))),
+        ))
+        .items_stretch()
+        .gap(8.0)
+        .flex_1()
+        .min_h(0.0)
+    })
+}
+
+fn project_view(app: App) -> impl View {
     component(move |cx| {
         let ui = app.ui;
         let filter = cx.signal(String::new());

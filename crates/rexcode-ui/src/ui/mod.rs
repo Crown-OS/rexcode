@@ -16,6 +16,7 @@ pub mod mcp;
 mod mermaid;
 mod palette;
 mod private;
+pub mod projects;
 mod queue;
 mod running;
 mod sidebar_activity;
