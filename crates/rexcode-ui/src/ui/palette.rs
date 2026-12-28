@@ -220,6 +220,7 @@ fn destinations(chats: &[ChatItem]) -> Vec<Destination> {
         (Screen::Dashboard, "Dashboard"),
         (Screen::Chats, "Chats"),
         (Screen::Files, "Files"),
+        (Screen::Terminal, "Terminal"),
     ];
     screens
         .into_iter()

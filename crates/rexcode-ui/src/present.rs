@@ -236,6 +236,7 @@ impl Snapshot {
         match model.screen {
             Screen::Dashboard => chrome.heading = "Dashboard".into(),
             Screen::Files => chrome.heading = "Files".into(),
+            Screen::Terminal => chrome.heading = "Terminal".into(),
             Screen::Chats if selected.is_none() => chrome.heading = "Chats".into(),
             Screen::Chats => {}
         }

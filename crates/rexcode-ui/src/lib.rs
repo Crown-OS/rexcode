@@ -11,6 +11,7 @@ pub mod index;
 pub mod model;
 pub mod present;
 pub mod tasks;
+pub mod terminal;
 pub mod ui;
 pub mod worker;
 

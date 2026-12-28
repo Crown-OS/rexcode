@@ -17,6 +17,7 @@ pub enum Screen {
     Dashboard,
     Chats,
     Files,
+    Terminal,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

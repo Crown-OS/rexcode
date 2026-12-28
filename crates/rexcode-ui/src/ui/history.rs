@@ -208,6 +208,7 @@ impl SavedTabs {
 enum Route {
     Dashboard,
     Files,
+    Terminal,
     Chat(Option<ConversationId>),
 }
 
@@ -216,6 +217,7 @@ impl Route {
         match screen {
             Screen::Dashboard => Self::Dashboard,
             Screen::Files => Self::Files,
+            Screen::Terminal => Self::Terminal,
             Screen::Chats => Self::Chat(selected),
         }
     }
@@ -223,7 +225,7 @@ impl Route {
     fn chat(self) -> Option<ConversationId> {
         match self {
             Self::Chat(id) => id,
-            Self::Dashboard | Self::Files => None,
+            Self::Dashboard | Self::Files | Self::Terminal => None,
         }
     }
 }
@@ -432,6 +434,7 @@ impl Bar {
         self.app.act(cx, |controller| match route {
             Route::Dashboard => controller.show(Screen::Dashboard),
             Route::Files => controller.show(Screen::Files),
+            Route::Terminal => controller.show(Screen::Terminal),
             Route::Chat(Some(id)) => controller.open(id),
             Route::Chat(None) => {
                 controller.deselect();

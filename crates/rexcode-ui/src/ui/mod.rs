@@ -17,6 +17,7 @@ mod sidebar_activity;
 mod sidebar_layout;
 mod splits;
 mod table;
+mod terminal;
 mod theme;
 pub mod toasts;
 
@@ -87,6 +88,8 @@ struct App {
     ages: ages::Tracker,
     /// The file lists put away, by chat.
     mentions: chats::file_mentions::Memory,
+    /// The terminal page's session, kept while other screens show.
+    terminal: Rc<RefCell<crate::terminal::Terminal>>,
 }
 
 fn set<T: PartialEq + 'static>(runtime: &mut Runtime, signal: Signal<T>, value: T) {
@@ -244,6 +247,7 @@ where
             toasts: toasts::Hook::new(cx),
             ages: Default::default(),
             mentions: Default::default(),
+            terminal: Default::default(),
         };
         let closing = app.clone();
         cx.on_close_requested(move |cx, event| {
@@ -376,6 +380,7 @@ fn window(app: App, settings: Settings) -> impl View {
                     Screen::Dashboard => dashboard::view(app.clone()).boxed(),
                     Screen::Chats => splits::view(app.clone()).boxed(),
                     Screen::Files => files::view(app.clone()).boxed(),
+                    Screen::Terminal => terminal::view(app.clone()).boxed(),
                 }
             })
             .flex_1()
@@ -425,7 +430,8 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
             text("Rexcode").text_size(20.0).font_bold().p(8.0),
             nav(app.clone(), "Dashboard", Screen::Dashboard),
             nav(app.clone(), "Chats", Screen::Chats),
-            nav(app, "Files", Screen::Files),
+            nav(app.clone(), "Files", Screen::Files),
+            nav(app, "Terminal", Screen::Terminal),
             divider(),
             text_field(ui.new_title, "New chat title")
                 .label("New chat title")
