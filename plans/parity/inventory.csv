@@ -217,7 +217,7 @@ apps/zgx/ui/tests/plugins_consent.test.luau,ae4d2e4b3e9792b65be58b7a60e40f424aa3
 apps/zgx/ui/tests/plugins_devices.test.luau,9dbb9578c15b822e7b28f1d1282539712fa50fef,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
 apps/zgx/ui/tests/plugins_in_place.test.luau,36968f8550b422b27f06610a5799344f311be20f,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
 apps/zgx/ui/tests/private_text.test.luau,85e82f2f0c572da3d69393a3b9c882ad02ab2ae4,mapped,reply-email-mask,"ui::private tests exercise stable substitutions, punctuation, bounded controls and reveal. Other surfaces pending."
-apps/zgx/ui/tests/project_default.test.luau,f827ef6f32d2fcedde3bbb3b3b01732865950c03,pending,,
+apps/zgx/ui/tests/project_default.test.luau,f827ef6f32d2fcedde3bbb3b3b01732865950c03,mapped,local project colors,old_lists_load_and_colors_are_stable and a_chosen_color_is_saved_and_a_missing_folder_is_reported cover local paths and user choices. Repository copy grouping pending.
 apps/zgx/ui/tests/project_edit.test.luau,dae32d7122146e4e2e6c00ff375cc253ebdf8288,mapped,edit and remove,"projects.rs adds_each_folder_once_and_checks_edits validates names, icons and removal. Image uploads pending."
 apps/zgx/ui/tests/project_icon.test.luau,f2dc9698e44bcf89984cd5781d13571d376aef9b,mapped,local project icons,projects.rs adds_each_folder_once_and_checks_edits covers initial and emoji icons in Projects. Shell-wide display pending.
 apps/zgx/ui/tests/provider_groups.test.luau,193da2fb7db2a39a9943a8f973b9d402f1116903,pending,,
@@ -237,7 +237,7 @@ apps/zgx/ui/tests/session_opening.test.luau,25452d1995095eb9684d0c6615dd8a928e7b
 apps/zgx/ui/tests/session_tabs.test.luau,8e3e17f79fe3f1b4066735efaf057e0ca28d6a23,mapped,chat tabs and navigation,goes_back_and_forward_and_closes_chat_tabs covers close and navigation. Drag reorder and split groups pending.
 apps/zgx/ui/tests/settings_archived.test.luau,8f1bb439c03960d1f3f6bb4057067cf127a2bd95,mapped,filter and restore,Archive toggle and search are in the sidebar. Grouping by date and deletion are pending.
 apps/zgx/ui/tests/settings_cloud_projects.test.luau,814761a8a1e8057a03b2e937a33c1d6e73efb36a,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
-apps/zgx/ui/tests/settings_devices_projects.test.luau,070e25f33a237c47e35d65ec12c7338a6c0a494a,pending,,
+apps/zgx/ui/tests/settings_devices_projects.test.luau,070e25f33a237c47e35d65ec12c7338a6c0a494a,mapped,local project settings,"renames_in_place_with_enter_and_escape, removal_asks_first_and_keeps_the_folder, the_search_narrows_the_list_and_says_when_nothing_matches and opens_only_folders_and_reports_failures. Device grouping and remote controls pending."
 apps/zgx/ui/tests/settings_in_place.test.luau,8da5717c627c5577f8c0e6351e89b237c0023b25,pending,,
 apps/zgx/ui/tests/settings_mcp.test.luau,fd38d1c15a9bcf1905b40ddfc7fed6ecd06991f3,mapped,add and disable servers,tests/mcp.rs the_page_adds_disables_and_removes_a_server and discovery_requires_enabled_server_and_never_calls_tools. Agent integration pending.
 apps/zgx/ui/tests/shell_in_place.test.luau,565df5fcd059e773d86826a5789056d378671b8c,pending,,

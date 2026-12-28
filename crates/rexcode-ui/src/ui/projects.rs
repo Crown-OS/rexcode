@@ -4,13 +4,21 @@
 //! The list is a file beside the chat list. Nothing here touches the folders
 //! themselves, the working directory, builds or the daemon.
 
+mod color;
+mod controls;
+mod reveal;
+
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, ensure};
+use crownui::ext::NodeId;
 use crownui::prelude::*;
 use rexcode_workspace::Workspace;
 use serde::{Deserialize, Serialize};
 
+pub use self::color::Hue;
+use self::controls::Panel;
+use super::markdown::mounted;
 use super::theme::typography::sized;
 use super::theme::{Look, tone};
 use super::{App, accented, set};
@@ -35,9 +43,30 @@ pub struct Project {
     /// Empty for the default: the first letter of the name.
     #[serde(default)]
     pub icon: String,
+    /// `None` for the default: a color that follows from the folder.
+    #[serde(
+        default,
+        deserialize_with = "color::lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub color: Option<Hue>,
 }
 
 impl Project {
+    pub fn hue(&self) -> Hue {
+        self.color.unwrap_or_else(|| Hue::for_root(&self.root))
+    }
+
+    /// Whether a search for `query` finds this project, by name or folder.
+    pub fn matches(&self, query: &str) -> bool {
+        self.haystack().contains(&query.trim().to_lowercase())
+    }
+
+    /// What a search looks through. The separator cannot be typed.
+    fn haystack(&self) -> String {
+        format!("{}\n{}", self.name, self.root.display()).to_lowercase()
+    }
+
     pub fn shown_icon(&self) -> String {
         if self.icon.is_empty() {
             self.name
@@ -107,8 +136,21 @@ impl Registry {
             name,
             root,
             icon: String::new(),
+            color: None,
         });
         Ok((self.last, true))
+    }
+
+    pub fn rename(&mut self, id: u64, name: &str) -> anyhow::Result<()> {
+        let name = check_name(name)?;
+        self.get_mut(id)?.name = name;
+        Ok(())
+    }
+
+    /// `None` returns to the default color.
+    pub fn set_color(&mut self, id: u64, color: Option<Hue>) -> anyhow::Result<()> {
+        self.get_mut(id)?.color = color;
+        Ok(())
     }
 
     /// Renames a project and sets its icon. An empty icon is the default one.
@@ -213,6 +255,8 @@ struct Item {
     root: PathBuf,
     open: bool,
     default: bool,
+    hue: Hue,
+    haystack: String,
 }
 
 #[derive(Clone, Copy)]
@@ -228,6 +272,7 @@ pub(super) struct Projects {
     folder: Signal<String>,
     name: Signal<String>,
     icon: Signal<String>,
+    color: Signal<Option<Hue>>,
 }
 
 impl Projects {
@@ -242,6 +287,7 @@ impl Projects {
             folder: cx.signal(String::new()),
             name: cx.signal(String::new()),
             icon: cx.signal(String::new()),
+            color: cx.signal(None),
         };
         if let Some(controller) = app.controller.borrow().as_ref() {
             projects.items.set(cx, items(controller));
@@ -316,21 +362,25 @@ impl Projects {
         for field in [self.folder, self.name, self.icon] {
             field.set(cx, String::new());
         }
+        self.color.set(cx, None);
     }
 
     fn submit(self, cx: &mut Cx, app: &App) {
         let editing = self.editing.with_untracked(cx, |id| *id);
         let [folder, name, icon] = [self.folder, self.name, self.icon].map(|field| field.get(cx));
+        let color = self.color.with_untracked(cx, |color| *color);
         let saved = self.change(cx, app, |registry| {
             if let Some(id) = editing {
-                return registry.edit(id, &name, &icon);
+                registry.edit(id, &name, &icon)?;
+                return registry.set_color(id, color);
             }
             let (id, added) = registry.add(&folder, &name)?;
             ensure!(added, "That folder is a project already.");
             let name = registry
                 .get(id)
                 .map_or_else(String::new, |p| p.name.clone());
-            registry.edit(id, &name, &icon)
+            registry.edit(id, &name, &icon)?;
+            registry.set_color(id, color)
         });
         if saved {
             self.clear_form(cx);
@@ -384,6 +434,8 @@ fn items(controller: &Controller) -> Vec<Item> {
             root: project.root.clone(),
             open: project.root == current,
             default: registry.default == Some(project.id),
+            hue: project.hue(),
+            haystack: project.haystack(),
         })
         .collect()
 }
@@ -392,24 +444,65 @@ fn item_key(item: &Item) -> u64 {
     item.id
 }
 
-fn row(app: App, projects: Projects, item: Signal<Item>) -> impl View {
+fn row(
+    cx: &mut Cx,
+    app: App,
+    projects: Projects,
+    panel: Panel,
+    item: Signal<Item>,
+) -> impl View + use<> {
     let look = projects.look;
+    let id = item.with_untracked(cx, item_key);
+    // The Rename button, which the keyboard returns to.
+    let opener: Signal<Option<NodeId>> = cx.signal(None);
     let [open, default, edit] = [app.clone(), app.clone(), app.clone()];
     let named = move |action: &'static str| {
         bind(move |rt| item.with(rt, |i| format!("{action} project {}", i.name)))
     };
+    let title = keyed(
+        move |rt| panel.renaming.get(rt) == Some(id),
+        move |_, renaming| {
+            if renaming {
+                let app = app.clone();
+                return controls::name_editor(app, projects, panel, id, item, opener).boxed();
+            }
+            text(bind(move |rt| {
+                item.with(rt, |i| {
+                    let open = if i.open { " · Open" } else { "" };
+                    let default = if i.default { " · Default" } else { "" };
+                    format!("{}{open}{default}", i.name)
+                })
+            }))
+            .font_semibold()
+            .truncate()
+            .boxed()
+        },
+    )
+    .flex_col()
+    .items_stretch();
+    let rename = button("Rename")
+        .label(named("Rename"))
+        .bg(tone(look, |p| p.raised))
+        .on_click(move |cx, _| {
+            let name = item.with_untracked(cx, |i| i.name.clone());
+            panel.start_rename(cx, id, name);
+        });
+    let chip = text(bind(move |rt| item.with(rt, |i| i.icon.clone())))
+        .label(bind(move |rt| {
+            item.with(rt, |i| format!("{} colour {}", i.name, i.hue.name()))
+        }))
+        .bg(bind(move |rt| item.with(rt, |i| rgb(i.hue.rgb()))))
+        .text_color(rgb(0x10101a))
+        .text_center()
+        .rounded(8.0)
+        .py(6.0)
+        .w(36.0)
+        .shrink(0.0);
     vstack(
         hstack((
+            chip,
             vstack((
-                text(bind(move |rt| {
-                    item.with(rt, |i| {
-                        let open = if i.open { " · Open" } else { "" };
-                        let default = if i.default { " · Default" } else { "" };
-                        format!("{} {}{open}{default}", i.icon, i.name)
-                    })
-                }))
-                .font_semibold()
-                .truncate(),
+                title,
                 text(bind(move |rt| {
                     item.with(rt, |i| i.root.display().to_string())
                 }))
@@ -447,6 +540,16 @@ fn row(app: App, projects: Projects, item: Signal<Item>) -> impl View {
                 let (id, was) = item.with_untracked(cx, |i| (i.id, i.default));
                 projects.change(cx, &default, |r| r.set_default((!was).then_some(id)));
             }),
+            mounted(rename, move |cx, node| opener.set(cx, Some(node))),
+            button("Show folder")
+                .label(bind(move |rt| {
+                    item.with(rt, |i| format!("Show project {} in file manager", i.name))
+                }))
+                .bg(tone(look, |p| p.raised))
+                .on_click(move |cx, _| {
+                    let root = item.with_untracked(cx, |i| i.root.clone());
+                    reveal::reveal(cx, &root, projects.message);
+                }),
             button("Edit")
                 .label(named("Edit"))
                 .bg(tone(look, |p| p.raised))
@@ -461,22 +564,14 @@ fn row(app: App, projects: Projects, item: Signal<Item>) -> impl View {
                         projects.editing.set(cx, Some(id));
                         projects.name.set(cx, project.name);
                         projects.icon.set(cx, project.icon);
+                        projects.color.set(cx, project.color);
                         projects.message.set(cx, String::new());
                     }
                 }),
             button("Remove")
                 .label(named("Remove"))
                 .bg(tone(look, |p| p.raised))
-                .on_click(move |cx, _| {
-                    let id = item.with_untracked(cx, item_key);
-                    let removed = projects.change(cx, &app, |registry| {
-                        registry.remove(id);
-                        Ok(())
-                    });
-                    if removed && projects.editing.with_untracked(cx, |e| *e == Some(id)) {
-                        projects.clear_form(cx);
-                    }
-                }),
+                .on_click(move |cx, _| panel.ask_remove(cx, id)),
         ))
         .items_center()
         .gap(8.0),
@@ -506,6 +601,10 @@ fn form(app: App, projects: Projects) -> impl View {
             .on_click(move |cx, _| projects.icon.set(cx, icon.to_owned()))
     };
     let save = app.clone();
+    let swatches = std::iter::once(None)
+        .chain(Hue::ALL.map(Some))
+        .map(|hue| swatch(projects, hue))
+        .collect::<Vec<_>>();
     vstack((
         text(bind(move |rt| {
             if editing(rt) {
@@ -541,6 +640,7 @@ fn form(app: App, projects: Projects) -> impl View {
             preset(ICONS[5], ICONS[5]),
         ))
         .gap(4.0),
+        hstack(swatches).grid().grid_cols(7).gap(4.0),
         hstack((
             accented(
                 button(bind(move |rt| {
@@ -567,31 +667,72 @@ fn form(app: App, projects: Projects) -> impl View {
     .gap(8.0)
 }
 
-/// The list and its form.
+/// A choice of color in the form. `None` is the default one.
+fn swatch(projects: Projects, hue: Option<Hue>) -> impl View {
+    let name = hue.map_or("default", Hue::name);
+    let chosen = move |rt: &mut Runtime| projects.color.get(rt) == hue;
+    let swatch = button(bind(move |rt| {
+        let tick = if chosen(rt) { "✓ " } else { "" };
+        format!("{tick}{name}")
+    }))
+    .label(bind(move |rt| {
+        let selected = if chosen(rt) { ", selected" } else { "" };
+        format!("Use colour {name}{selected}")
+    }))
+    .text_size(sized(12.0))
+    .on_click(move |cx, _| projects.color.set(cx, hue));
+    match hue {
+        Some(hue) => swatch.bg(rgb(hue.rgb())).text_color(rgb(0x10101a)),
+        None => swatch.bg(tone(projects.look, |p| p.raised)),
+    }
+}
+
+/// The search, the list and its form.
 pub(super) fn panel(app: App, projects: Projects) -> impl View {
-    let look = projects.look;
-    let rows = app.clone();
-    scroll_view(
-        vstack((
-            text(AFFECTS).text_color(tone(look, |p| p.muted)),
-            text(bind(move |rt| projects.message.get(rt)))
-                .text_color(tone(look, |p| p.on_warning))
-                .bg(tone(look, |p| p.warning))
-                .hidden(bind(move |rt| projects.message.with(rt, String::is_empty))),
-            for_each(projects.items, item_key, move |_, item| {
-                row(rows.clone(), projects, item)
-            })
-            .flex_col()
-            .items_stretch(),
-            form(app, projects),
-        ))
-        .items_stretch()
-        .gap(12.0)
-        .px(20.0)
-        .pb(16.0),
-    )
-    .flex_1()
-    .min_h(0.0)
+    component(move |cx| {
+        let look = projects.look;
+        let panel = Panel::new(cx, projects);
+        let rows = app.clone();
+        let nothing = move |rt: &mut Runtime| panel.visible.with(rt, Vec::is_empty);
+        let list = scroll_view(
+            vstack((
+                text(AFFECTS).text_color(tone(look, |p| p.muted)),
+                text_field(panel.query, "Find a project by name or folder")
+                    .label("Find a project")
+                    .w_full(),
+                text(bind(move |rt| projects.message.get(rt)))
+                    .text_color(tone(look, |p| p.on_warning))
+                    .bg(tone(look, |p| p.warning))
+                    .hidden(bind(move |rt| projects.message.with(rt, String::is_empty))),
+                text(bind(move |rt| {
+                    if projects.items.with(rt, Vec::is_empty) {
+                        "No projects yet.".to_owned()
+                    } else {
+                        panel
+                            .query
+                            .with(rt, |q| format!("No projects match “{}”.", q.trim()))
+                    }
+                }))
+                .hidden(bind(move |rt| !nothing(rt))),
+                for_each(panel.visible, item_key, move |cx, item| {
+                    row(cx, rows.clone(), projects, panel, item)
+                })
+                .flex_col()
+                .items_stretch(),
+                form(app.clone(), projects),
+            ))
+            .items_stretch()
+            .gap(12.0)
+            .px(20.0)
+            .pb(16.0),
+        )
+        .flex_1()
+        .min_h(0.0);
+        vstack((list, controls::confirm_removal(app, projects, panel)))
+            .items_stretch()
+            .flex_1()
+            .min_h(0.0)
+    })
 }
 
 #[cfg(test)]
