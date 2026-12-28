@@ -9,6 +9,8 @@
 //! width and grows with its lines, and Send wraps below it. Both arrangements
 //! are the same nodes restyled, so typing never loses the caret or the focus.
 
+mod attach_drop;
+
 use std::ffi::OsStr;
 
 use crownui::ext::{Key, Keybind, Modifiers, NodeId};
@@ -166,7 +168,9 @@ pub(super) fn composer(
             }
         });
 
-        vstack((
+        let dropping = attach_drop::Dropping::new(cx);
+        let dropped = app.clone();
+        let body = vstack((
             queue::view(
                 app.clone(),
                 id,
@@ -177,6 +181,7 @@ pub(super) fn composer(
             chips::draft(app.clone(), completion),
             file_mentions::menu(app.clone(), completion),
             commands::menu(app.clone(), commands, completion),
+            dropping.status(&app),
             Built(row),
             mentions::picker(app.clone(), id, shown),
             actions(app, metrics, completion),
@@ -192,7 +197,8 @@ pub(super) fn composer(
         // Not a Tab stop: the click and shortcut only hand on to the draft.
         .focusable(false)
         .shortcut(FOCUS)
-        .on_click(move |cx, _| focus(cx, shown))
+        .on_click(move |cx, _| focus(cx, shown));
+        dropping.listen(body, dropped, id, completion)
     })
 }
 

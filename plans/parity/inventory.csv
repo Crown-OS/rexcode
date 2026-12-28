@@ -119,7 +119,7 @@ apps/zgx/ui/tests/chat_actions.test.luau,f5b2f6ff1d1d7c8149e8e0db3914f5f290f7177
 apps/zgx/ui/tests/chat_catalog_device.test.luau,0d69ab9adda6ae0cd7fc4617092069b999df45ae,pending,,
 apps/zgx/ui/tests/chat_comments.test.luau,a15d22924e463fb66929176b6def6a229f40e517,pending,,
 apps/zgx/ui/tests/chat_draft_lift.test.luau,dd449852b6a8cd6258b101efcc4a06eed41adc59,mapped,"lines 6, 28 and 37",See draft-transfer.md for text coverage and outstanding chat reference chips.
-apps/zgx/ui/tests/chat_drop.test.luau,d316419e5e180b6bd8dfa07ce2e46f136f7061e4,pending,,
+apps/zgx/ui/tests/chat_drop.test.luau,d316419e5e180b6bd8dfa07ce2e46f136f7061e4,mapped,local file drag and drop,"attach_drop tests cover URI validation, symlink containment, deduplication and draft limits. Real drag, Escape, timeout and sidebar session parity still need verification."
 apps/zgx/ui/tests/chat_find.test.luau,b6e297358106a9920060b75a5c839dd8301897ea,mapped,matches and navigation,Find controls exercised by creates_a_chat_sends_and_offers_interrupt. Jumps use rendered block measurements and line hit testing. Real layout verification and visual highlighting pending.
 apps/zgx/ui/tests/chat_fixture_host.test.luau,b02147e762fc66c6a58c99bc2b0f62d6ad197d5b,pending,,
 apps/zgx/ui/tests/chat_in_place.test.luau,28f27befbe6218204f69d4a23830267cebf5b9a5,mapped,streaming transcript rows,transcript_changes_copy_only_what_differs and six_visible_panes_follow_ten_thousand_messages_each. Motion and tool rows outstanding.
