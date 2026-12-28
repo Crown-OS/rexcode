@@ -384,7 +384,7 @@ fn links(source: &str, roots: &Roots, hide_emails: bool) -> Vec<Link> {
 }
 
 /// Shows `path` in the Files view without discarding edits.
-fn open(controller: &mut Controller, path: &str) {
+pub(super) fn open(controller: &mut Controller, path: &str) {
     // First, as this starts the files thread.
     controller.show(Screen::Files);
     let files = controller.files_mut();

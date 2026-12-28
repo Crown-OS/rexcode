@@ -4,6 +4,7 @@
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
+use super::chats::chips;
 use super::theme::tone;
 use super::{App, accented};
 use crate::Controller;
@@ -137,7 +138,32 @@ fn editor(cx: &mut Cx, app: App, id: ConversationId, name: String) -> impl View 
     let save = move |cx: &mut Cx, app: &App| app.act(cx, |c: &mut Controller| c.save_queued(id));
     let submit = app.clone();
     let click = app.clone();
+    // The files of the edited text. Its attached chats are kept apart from it.
+    let files = app.clone();
+    let place = format!(" in {name}");
+    let chips = keyed(
+        move |rt| body.with(rt, |body| chips::attached(body)),
+        move |_, paths| {
+            let edit = files.clone();
+            chips::row(
+                &files,
+                paths,
+                &place,
+                |_| false,
+                move |cx, path| {
+                    let next = body.with_untracked(cx, |body| chips::without(body, path));
+                    body.set(cx, next.clone());
+                    if let Some(controller) = edit.controller.borrow_mut().as_mut() {
+                        controller.set_queued_edit(id, next);
+                    }
+                },
+            )
+        },
+    )
+    .flex_col()
+    .items_stretch();
     vstack((
+        chips,
         text_area(body, "Queued message")
             .configure(|kind| kind.submit_on_enter(true))
             .label(format!("Text of {name}"))

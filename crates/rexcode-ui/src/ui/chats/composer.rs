@@ -21,7 +21,7 @@ use super::super::{App, accented, date_picker, queue};
 use super::commands::{self, Commands};
 use super::file_mentions::{self, Completion};
 use super::find::Find;
-use super::{elapsed, mentions};
+use super::{chips, elapsed, mentions};
 use crate::Controller;
 
 /// Gives the draft the keyboard from anywhere on the chat screen.
@@ -174,6 +174,7 @@ pub(super) fn composer(
                 move |rt| ui.chrome.with(rt, |c| c.queue.clone()),
             ),
             mentions::chips(app.clone(), id, shown),
+            chips::draft(app.clone(), completion),
             file_mentions::menu(app.clone(), completion),
             commands::menu(app.clone(), commands, completion),
             Built(row),
@@ -301,6 +302,7 @@ fn actions(app: App, metrics: Memo<Metrics>, completion: Completion) -> impl Vie
     let enter_sends = enter_sends();
     let transfer = app.clone();
     let date = app.clone();
+    let attach = app.clone();
     let interrupt = app;
     hstack((
         text(bind(move |rt| {
@@ -332,6 +334,7 @@ fn actions(app: App, metrics: Memo<Metrics>, completion: Completion) -> impl Vie
             .text_size(sized(12.0))
             .text_color(tone(ui.scheme, |p| p.muted))
             .shrink(0.0),
+        chips::add(attach, completion),
         date_button(date, completion),
         keyed(
             move |rt| ui.chrome.with(rt, |c| c.lifted),

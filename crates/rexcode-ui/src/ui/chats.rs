@@ -1,6 +1,7 @@
 //! The transcript and composer of the selected chat.
 
 mod checklist;
+pub(super) mod chips;
 mod commands;
 mod composer;
 pub(super) mod file_mentions;

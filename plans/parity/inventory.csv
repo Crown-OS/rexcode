@@ -108,7 +108,7 @@ apps/zgx/ui/tests/appearance_fonts.test.luau,24acd50d92af1dc39db7acc312d26b1085d
 apps/zgx/ui/tests/appearance_heavier_text.test.luau,c928bfcb76f8a997cb470ef76c9fbe5f39a36359,mapped,text weight,choices_apply_at_once_and_survive_a_relaunch covers weight controls. Host font comparisons pending.
 apps/zgx/ui/tests/appshots.test.luau,d8a698f8ea2553c2670722bd6a0fb7672463a6a3,pending,,
 apps/zgx/ui/tests/attached_chat_card.test.luau,c89072248875d6c71207772d064a60fc6f8c564b,mapped,sent chat reference,attaches_a_chat_sends_its_link_and_follows_it checks opening sent references. Inline chips and card appearance remain unverified.
-apps/zgx/ui/tests/attachment_mentions.test.luau,b3d6535562da37e0789124c09f04f6e74a2e7b91,pending,,
+apps/zgx/ui/tests/attachment_mentions.test.luau,b3d6535562da37e0789124c09f04f6e74a2e7b91,mapped,file link chips,tests/composer.rs a_file_is_attached_as_a_link_with_a_chip_that_removes_it and ui/chats/chips.rs only_links_written_like_mentions_are_attachments. Binary uploads pending.
 apps/zgx/ui/tests/browser_downloads.test.luau,14dfeb605a26b23ae98ad2379ef800448dff9c78,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.
 apps/zgx/ui/tests/browser_in_place.test.luau,6365d34205b9ba186694f09743d033370076b079,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.
 apps/zgx/ui/tests/browser_load_error.test.luau,f913bc6b6497739eac044b37bc29b43aeab73963,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.
@@ -223,7 +223,7 @@ apps/zgx/ui/tests/project_icon.test.luau,f2dc9698e44bcf89984cd5781d13571d376aef9
 apps/zgx/ui/tests/provider_groups.test.luau,193da2fb7db2a39a9943a8f973b9d402f1116903,pending,,
 apps/zgx/ui/tests/providers_cloud.test.luau,8984bcff15ea543241f918a19c47069fa0e26a6d,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/providers_stability.test.luau,678335384aad6e3a54a002839f9c75af721c5ad0,pending,,
-apps/zgx/ui/tests/queue_attachments.test.luau,df6e5da052bf7a5d982f667c486ea0a853ca26ae,pending,,
+apps/zgx/ui/tests/queue_attachments.test.luau,df6e5da052bf7a5d982f667c486ea0a853ca26ae,mapped,edited queue links,ui/queue.rs displays and removes project links in the edit buffer. removing_takes_every_link_to_a_path_and_keeps_the_formatting covers link removal. Uploads and side pane input pending.
 apps/zgx/ui/tests/reduce_motion.test.luau,65882ec588044ba334fd32ec8fe50d96b22f0a34,mapped,motion preference,text_size_and_reduced_motion_apply_and_are_kept. Palette opening responds. Other toolkit transitions need verification.
 apps/zgx/ui/tests/reply_images.test.luau,973b488f9f153ae9aeab24c40213dcc355820c22,pending,,
 apps/zgx/ui/tests/reply_pictures.test.luau,c9550851fb044375aee3b1ae0abf26bc8648d045,pending,,

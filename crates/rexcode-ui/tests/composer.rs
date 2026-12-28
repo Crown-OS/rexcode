@@ -189,6 +189,28 @@ fn a_file_mention_is_completed_as_a_link_without_sending() -> anyhow::Result<()>
 }
 
 #[test]
+fn a_file_is_attached_as_a_link_with_a_chip_that_removes_it() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let project = directory.path().join("project");
+    std::fs::create_dir_all(project.join("src"))?;
+    std::fs::write(project.join("src/lib.rs"), "secret contents")?;
+    let mut desktop = new_chat(directory.path(), project)?;
+
+    desktop.act(Role::Button, "Attach file", &UiAction::Click)?;
+    wait_for(&mut desktop, "Mention src/lib.rs")?;
+    desktop.press("Enter")?;
+    assert!(desktop.shows("Open attached file src/lib.rs"));
+    assert!(desktop.shows("No messages yet."));
+
+    let remove = "Remove attached file src/lib.rs";
+    desktop.act(Role::Button, remove, &UiAction::Click)?;
+    assert!(!desktop.shows("attached file"));
+    assert!(!desktop.shows("character"));
+    assert!(desktop.focused()?);
+    Ok(())
+}
+
+#[test]
 fn escape_keeps_the_file_list_away_until_another_mention() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut desktop = new_chat(directory.path(), directory.path().to_owned())?;
