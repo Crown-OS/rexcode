@@ -140,7 +140,13 @@ fn patch(runtime: &mut Runtime, entries: Signal<Vec<Entry>>, tail: &Message) -> 
     if shown {
         entries.update(runtime, |rows| {
             if let Some(last) = rows.last_mut() {
-                last.text.clone_from(&tail.text);
+                // Only same-ID AssistantDelta events enter this path. No
+                // snapshot or edit can replace the prefix between frames.
+                if let Some(added) = tail.text.get(last.text.len()..) {
+                    last.text.push_str(added);
+                } else {
+                    last.text.clone_from(&tail.text);
+                }
             }
         });
     }

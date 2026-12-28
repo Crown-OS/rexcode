@@ -312,7 +312,7 @@ where
             if app.ui.close_prompt.with_untracked(cx, |asked| *asked) {
                 controller.files_mut().hold_autosave();
             }
-            let tick = controller.tick();
+            let tick = controller.tick_display(ticks);
             app.update_elapsed(cx, controller);
             // Streamed text skips `publish`, but is activity all the same.
             if ticks.is_multiple_of(AGE_TICKS) {

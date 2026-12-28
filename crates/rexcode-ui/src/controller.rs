@@ -29,6 +29,7 @@ pub struct Controller {
     tail_only: bool,
     /// The chats whose final message grew in the last tick.
     streamed: Vec<ConversationId>,
+    pending_frames: Vec<ConversationId>,
     run_path: Option<OsString>,
     dashboard: Dashboard,
     error: Option<String>,
@@ -142,6 +143,7 @@ impl Controller {
             draft_warned: false,
             tail_only: false,
             streamed: Vec::new(),
+            pending_frames: Vec::new(),
             stored: archived.clone(),
             archived,
             writes: VecDeque::new(),
@@ -492,6 +494,25 @@ impl Controller {
         self.dashboard = Dashboard::load(self.run_path.clone());
     }
 
+    /// Apply all daemon events immediately. Only the display of a large
+    /// growing reply can wait, for at most three scheduler intervals.
+    /// A completed turn or any non-delta change flushes the complete model.
+    pub(crate) fn tick_display(&mut self, tick: u32) -> bool {
+        let changed = self.tick();
+        if self.streamed().is_none() {
+            self.pending_frames.clear();
+            return changed;
+        }
+        let model = &self.model;
+        batch_frames(tick, &mut self.streamed, &mut self.pending_frames, |id| {
+            model
+                .conversation(id)
+                .and_then(|c| c.tail())
+                .is_some_and(|m| m.text.len() >= 64 * 1024)
+        });
+        !self.streamed.is_empty()
+    }
+
     /// Applies finished requests and starts due subscriptions. Returns whether
     /// anything arrived, though it may not have changed what is shown.
     pub fn tick(&mut self) -> bool {
@@ -600,5 +621,52 @@ impl Controller {
                 Err(error) => self.error = Some(format!("{error:#}")),
             }
         }
+    }
+}
+
+/// Keep IDs alone between frames. The latest text is always in the model.
+fn batch_frames(
+    tick: u32,
+    ready: &mut Vec<ConversationId>,
+    pending: &mut Vec<ConversationId>,
+    large: impl Fn(ConversationId) -> bool,
+) {
+    if tick.is_multiple_of(4) {
+        for id in pending.drain(..) {
+            if !ready.contains(&id) {
+                ready.push(id);
+            }
+        }
+    } else {
+        ready.retain(|id| {
+            if !large(*id) {
+                return true;
+            }
+            if !pending.contains(id) {
+                pending.push(*id);
+            }
+            false
+        });
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+    #[test]
+    fn a_quiet_stream_flushes_without_delaying_short_replies() {
+        let big = ConversationId::new(std::num::NonZeroU128::MIN);
+        let small = ConversationId::new(std::num::NonZeroU128::MAX);
+        let mut pending = Vec::new();
+        for tick in 1..=3 {
+            let mut ready = vec![big, small];
+            batch_frames(tick, &mut ready, &mut pending, |id| id == big);
+            assert_eq!(ready, [small]);
+            assert_eq!(pending, [big]);
+        }
+        let mut ready = Vec::new();
+        batch_frames(4, &mut ready, &mut pending, |_| true);
+        assert_eq!(ready, [big]);
+        assert!(pending.is_empty());
     }
 }
