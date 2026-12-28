@@ -1,6 +1,9 @@
 # rexcode-ui
 
-The `rexcode` desktop: a dashboard (the default) and chats, in light or dark, on CrownUI.
+The CrownUI desktop opens a project workspace. Fresh workspaces start in dark
+mode. Saved appearance settings take precedence. Use the **···** menu or the
+settings gear for Dashboard, Bots, Files and preferences. Launch with
+`rexcode --classic` to open the original dashboard layout.
 
 ## Build from the repository root
 
@@ -16,7 +19,13 @@ CLI conversations appear only if linked by a task.
 
 ## Chat workspace
 
-Use **New chat** to start a conversation. Filter the sidebar by title or
+Choose **New chat** or press Ctrl+N. Type the first message and send it to
+create a chat titled from its first line. Until you send, this initial draft
+lives only in the window. To pick a provider and name the chat explicitly,
+click the agent below the editor or press Ctrl+Shift+N. In an open chat,
+press **+** for attachments and draft actions.
+
+In the full sidebar, filter by title or
 choose **Show archived** to restore a chat. Archiving only hides a chat
 locally. It leaves the conversation and any running turn on the daemon.
 Use **Move draft** in one chat and **Insert draft** in another to append
@@ -97,6 +106,7 @@ extraction, scheduling or unattended execution.
 | Shortcut | Action |
 | --- | --- |
 | F1 | Toggle shortcut help |
+| Ctrl+N | Open the workspace composer |
 | Ctrl+Shift+N | Name and create a chat |
 | Alt+1 through Alt+5 | Switch to Dashboard, Chats, Files, Terminal or MCP |
 | Alt+Up / Down | Step through the filtered chat list |

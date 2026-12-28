@@ -7,7 +7,7 @@ apps/zgx/ui/boundary_fixture.luau,5c67d492c07853d9faf003ce0b0ca5a2b27537c6,pendi
 apps/zgx/ui/browser_fixture.luau,79adc8c257e4c2d8656011c590f83f48828ff001,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.
 apps/zgx/ui/cargo_fixture.luau,53e2cc4ec7f88a4ec824b8c8c326e976433f5714,pending,,
 apps/zgx/ui/chart_fixture.luau,2ef4830e92e7fffe75c2d134447525ba47c9621b,mapped,line and bar charts,chart.rs covers validation and axis bounds. Other chart types render as source.
-apps/zgx/ui/chat_fixture.luau,144851581f690c85091928e3049855bfc8562b27,pending,,
+apps/zgx/ui/chat_fixture.luau,144851581f690c85091928e3049855bfc8562b27,mapped,conversation workspace,tests/panel_fit.rs workspace_submits_the_first_message_and_returns_to_a_clean_editor checks the active toolbar and new chat. Provider catalog and effort controls remain incomplete.
 apps/zgx/ui/chimes_fixture.luau,b861df993d1a0a6e2cbf6adb8bc43ee93c1d92fc,mapped,notification controls,chimes_player_never_blocks_and_silence_drops_waiting and chimes_disabled_never_ring_or_replay. System sound theme playback pending.
 apps/zgx/ui/command_palette_order_fixture.luau,e0a43812b23f310f4d71bd8a9c79580981ce1bcd,mapped,search destinations,Ctrl+K semantic tests and search ranking. Other command categories pending.
 apps/zgx/ui/composer_count_fixture.luau,ac03c599f418fe8a0024d281e095643bbaeb1bc8,pending,,
@@ -75,7 +75,7 @@ apps/zgx/ui/running_tray_fixture.luau,1b6cb74a1d2ed1968a616c6aa6e5a73285d54890,m
 apps/zgx/ui/scroll_torture_fixture.luau,d53790c110391560f9b0a35e110d6cd8393e4133,pending,,
 apps/zgx/ui/segmented_fixture.luau,8e24f11bb4c6700d39dd6bb23f3b3c076ad7e8f6,pending,,
 apps/zgx/ui/sent_pictures_fixture.luau,705d666b68eca00c6cb2185c1738ce83e994add0,pending,,
-apps/zgx/ui/shell_fixture.luau,5139c2bd8b01f1455b3b8953486fe61ecc09d096,pending,,
+apps/zgx/ui/shell_fixture.luau,5139c2bd8b01f1455b3b8953486fe61ecc09d096,mapped,project workspace,tests/panel_fit.rs workspace_keeps_the_composer_in_bounds_and_opens_tools covers multiple widths and navigation. Provider marks and platform controls still differ. Full visual matrix outstanding.
 apps/zgx/ui/sidebar_defaults_fixture.luau,b5053ea889ebcf8d63f6481d6fafba43af678244,mapped,saved chat grouping,sidebar_defaults.rs tests the saved view. grouped.rs groups_follow_the_project_list_with_unassigned_chats_last. Remote device grouping pending.
 apps/zgx/ui/sidebar_fixture.luau,737437713be3bc4724b4b65070b65757bc6d99b6,mapped,activity rows,tests/sidebar.rs and tests/ages.rs. Group layout comparison pending.
 apps/zgx/ui/table_fixture.luau,5f0756aeab810ff8cfeff4bb9fb85b99ad8ce89d,mapped,header and escaped pipes,reads_tables_and_leaves_lone_pipes_alone. Tables use equal columns. Scrolling and sizing comparisons pending.

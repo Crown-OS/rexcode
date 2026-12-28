@@ -271,8 +271,10 @@ fn matches(files: &Files, query: &str) -> Vec<String> {
 
 /// The state of one composer's completion.
 #[derive(Clone, Copy)]
-pub(super) struct Completion {
-    id: ConversationId,
+pub(in crate::ui) struct Completion {
+    /// None for the workspace draft before a conversation exists.
+    id: Option<ConversationId>,
+    draft: Signal<String>,
     /// Whether the draft has the keyboard.
     focused: Signal<bool>,
     /// Unknown after anything that moves the caret without editing.
@@ -282,16 +284,28 @@ pub(super) struct Completion {
     /// `None` while scanning.
     files: Signal<Option<Rc<Files>>>,
     /// Changes to build the text area again, which puts its caret at the end.
-    pub(super) generation: Signal<u64>,
+    pub(in crate::ui) generation: Signal<u64>,
 }
 
 impl Completion {
     pub(super) fn new(cx: &mut Cx, app: &App, id: ConversationId) -> Self {
-        let draft = app.ui.draft;
+        Self::for_draft(cx, app, Some(id), app.ui.draft)
+    }
+
+    pub(in crate::ui) fn first(cx: &mut Cx, app: &App) -> Self {
+        Self::for_draft(cx, app, None, app.ui.first_prompt)
+    }
+
+    fn for_draft(
+        cx: &mut Cx,
+        app: &App,
+        id: Option<ConversationId>,
+        draft: Signal<String>,
+    ) -> Self {
         let memory = app.mentions.clone();
         let mut last = draft.with_untracked(cx, String::clone);
-        let kept = memory
-            .get(id)
+        let kept = id
+            .and_then(|id| memory.get(id))
             .filter(|&at| last.as_bytes().get(at) == Some(&b'@'));
         let caret = cx.signal(None);
         let dismissed = cx.signal(kept);
@@ -304,7 +318,7 @@ impl Completion {
             let ours = controller.try_borrow().is_ok_and(|controller| {
                 controller
                     .as_ref()
-                    .is_some_and(|c| c.model().selected() == Some(id))
+                    .is_some_and(|c| c.model().selected() == id)
             });
             if !ours {
                 return;
@@ -314,7 +328,9 @@ impl Completion {
             let kept = dismissed
                 .with_untracked(rt, |at| *at)
                 .and_then(|at| moved(at, edit, &last));
-            memory.set(id, kept);
+            if let Some(id) = id {
+                memory.set(id, kept);
+            }
             dismissed.set(rt, kept);
             caret.set(rt, Some(edit.new_end));
         });
@@ -325,6 +341,7 @@ impl Completion {
         });
         Self {
             id,
+            draft,
             focused: cx.signal(false),
             caret,
             dismissed,
@@ -335,7 +352,7 @@ impl Completion {
     }
 
     /// Follows the focus and caret of a text area showing the draft.
-    pub(super) fn watch<K: crownui::ext::Kind>(self, field: Element<K>) -> Element<K> {
+    pub(in crate::ui) fn watch<K: crownui::ext::Kind>(self, field: Element<K>) -> Element<K> {
         field
             .on_focus(move |cx, _| self.focused.set(cx, true))
             .on_blur(move |cx, _| self.focused.set(cx, false))
@@ -364,7 +381,7 @@ impl Completion {
     }
 
     /// Call when a press in the text may have moved the caret.
-    pub(super) fn clicked(self, cx: &mut Cx) {
+    pub(in crate::ui) fn clicked(self, cx: &mut Cx) {
         self.caret.set(cx, None);
     }
 
@@ -441,7 +458,7 @@ fn accept(cx: &mut Cx, app: &App, completion: Completion, path: &str) {
     let Some(token) = completion.token.with(cx, Clone::clone) else {
         return;
     };
-    let draft = app.ui.draft.get(cx);
+    let draft = completion.draft.get(cx);
     if !draft
         .get(token.start..token.end)
         .and_then(|s| s.strip_prefix('@'))
@@ -450,13 +467,21 @@ fn accept(cx: &mut Cx, app: &App, completion: Completion, path: &str) {
         return;
     }
     let next = complete(&draft, &token, path);
-    app.act(cx, |controller| controller.set_draft(next));
+    if let Some(id) = completion.id {
+        app.act(cx, |controller| {
+            if controller.model().selected() == Some(id) {
+                controller.set_draft(next);
+            }
+        });
+    } else {
+        completion.draft.set(cx, next);
+    }
     completion.generation.update(cx, |g| *g = g.wrapping_add(1));
 }
 
 /// The list itself. While it is open, its shortcuts come before the text area's
 /// own keys.
-pub(super) fn menu(app: App, completion: Completion) -> impl View {
+pub(in crate::ui) fn menu(app: App, completion: Completion) -> impl View {
     component(move |cx| {
         let files = completion.files;
         let running = Scan::default();
@@ -528,7 +553,9 @@ fn panel(
             move |cx, event| {
                 event.stop_propagation();
                 let start = completion.token.with(cx, |t| t.as_ref().map(|t| t.start));
-                memory.set(completion.id, start);
+                if let Some(id) = completion.id {
+                    memory.set(id, start);
+                }
                 completion.dismissed.set(cx, start);
             }
         });

@@ -3,11 +3,12 @@
 mod checklist;
 pub(super) mod chips;
 mod commands;
-mod composer;
+pub(super) mod composer;
 pub(super) mod file_mentions;
 mod find;
 mod list_break;
 pub(super) mod mentions;
+mod message;
 mod opening;
 mod pictures;
 mod reply;
@@ -225,7 +226,7 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
     })
     .flex_1()
     .min_h(0.0)
-    .px(20.0);
+    .px(if ui.workspace { 33.0 } else { 20.0 });
     let transcript = place.watch(list);
 
     let agent = cx.signal(String::new());
@@ -350,6 +351,34 @@ fn entry(
     let linked = (!references.is_empty()).then(|| mentions::cards(app.clone(), references));
     let answer =
         (speaker != Speaker::Notice).then(|| reply::button_for(app.clone(), item, replies));
+    let workspace = ui.workspace;
+    let body = if speaker == Speaker::Assistant {
+        vstack((
+            super::markdown::reply(cx, item, ui.scheme, find.text_hook(key)),
+            pictures.reply(cx, key, item),
+            super::file_links::view(cx, app, item),
+        ))
+        .items_stretch()
+        .boxed()
+    } else {
+        let hook = find.text_hook(key);
+        let plain = text(bind(move |rt| {
+            item.with(rt, |entry| match body_len {
+                Some(len) => entry.text.get(..len).unwrap_or(&entry.text).to_owned(),
+                None => entry.text.clone(),
+            })
+        }));
+        let plain = if workspace {
+            plain.text_size(sized(15.0)).leading(1.6)
+        } else {
+            plain.leading(1.4)
+        };
+        mounted(plain, move |cx, node| hook(cx, (0, 0), node)).boxed()
+    };
+    if workspace {
+        let extras = (sent, linked, restore, answer);
+        return message::row(ui.scheme, find, key, speaker, body, extras).boxed();
+    }
     let (left, right) = match speaker {
         Speaker::You => (64.0, 0.0),
         Speaker::Assistant | Speaker::Notice => (0.0, 64.0),
@@ -361,24 +390,7 @@ fn entry(
                     .text_size(sized(11.0))
                     .font_semibold()
                     .text_color(tone(ui.scheme, |p| p.muted)),
-                if speaker == Speaker::Assistant {
-                    vstack((
-                        super::markdown::reply(cx, item, ui.scheme, find.text_hook(key)),
-                        pictures.reply(cx, key, item),
-                        super::file_links::view(cx, app, item),
-                    ))
-                    .items_stretch()
-                    .boxed()
-                } else {
-                    let hook = find.text_hook(key);
-                    let plain = text(bind(move |rt| {
-                        item.with(rt, |entry| match body_len {
-                            Some(len) => entry.text.get(..len).unwrap_or(&entry.text).to_owned(),
-                            None => entry.text.clone(),
-                        })
-                    }));
-                    mounted(plain.leading(1.4), move |cx, node| hook(cx, (0, 0), node)).boxed()
-                },
+                body,
                 sent,
                 linked,
                 restore,
@@ -407,6 +419,7 @@ fn entry(
     )
     .items_center()
     .pb(10.0)
+    .boxed()
 }
 
 /// Retry or discard a submission that has no receipt.

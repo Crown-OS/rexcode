@@ -41,7 +41,7 @@ struct Found {
     git: (Head, bool),
 }
 
-pub(super) fn view(app: App) -> impl View {
+pub(in crate::ui) fn view(app: App) -> impl View {
     let chrome = app.ui.chrome;
     let controller = app.controller.clone();
     keyed(
@@ -69,7 +69,7 @@ pub(super) fn view(app: App) -> impl View {
     )
     .flex_col()
     .items_stretch()
-    .shrink(0.0)
+    .min_w(0.0)
 }
 
 fn row(cx: &mut Cx, app: App, project: Project) -> impl View + use<> {
@@ -79,6 +79,43 @@ fn row(cx: &mut Cx, app: App, project: Project) -> impl View + use<> {
     match start(root) {
         Some(receiver) => wait(cx, receiver, found, Instant::now() + TIMEOUT),
         None => found.set(cx, Some(unavailable())),
+    }
+
+    if ui.workspace {
+        return hstack((
+            crownui::kit::icon_colored(crownui::kit::icons::GIT_BRANCH, 1.6, |t| t.text.icon_muted)
+                .size(12.0),
+            text(bind(move |rt| {
+                found.with(rt, |state| {
+                    let project = name
+                        .as_deref()
+                        .or_else(|| state.as_ref()?.folder.as_deref())
+                        .unwrap_or("this folder");
+                    let branch = match state.as_ref().map(|s| &s.git.0) {
+                        Some(Head::Branch(name) | Head::Detached(name)) => name.as_str(),
+                        Some(Head::NoRepository) => "No ref",
+                        Some(Head::Unavailable) => "Unavailable",
+                        None => "…",
+                    };
+                    format!("Local  ›  {project}  ›  {branch}")
+                })
+            }))
+            .truncate()
+            .min_w(0.0)
+            .text_size(sized(12.0))
+            .text_color(tone(ui.scheme, |p| p.tertiary)),
+        ))
+        .items_center()
+        .gap(8.0)
+        .min_w(0.0)
+        .role(Role::Button)
+        .label("Open Files")
+        .focusable(true)
+        .on_click(move |cx, event| {
+            event.stop_propagation();
+            app.act(cx, |controller| controller.show(Screen::Files));
+        })
+        .boxed();
     }
 
     hstack((
@@ -116,6 +153,7 @@ fn row(cx: &mut Cx, app: App, project: Project) -> impl View + use<> {
     .gap(8.0)
     .min_w(0.0)
     .overflow_hidden()
+    .boxed()
 }
 
 fn describe(git: Option<&(Head, bool)>) -> String {

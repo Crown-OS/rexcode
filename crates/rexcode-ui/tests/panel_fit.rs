@@ -160,6 +160,11 @@ impl Desktop {
         Ok(())
     }
 
+    fn shortcut(&mut self, key: &str) -> anyhow::Result<()> {
+        let keybind = key.parse().map_err(|error| anyhow!("{error:?}"))?;
+        self.act(Role::TextField, "Message", &UiAction::PressKey { keybind })
+    }
+
     fn click(&mut self, name: &str) -> anyhow::Result<()> {
         self.act(Role::Button, name, &UiAction::Click)
     }
@@ -323,7 +328,16 @@ fn workspace_submits_the_first_message_and_returns_to_a_clean_editor() -> anyhow
     )?;
     desktop.click("Send message")?;
     ensure!(!desktop.has(Role::Group, "New chat composer"));
-    desktop.click("New chat")?;
+    ensure!(desktop.has(Role::Button, "Send"));
+    ensure!(desktop.has(Role::Button, "Open Files"));
+    ensure!(!desktop.has(Role::Button, "Attach chat"));
+    ensure!(!desktop.has(Role::Button, "Move draft"));
+    desktop.click("More actions")?;
+    ensure!(desktop.has(Role::Button, "Move draft"));
+    ensure!(desktop.has(Role::Button, "Attach chat"));
+    desktop.click("More actions")?;
+    ensure!(!desktop.has(Role::Button, "Move draft"));
+    desktop.shortcut("Ctrl+N")?;
     ensure!(desktop.has(Role::Group, "New chat composer"));
     ensure!(
         desktop
@@ -332,5 +346,42 @@ fn workspace_submits_the_first_message_and_returns_to_a_clean_editor() -> anyhow
             .1
             .is_empty()
     );
+    Ok(())
+}
+
+#[test]
+fn workspace_opens_file_search_before_creating_a_chat() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::workspace(directory.path(), 960.)?;
+    desktop.act(Role::TextField, "Message", &UiAction::Focus)?;
+    desktop.act(
+        Role::TextField,
+        "Message",
+        &UiAction::TypeText {
+            text: "Check @lib".into(),
+        },
+    )?;
+    ensure!(desktop.has(Role::Group, "File mentions"));
+    desktop.click("Dismiss file list")?;
+    ensure!(!desktop.has(Role::Group, "File mentions"));
+    ensure!(
+        desktop
+            .find(Role::TextField, "Message")
+            .context("missing editor")?
+            .1
+            == "Check @lib"
+    );
+    Ok(())
+}
+
+#[test]
+fn workspace_shortcuts_reach_search_and_the_named_chat_dialog() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::workspace(directory.path(), 960.)?;
+    desktop.shortcut("Ctrl+K")?;
+    ensure!(desktop.has(Role::TextField, "Search chats and screens"));
+    desktop.click("Close search")?;
+    desktop.shortcut("Ctrl+Shift+N")?;
+    ensure!(desktop.has(Role::TextField, "Title for the new chat"));
     Ok(())
 }

@@ -223,18 +223,31 @@ pub(super) fn view(app: App) -> impl View {
                     .boxed(),
             );
         }
-        let new = app.clone();
+        if app.ui.workspace {
+            let new = app.clone();
+            unseen.push(
+                button("Start blank chat")
+                    .shortcut(Keybind {
+                        key: Key::Character('n'),
+                        modifiers: Modifiers {
+                            ctrl_key: true,
+                            ..Modifiers::NONE
+                        },
+                    })
+                    .on_click(move |cx, _| {
+                        jumps.release(cx);
+                        super::workspace::blank(cx, &new);
+                    })
+                    .boxed(),
+            );
+        }
         unseen.push(
             button("Name a new chat")
                 .shortcut(NEW_CHAT)
                 .on_click(move |cx, _| {
                     // The dialog takes the release of Ctrl.
                     jumps.release(cx);
-                    if new.ui.workspace {
-                        super::workspace::blank(cx, &new);
-                    } else {
-                        naming.set(cx, true);
-                    }
+                    naming.set(cx, true);
                 })
                 .boxed(),
         );

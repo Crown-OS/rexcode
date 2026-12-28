@@ -114,7 +114,22 @@ pub(super) fn button_for(app: App, item: Signal<Entry>, rebuild: Signal<u32>) ->
     button("Reply")
         .self_start()
         .text_size(sized(11.0))
-        .bg(tone(ui.scheme, |p| p.raised))
+        .bg(tone(
+            ui.scheme,
+            if ui.workspace {
+                |p| p.surface
+            } else {
+                |p| p.raised
+            },
+        ))
+        .text_color(tone(
+            ui.scheme,
+            if ui.workspace {
+                |p| p.muted
+            } else {
+                |p| p.text
+            },
+        ))
         .disabled(bind(sending(ui)))
         .when_disabled(|style| style.opacity(0.45))
         .on_click(move |cx, event| {

@@ -10,11 +10,12 @@
 //! are the same nodes restyled, so typing never loses the caret or the focus.
 
 mod attach_drop;
-mod place;
+pub(in crate::ui) mod place;
 
 use std::ffi::OsStr;
 
 use crownui::ext::{Key, Keybind, Modifiers, NodeId};
+use crownui::kit::{icon_colored, icons};
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
@@ -51,6 +52,11 @@ const BESIDE: f32 = 90.0;
 /// How much shorter than the room a line must get to become compact again.
 const HYSTERESIS: f32 = 32.0;
 
+/// The workspace card's widest, shortest and corner radius.
+const MAX_WIDTH: f32 = 660.0;
+const MIN_HEIGHT: f32 = 120.0;
+const CORNER: f32 = 26.0;
+/// Lucide glyph bodies.
 /// The size of a draft.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Metrics {
@@ -152,15 +158,23 @@ pub(super) fn composer(
         .flex_1()
         .h(bind(move |rt| place(rt).0))
         .min_w(bind(move |rt| place(rt).1));
+        let workspace = ui.workspace;
+        // Whether the workspace composer shows its auxiliary buttons.
+        let more = cx.signal(false);
         // Built ahead of its containers, to observe its width.
-        let row = cx.build(
-            hstack((field, send_button(app.clone(), follow, commands)))
-                .flex_wrap()
-                .items_end()
-                .justify_end()
-                .gap(8.0)
-                .min_w(0.0),
-        );
+        let row = if workspace {
+            // The field has a line of its own, above the buttons.
+            cx.build(hstack((field,)).min_w(0.0))
+        } else {
+            cx.build(
+                hstack((field, send_button(app.clone(), follow, commands)))
+                    .flex_wrap()
+                    .items_end()
+                    .justify_end()
+                    .gap(8.0)
+                    .min_w(0.0),
+            )
+        };
         let size = cx.observe_size(row);
         cx.effect(move |rt| {
             let next = size.get(rt).width;
@@ -171,8 +185,54 @@ pub(super) fn composer(
 
         let dropping = attach_drop::Dropping::new(cx);
         let dropped = app.clone();
+        // The field, and in the workspace the card around it and its buttons.
+        let (input, footer) = if workspace {
+            let card = vstack((
+                Built(row),
+                spacer(),
+                toolbar(app.clone(), follow, commands, more),
+            ))
+            .items_stretch()
+            .gap(8.0)
+            .w_full()
+            .max_w(MAX_WIDTH)
+            .min_h(MIN_HEIGHT)
+            .self_center()
+            .p(10.0)
+            .rounded(CORNER)
+            .border(1.0)
+            .border_color(tone(ui.scheme, |p| p.composer_edge))
+            .bg(tone(ui.scheme, |p| p.composer));
+            let aux = app.clone();
+            let footer = keyed(
+                move |rt| more.get(rt),
+                move |_, open| {
+                    if open {
+                        actions(aux.clone(), metrics, completion, true).boxed()
+                    } else {
+                        hstack((place::view(aux.clone()), spacer(), status(aux.clone())))
+                            .items_center()
+                            .px(16.0)
+                            .gap(8.0)
+                            .min_w(0.0)
+                            .boxed()
+                    }
+                },
+            )
+            .flex_col()
+            .items_stretch()
+            .w_full()
+            .max_w(MAX_WIDTH)
+            .self_center();
+            (card.boxed(), footer.boxed())
+        } else {
+            (
+                Built(row).boxed(),
+                actions(app.clone(), metrics, completion, false).boxed(),
+            )
+        };
         let body = vstack((
-            place::view(app.clone()),
+            (!workspace).then(|| place::view(app.clone())),
             queue::view(
                 app.clone(),
                 id,
@@ -184,15 +244,27 @@ pub(super) fn composer(
             file_mentions::menu(app.clone(), completion),
             commands::menu(app.clone(), commands, completion),
             dropping.status(&app),
-            Built(row),
-            mentions::picker(app.clone(), id, shown),
-            actions(app, metrics, completion),
+            input,
+            {
+                let picker = app.clone();
+                keyed(
+                    move |rt| !workspace || more.get(rt),
+                    move |_, open| {
+                        if open {
+                            mentions::picker(picker.clone(), id, shown).boxed()
+                        } else {
+                            vstack(()).display_none().boxed()
+                        }
+                    },
+                )
+            },
+            footer,
         ))
         .role(Role::Group)
         .label("Composer")
         .items_stretch()
         .gap(8.0)
-        .px(20.0)
+        .px(if workspace { 33.0 } else { 20.0 })
         .pt(8.0)
         .pb(16.0)
         .shrink(0.0)
@@ -242,15 +314,24 @@ fn draft(
     let ui = app.ui;
     let edit = app.clone();
     let enter_sends = enter_sends();
-    text_area(ui.draft, "Message the assistant")
+    let workspace = ui.workspace;
+    let (hint, size) = field_text(workspace);
+    text_area(ui.draft, hint)
         .configure(move |kind| {
             kind.submit_on_enter(enter_sends);
             kind.line_break(super::list_break::newline);
         })
         .label("Message")
-        .text_size(sized(14.0))
-        .bg(tone(ui.scheme, |p| p.surface))
-        .border(1.0)
+        .text_size(sized(size))
+        .bg(tone(
+            ui.scheme,
+            if workspace {
+                |p| p.composer
+            } else {
+                |p| p.surface
+            },
+        ))
+        .border(if workspace { 0.0 } else { 1.0 })
         .border_color(tone(ui.scheme, |p| p.border))
         .on_input(move |cx, _| {
             let draft = ui.draft.get(cx);
@@ -293,6 +374,104 @@ fn send_button(app: App, follow: Signal<bool>, commands: Commands) -> impl View 
     })
 }
 
+/// The field's placeholder and text size.
+fn field_text(workspace: bool) -> (&'static str, f32) {
+    if workspace {
+        ("Ask anything, @ to mention…", 15.0)
+    } else {
+        ("Message the assistant", 14.0)
+    }
+}
+
+/// The workspace card's bottom row: more actions on the left, stop while there
+/// is something to stop, and send on the right.
+fn toolbar(app: App, follow: Signal<bool>, commands: Commands, more: Signal<bool>) -> impl View {
+    let ui = app.ui;
+    let stop = app.clone();
+    hstack((
+        hstack(icon_colored(icons::PLUS, 1.8, |t| t.text.icon_muted).size(16.0))
+            .role(Role::Button)
+            .label("More actions")
+            .focusable(true)
+            .size(28.0)
+            .rounded(14.0)
+            .items_center()
+            .justify_center()
+            .bg(tone(ui.scheme, |p| p.border))
+            .on_click(move |cx, event| {
+                event.stop_propagation();
+                more.update(cx, |open| *open = !*open);
+            }),
+        spacer(),
+        keyed(
+            move |rt| ui.chrome.with(rt, |c| c.can_interrupt),
+            move |_, can| {
+                if can {
+                    interrupt_button(stop.clone()).boxed()
+                } else {
+                    vstack(()).display_none().boxed()
+                }
+            },
+        ),
+        hstack(icon_colored(icons::ARROW_UP, 1.8, |_| rgb(0x18181a)).size(16.0))
+            .role(Role::Button)
+            .focusable(true)
+            .size(28.0)
+            .rounded(14.0)
+            .items_center()
+            .justify_center()
+            .label(bind(move |rt| {
+                ui.chrome
+                    .with(rt, |c| if c.queues { "Queue" } else { "Send" }.to_owned())
+            }))
+            .bg(bind(move |rt| {
+                ui.chrome.with(rt, |c| {
+                    if c.can_send {
+                        rgb(0xd6bbee)
+                    } else {
+                        rgb(0x636365)
+                    }
+                })
+            }))
+            .disabled(bind(move |rt| !ui.chrome.with(rt, |c| c.can_send)))
+            .on_click(move |cx, event| {
+                event.stop_propagation();
+                send(cx, &app, follow, commands);
+            }),
+    ))
+    .items_center()
+    .gap(8.0)
+}
+
+fn interrupt_button(app: App) -> impl View {
+    let ui = app.ui;
+    button("Interrupt")
+        .bg(tone(ui.scheme, |p| p.raised))
+        .disabled(bind(move |rt| !ui.chrome.with(rt, |c| c.can_interrupt)))
+        .when_disabled(|style| style.opacity(0.45))
+        .on_click(move |cx, event| {
+            event.stop_propagation();
+            app.act(cx, Controller::interrupt);
+        })
+}
+
+/// What the chat is doing, shown under the card while the actions are away.
+fn status(app: App) -> impl View {
+    let ui = app.ui;
+    text(bind(move |rt| {
+        let running = ui.elapsed.get(rt);
+        ui.chrome.with(rt, |c| match running {
+            _ if c.activity.is_empty() => String::new(),
+            Some(seconds) if !c.sending => format!("{} {}", c.activity, elapsed(seconds)),
+            _ => c.activity.to_owned(),
+        })
+    }))
+    .text_size(sized(12.0))
+    .text_color(tone(ui.scheme, |p| p.tertiary))
+    .truncate()
+    .min_w(0.0)
+}
+
 /// Writes a picked date at the end of the draft and hands the keyboard back.
 fn date_button(app: App, completion: Completion) -> impl View {
     let scheme = app.ui.scheme;
@@ -308,7 +487,8 @@ fn date_button(app: App, completion: Completion) -> impl View {
 }
 
 /// The status line, the draft's count and the other buttons.
-fn actions(app: App, metrics: Memo<Metrics>, completion: Completion) -> impl View {
+/// In the workspace, Interrupt is on the card instead.
+fn actions(app: App, metrics: Memo<Metrics>, completion: Completion, workspace: bool) -> impl View {
     let ui = app.ui;
     let enter_sends = enter_sends();
     let transfer = app.clone();
@@ -366,14 +546,11 @@ fn actions(app: App, metrics: Memo<Metrics>, completion: Completion) -> impl Vie
                     })
             },
         ),
-        button("Interrupt")
-            .bg(tone(ui.scheme, |p| p.raised))
-            .disabled(bind(move |rt| !ui.chrome.with(rt, |c| c.can_interrupt)))
-            .when_disabled(|style| style.opacity(0.45))
-            .on_click(move |cx, event| {
-                event.stop_propagation();
-                interrupt.act(cx, Controller::interrupt);
-            }),
+        if workspace {
+            vstack(()).display_none().boxed()
+        } else {
+            interrupt_button(interrupt).boxed()
+        },
     ))
     .items_center()
     .gap(8.0)
@@ -430,6 +607,12 @@ mod tests {
         assert!(!composer_layout(line(0), 1.0, true));
         assert!(composer_layout(line(5), 0.0, true));
         assert!(!composer_layout(line(5), 0.0, false));
+    }
+
+    #[test]
+    fn only_the_workspace_field_asks_anything() {
+        assert_eq!(field_text(true), ("Ask anything, @ to mention…", 15.0));
+        assert_eq!(field_text(false), ("Message the assistant", 14.0));
     }
 
     #[test]

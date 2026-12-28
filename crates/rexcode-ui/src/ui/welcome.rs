@@ -9,7 +9,10 @@ use crownui::ext::NodeId;
 use crownui::kit::{icon_colored, icons};
 use crownui::prelude::*;
 
-use super::chats::chips;
+use super::chats::{
+    chips,
+    file_mentions::{self, Completion},
+};
 use super::theme::typography::sized;
 use super::theme::{Look, palette, tone};
 use super::{App, set};
@@ -109,29 +112,36 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
         let ui = app.ui;
         let shown = cx.signal(Context::default());
         let source = app.clone();
+        let mut loaded = None;
         cx.effect(move |rt| {
-            // Connecting, switching projects and errors all change these.
+            // Read saved choices once per project or after closing the picker.
             ui.chrome.with(rt, |_| ());
-            ui.files_version.get(rt);
-            ui.naming.get(rt);
-            let next = source
-                .controller
-                .try_borrow()
-                .ok()
-                .and_then(|controller| controller.as_ref().map(context));
-            if let Some(next) = next {
-                set(rt, shown, next);
+            if ui.naming.get(rt) {
+                loaded = None;
+                return;
+            }
+            let Ok(controller) = source.controller.try_borrow() else {
+                return;
+            };
+            let Some(controller) = controller.as_ref() else {
+                return;
+            };
+            let root = controller.files().root();
+            if loaded.as_deref() != Some(root) {
+                loaded = Some(root.to_owned());
+                set(rt, shown, context(controller));
             }
         });
 
         // The field is built again to put the caret after an attachment.
-        let generation = cx.signal(0_u64);
+        let completion = Completion::first(cx, &app);
+        let generation = completion.generation;
         let node = cx.store(None::<NodeId>);
         let editor = app.clone();
         let field = keyed(
             move |rt| generation.get(rt),
             move |cx, _| {
-                let built = cx.build(prompt(editor.clone(), draft));
+                let built = cx.build(prompt(editor.clone(), draft, completion));
                 node.update(cx, |node| *node = Some(built));
                 cx.request_focus(built);
                 Built(built)
@@ -172,10 +182,7 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
         });
 
         let row = hstack((
-            crownui::kit::icon_colored(icons::GIT_BRANCH, 1.6, |t| t.text.icon_muted).size(12.0),
-            hstack(super::shortcuts::place::breadcrumb(&app))
-                .min_w(0.0)
-                .text_color(tone(ui.scheme, |p| p.tertiary)),
+            super::chats::composer::place::view(app.clone()),
             spacer(),
             hstack((
                 crownui::kit::icon_colored(icons::BOT, 1.6, |t| t.text.icon_muted).size(14.0),
@@ -198,12 +205,14 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
         .px(16.0);
 
         vstack(
-            vstack((card, row))
-                .items_stretch()
-                .gap(CONTEXT_GAP)
-                .w_full()
-                .max_w(MAX_WIDTH)
-                .min_w(0.0),
+            vstack((
+                file_mentions::menu(app.clone(), completion),
+                vstack((card, row)).items_stretch().gap(CONTEXT_GAP),
+            ))
+            .items_stretch()
+            .w_full()
+            .max_w(MAX_WIDTH)
+            .min_w(0.0),
         )
         .items_center()
         .justify_center()
@@ -215,11 +224,12 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
     })
 }
 
-fn prompt(app: App, draft: Signal<String>) -> impl View {
+fn prompt(app: App, draft: Signal<String>, completion: Completion) -> impl View {
     let scheme = app.ui.scheme;
     let enter_sends =
         std::env::var_os("REXCODE_SEND_KEY").as_deref() != Some(OsStr::new("ctrl-enter"));
-    text_area(draft, "Ask anything, @ to mention…")
+    completion
+        .watch(text_area(draft, "Ask anything, @ to mention…"))
         .configure(move |kind| {
             kind.submit_on_enter(enter_sends);
         })
@@ -231,7 +241,10 @@ fn prompt(app: App, draft: Signal<String>) -> impl View {
         .bg(TRANSPARENT)
         .on_submit(move |cx, _| submit(cx, &app, draft))
         // A press in the text has focused it already.
-        .on_click(|_, event| event.stop_propagation())
+        .on_click(move |cx, event| {
+            event.stop_propagation();
+            completion.clicked(cx);
+        })
 }
 
 /// Attaches the file open in Files, as a link written into the draft.
