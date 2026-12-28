@@ -4,6 +4,7 @@
 //! They are CrownUI element shortcuts, so they come before the focused view,
 //! the terminal included, and are inert behind a dialog.
 
+mod models;
 mod place;
 
 use std::ffi::OsStr;
@@ -315,6 +316,7 @@ fn new_chat(app: App, open: Signal<bool>, picks: Picks) -> impl View {
         let title = cx.signal(String::new());
         picks.show(cx, &app);
         let location = place::view(place::current(&app));
+        let models = models::view(app.clone(), picks);
         let create = move |cx: &mut Cx| {
             let named = title.get(cx);
             if named.trim().is_empty() {
@@ -348,6 +350,7 @@ fn new_chat(app: App, open: Signal<bool>, picks: Picks) -> impl View {
             text_field(picks.model, "Daemon default")
                 .label("Preferred model")
                 .w_full(),
+            models,
             text(bind(move |rt| match picks.choice(rt).binding() {
                 Err(error) => error.to_string(),
                 Ok(None) => "Use the current daemon settings.".to_owned(),
@@ -590,6 +593,54 @@ mod tests {
         let (mut ui, _directory) = connected()?;
         press(&mut ui, Role::Button, "Keyboard shortcuts", "Ctrl+Shift+N")?;
         assert!(find(&mut ui, Role::TextField, "Title for the new chat").is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn keys_pick_a_saved_model_and_provider_together() -> anyhow::Result<()> {
+        let (mut ui, directory) = connected()?;
+        let index = Index::new(directory.path().join("list.json"));
+        for (id, agent) in [(1, Agent::Claude), (2, Agent::Codex)] {
+            crate::new_chat::save(
+                &index,
+                Some(id),
+                Choice {
+                    agent: Some(agent),
+                    model: "same".into(),
+                },
+            )?;
+        }
+        press(&mut ui, Role::Button, "Keyboard shortcuts", "Ctrl+Shift+N")?;
+        let button = find(&mut ui, Role::Button, "Saved models").context("saved models")?;
+        ui.perform(button, &UiAction::Click)?;
+        let field = find(&mut ui, Role::TextField, "Search saved models").context("search")?;
+        assert_eq!(ui.focused_semantic_id(), Some(field));
+        ui.perform(
+            field,
+            &UiAction::TypeText {
+                text: "same".into(),
+            },
+        )?;
+        press(&mut ui, Role::TextField, "Search saved models", "ArrowDown")?;
+        press(&mut ui, Role::TextField, "Search saved models", "Enter")?;
+        assert!(find(&mut ui, Role::TextField, "Search saved models").is_none());
+        assert_eq!(ui.focused_semantic_id(), Some(button));
+        assert!(
+            find(
+                &mut ui,
+                Role::Text,
+                "Requires the codex daemon. Saved for this project."
+            )
+            .is_some()
+        );
+        press(&mut ui, Role::TextField, "Preferred model", "Escape")?;
+        assert_eq!(
+            crate::new_chat::load(&index, None)?,
+            Choice {
+                agent: Some(Agent::Codex),
+                model: "same".into()
+            }
+        );
         Ok(())
     }
 

@@ -100,3 +100,12 @@ pub(crate) fn save(index: &Index, project: Option<u64>, mut choice: Choice) -> a
         })
         .context("cannot save the new chat preferences")
 }
+
+/// Read the local choices without exposing the associated project IDs.
+pub(crate) fn models(index: &Index) -> anyhow::Result<impl Iterator<Item = Choice> + use<>> {
+    let saved: Saved = index.load_sidecar(EXTENSION)?;
+    Ok(saved
+        .projects
+        .into_values()
+        .chain(std::iter::once(saved.unfiled)))
+}

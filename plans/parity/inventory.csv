@@ -194,7 +194,7 @@ apps/zgx/ui/tests/model_accounts.test.luau,1525fd3c88e913f42a6297db189e77975cd4c
 apps/zgx/ui/tests/model_accounts_providers.test.luau,05b5229bf4f22feab07e0a5f2287a5559e9a9271,pending,,
 apps/zgx/ui/tests/model_picker_in_place.test.luau,6b99d1319323b1cf7cf5179ef19b4cd8f7a5c886,pending,,
 apps/zgx/ui/tests/model_picker_motion.test.luau,f254b9d27c5ee2d2b548f59ff0c9fb0e67799436,pending,,
-apps/zgx/ui/tests/model_picker_sources.test.luau,165890c6bec19acf28b55113d96d80db9c79fb00,pending,,
+apps/zgx/ui/tests/model_picker_sources.test.luau,165890c6bec19acf28b55113d96d80db9c79fb00,mapped,provider-aware saved models,model_search_finds_providers_and_keeps_namesakes_distinct and keys_pick_a_saved_model_and_provider_together verify provider search and selection. Live catalogs and animated overflow remain.
 apps/zgx/ui/tests/new_chat_composer_top.test.luau,3024714e46eca84fd2588d0fd6f62963e9d2c24c,pending,,
 apps/zgx/ui/tests/new_chat_remembers.test.luau,2be056b6d5625c51f585b2ffd99cda2224ae49ad,mapped,project model preferences,"each_project_keeps_its_own_choice_across_launches, picks_in_the_new_chat_dialog_are_kept_when_it_closes and the_selected_model_is_part_of_the_submitted_command. Draft recovery on the new chat page and options pending."
 apps/zgx/ui/tests/new_project.test.luau,e67a3222c779affb3fc25a11d9ffebb9b85818c0,mapped,local folders,projects.rs adds_each_folder_once_and_checks_edits and keeps_the_list_and_opens_the_default_at_startup. Remote creation and clone pending.
