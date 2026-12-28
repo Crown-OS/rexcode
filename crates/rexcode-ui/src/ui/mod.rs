@@ -19,6 +19,7 @@ mod queue;
 mod running;
 mod sidebar_activity;
 mod sidebar_layout;
+mod sidebar_sort;
 mod splits;
 mod table;
 mod terminal;
@@ -74,6 +75,8 @@ struct Signals {
     jumps: sidebar_activity::Jumps,
     /// The terminal panel beside the chats.
     dock: terminal_dock::Dock,
+    /// The order of the sidebar chats.
+    sort: Signal<sidebar_sort::Sort>,
     /// The composer text of the selected chat.
     draft: Signal<String>,
     new_title: Signal<String>,
@@ -241,6 +244,7 @@ where
             panes: splits::Panes::new(cx),
             jumps: sidebar_activity::Jumps::new(cx),
             dock: terminal_dock::Dock::new(cx, dock_path),
+            sort: cx.signal(Default::default()),
             draft: cx.signal(String::new()),
             new_title: cx.signal(String::new()),
             files: cx.signal(Vec::new()),
@@ -322,6 +326,7 @@ where
                         eprintln!("cannot load transcript positions: {error}");
                     }
                     app.ages.restore(&controller);
+                    set(cx, app.ui.sort, sidebar_sort::load(&controller));
                     *app.controller.borrow_mut() = Some(controller);
                 }
                 Err(error) => {
@@ -458,7 +463,9 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
             }
         };
         let submit = create.clone();
-        let list = sidebar_activity::list(cx, app.clone(), shown, query);
+        let sorted = sidebar_sort::sorted(cx, &app, shown);
+        let list = sidebar_activity::list(cx, app.clone(), sorted, query);
+        let sorting = sidebar_sort::controls(&app);
 
         let notifications = toasts::switch(app.clone());
 
@@ -479,6 +486,7 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
                 }))
                 .on_click(move |cx, _| create(cx)),
             chat_filter::controls(query, archive_view, shown, ui.scheme),
+            sorting,
             list,
             notifications,
             controls::panel(settings),

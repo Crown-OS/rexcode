@@ -76,7 +76,7 @@ apps/zgx/ui/scroll_torture_fixture.luau,d53790c110391560f9b0a35e110d6cd8393e4133
 apps/zgx/ui/segmented_fixture.luau,8e24f11bb4c6700d39dd6bb23f3b3c076ad7e8f6,pending,,
 apps/zgx/ui/sent_pictures_fixture.luau,705d666b68eca00c6cb2185c1738ce83e994add0,pending,,
 apps/zgx/ui/shell_fixture.luau,5139c2bd8b01f1455b3b8953486fe61ecc09d096,pending,,
-apps/zgx/ui/sidebar_defaults_fixture.luau,b5053ea889ebcf8d63f6481d6fafba43af678244,pending,,
+apps/zgx/ui/sidebar_defaults_fixture.luau,b5053ea889ebcf8d63f6481d6fafba43af678244,mapped,saved chat ordering,sidebar_sort.rs the_choice_is_saved_and_a_damaged_file_is_kept. Newest first by default. Compact project grouping pending.
 apps/zgx/ui/sidebar_fixture.luau,737437713be3bc4724b4b65070b65757bc6d99b6,mapped,activity rows,tests/sidebar.rs and tests/ages.rs. Group layout comparison pending.
 apps/zgx/ui/table_fixture.luau,5f0756aeab810ff8cfeff4bb9fb85b99ad8ce89d,mapped,header and escaped pipes,reads_tables_and_leaves_lone_pipes_alone. Tables use equal columns. Scrolling and sizing comparisons pending.
 apps/zgx/ui/tall_reply_fixture.luau,607cf117b05603d6e171534eb81a106317d6d850,pending,,
