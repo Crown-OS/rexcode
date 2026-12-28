@@ -155,9 +155,14 @@ fn build(invocation: Invocation) -> anyhow::Result<Request> {
         Ok(id)
     };
     match invocation {
-        Invocation::Create { command_id, title } => {
-            request::create_conversation(identify(command_id)?, title)
-        }
+        Invocation::Create {
+            binding: Some(_), ..
+        } => bail!("provider and model selection is only supported for local chats"),
+        Invocation::Create {
+            command_id,
+            title,
+            binding: None,
+        } => request::create_conversation(identify(command_id)?, title),
         Invocation::Send {
             command_id,
             conversation,
@@ -168,4 +173,24 @@ fn build(invocation: Invocation) -> anyhow::Result<Request> {
             after,
         } => Ok(request::replay(conversation, after)),
     }
+}
+
+#[test]
+fn remote_create_never_discards_a_requested_binding() -> anyhow::Result<()> {
+    for args in [
+        vec!["create", "--provider", "claude", "title"],
+        vec![
+            "create",
+            "--provider",
+            "codex",
+            "--model",
+            "example",
+            "title",
+        ],
+    ] {
+        let parsed = arguments::parse(args.into_iter().map(String::from))?;
+        assert!(build(parsed).is_err_and(|err| err.to_string().contains("local chats")));
+    }
+    assert!(build(arguments::parse(["create", "title"].map(String::from))?).is_ok());
+    Ok(())
 }
