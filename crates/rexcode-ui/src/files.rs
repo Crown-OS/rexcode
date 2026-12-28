@@ -24,6 +24,8 @@ const WATCH_INTERVAL: Duration = Duration::from_millis(400);
 /// A write this close to the last one may leave the file's metadata unchanged
 /// on filesystems with coarse timestamps.
 const UNSETTLED: Duration = Duration::from_secs(2);
+/// How long typing has to stop before autosave writes the file.
+const AUTOSAVE_DELAY: Duration = Duration::from_secs(1);
 
 /// Project-relative paths with a short description of their Git state.
 type GitLabels = BTreeMap<String, &'static str>;
@@ -457,6 +459,11 @@ pub struct Files {
     /// revision now there, if the file exists.
     conflict: Option<Option<Revision>>,
     message: String,
+    /// Off until the user asks for it.
+    autosave: bool,
+    /// The last edit that autosave still has to write.
+    typed: Option<Instant>,
+    hide_dotfiles: bool,
 }
 
 impl Files {
@@ -480,7 +487,39 @@ impl Files {
             confirm: None,
             conflict: None,
             message: String::new(),
+            autosave: false,
+            typed: None,
+            hide_dotfiles: false,
         }
+    }
+
+    pub fn autosave(&self) -> bool {
+        self.autosave
+    }
+
+    /// Saves edits made from now on once typing stops. A conflict, or a
+    /// question about discarding edits, is always left to the user.
+    pub fn set_autosave(&mut self, on: bool) {
+        self.autosave = on;
+        if !on {
+            self.typed = None;
+        }
+    }
+
+    /// Restarts the wait, while something else is asking about the edits.
+    pub(crate) fn hold_autosave(&mut self) {
+        if let Some(typed) = &mut self.typed {
+            *typed = Instant::now();
+        }
+    }
+
+    pub fn hide_dotfiles(&self) -> bool {
+        self.hide_dotfiles
+    }
+
+    /// Only a choice about what to show: [`Self::rows`] keeps every entry.
+    pub fn set_hide_dotfiles(&mut self, hide: bool) {
+        self.hide_dotfiles = hide;
     }
 
     /// The project directory.
@@ -604,6 +643,8 @@ impl Files {
 
     pub fn discard(&mut self) {
         if let Some(path) = self.confirm.take() {
+            // Even if the load fails, these edits were not wanted on disk.
+            self.typed = None;
             self.load(path, Some(self.edits));
         }
     }
@@ -612,6 +653,7 @@ impl Files {
         if !self.saving {
             self.open = None;
             self.conflict = None;
+            self.typed = None;
             self.text_version = self.text_version.wrapping_add(1);
             self.dispatch(Job::Watch(None));
         }
@@ -619,6 +661,7 @@ impl Files {
 
     pub fn keep(&mut self) {
         self.confirm = None;
+        self.hold_autosave();
     }
 
     pub fn edit(&mut self, text: String) {
@@ -628,6 +671,9 @@ impl Files {
             open.text = text;
             self.edits += 1;
             self.message.clear();
+            if self.autosave {
+                self.typed = Some(Instant::now());
+            }
         }
     }
 
@@ -659,7 +705,28 @@ impl Files {
             received = true;
             self.apply(update);
         }
-        received
+        // After the updates, so that news of the disk is heeded first.
+        received | self.save_when_idle()
+    }
+
+    /// Returns whether an autosave was started.
+    fn save_when_idle(&mut self) -> bool {
+        let Some(typed) = self.typed else {
+            return false;
+        };
+        // A conflict cancels the pending save: the file being put back later
+        // must not make an old edit write itself.
+        if self.conflict.is_some() || !self.dirty() {
+            self.typed = None;
+            return false;
+        }
+        let busy = self.saving || self.loading.is_some() || self.confirm.is_some();
+        if busy || typed.elapsed() < AUTOSAVE_DELAY {
+            return false;
+        }
+        // Tried once. After a failure, only another edit tries again.
+        self.save();
+        true
     }
 
     fn load(&mut self, path: String, discard: Option<u64>) {
@@ -687,6 +754,7 @@ impl Files {
             expected,
         };
         self.saving = true;
+        self.typed = None;
         self.message.clear();
         self.dispatch(job);
     }
@@ -832,6 +900,7 @@ impl Files {
             text: document.text,
         });
         self.conflict = None;
+        self.typed = None;
         self.text_version += 1;
         self.dispatch(Job::Watch(Some(watched)));
     }

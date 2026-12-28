@@ -2,14 +2,15 @@
 
 use crate::files::FileRow;
 
-/// The rows whose file name contains `query`, ignoring case.
-pub(super) fn matching(rows: &[FileRow], query: &str) -> Vec<FileRow> {
+/// The rows whose file name contains `query`, ignoring case, without those
+/// starting with a dot if `hide_dotfiles`.
+pub(super) fn matching(rows: &[FileRow], query: &str, hide_dotfiles: bool) -> Vec<FileRow> {
     let needle = query.to_lowercase();
     rows.iter()
         .filter(|row| {
             // Not `row.name`, which carries display suffixes.
             let name = row.path.rsplit('/').next().unwrap_or_default();
-            contains_ignore_case(name, &needle)
+            !(hide_dotfiles && name.starts_with('.')) && contains_ignore_case(name, &needle)
         })
         .cloned()
         .collect()
@@ -43,7 +44,28 @@ mod tests {
     }
 
     fn paths(rows: &[FileRow], query: &str) -> Vec<String> {
-        matching(rows, query).into_iter().map(|r| r.path).collect()
+        matching(rows, query, false)
+            .into_iter()
+            .map(|r| r.path)
+            .collect()
+    }
+
+    #[test]
+    fn hides_dotfiles_only_when_asked() {
+        let rows = [
+            row(".env", ".env"),
+            row(".config/app.toml", "app.toml"),
+            row(".config/.git", ".git/"),
+            row("a.env", "a.env"),
+        ];
+        let shown: Vec<_> = matching(&rows, "", true)
+            .into_iter()
+            .map(|r| r.path)
+            .collect();
+        // A file inside a dot directory that was entered is not itself hidden.
+        assert_eq!(shown, [".config/app.toml", "a.env"]);
+        assert_eq!(matching(&rows, "env", true).len(), 1);
+        assert_eq!(matching(&rows, "env", false).len(), 2);
     }
 
     #[test]

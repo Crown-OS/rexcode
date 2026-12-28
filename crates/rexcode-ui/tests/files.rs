@@ -312,6 +312,81 @@ fn nothing_is_published_again_while_the_disk_is_unchanged() -> anyhow::Result<()
 }
 
 #[test]
+fn autosave_is_opt_in_and_waits_for_typing_to_stop() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    let file = project.path().join("a");
+    fs::write(&file, "old")?;
+    let mut controller = start(state.path(), project.path())?;
+    open(&mut controller, "a")?;
+
+    controller.files_mut().edit("by hand".into());
+    linger(&mut controller);
+    assert_eq!(fs::read_to_string(&file)?, "old");
+
+    controller.files_mut().set_autosave(true);
+    linger(&mut controller);
+    assert_eq!(fs::read_to_string(&file)?, "old", "nothing typed since");
+
+    controller.files_mut().edit("typed".into());
+    controller.tick();
+    assert!(!controller.files().saving());
+    wait(&mut controller, |files| !files.dirty() && !files.saving())?;
+    assert_eq!(fs::read_to_string(&file)?, "typed");
+    Ok(())
+}
+
+#[test]
+fn autosave_never_overwrites_an_outside_change() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    let file = project.path().join("a");
+    fs::write(&file, "old")?;
+    let mut controller = start(state.path(), project.path())?;
+    open(&mut controller, "a")?;
+    controller.files_mut().set_autosave(true);
+    controller.files_mut().edit("mine".into());
+    fs::write(&file, "theirs")?;
+
+    wait(&mut controller, Files::conflicted)?;
+    linger(&mut controller);
+    assert_eq!(fs::read_to_string(&file)?, "theirs");
+    assert!(controller.files().dirty());
+
+    // Putting the file back does not revive the cancelled save.
+    fs::write(&file, "old")?;
+    wait(&mut controller, |files| !files.conflicted())?;
+    linger(&mut controller);
+    assert_eq!(fs::read_to_string(&file)?, "old");
+    Ok(())
+}
+
+#[test]
+fn autosave_leaves_switching_to_the_user() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    let file = project.path().join("a");
+    fs::write(&file, "a")?;
+    fs::write(project.path().join("b"), "b")?;
+    let mut controller = start(state.path(), project.path())?;
+    open(&mut controller, "a")?;
+    controller.files_mut().set_autosave(true);
+
+    controller.files_mut().edit("unwanted".into());
+    controller.files_mut().select("b");
+    linger(&mut controller);
+    assert_eq!(controller.files().confirm(), Some("b"));
+    assert_eq!(fs::read_to_string(&file)?, "a");
+
+    controller.files_mut().discard();
+    wait(&mut controller, |files| files.path() == Some("b"))?;
+    linger(&mut controller);
+    assert_eq!(fs::read_to_string(&file)?, "a");
+    assert_eq!(fs::read_to_string(project.path().join("b"))?, "b");
+    Ok(())
+}
+
+#[test]
 fn many_short_lines_never_reach_the_editor() -> anyhow::Result<()> {
     let state = tempfile::tempdir()?;
     let project = tempfile::tempdir()?;

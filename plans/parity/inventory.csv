@@ -160,7 +160,7 @@ apps/zgx/ui/tests/file_tree_in_place.test.luau,c3583a8eba86b94858946de649bfbd2e3
 apps/zgx/ui/tests/file_viewer_in_place.test.luau,0d0622da618266132b91d1b93676759c0f691d76,pending,,
 apps/zgx/ui/tests/files_in_place.test.luau,77ad805072c5b3af11b34fea1e461f9ee41fbe4b,mapped,browse and external changes,tests/files.rs covers directory changes and external edits with conflicts. Caret and paired captures pending.
 apps/zgx/ui/tests/files_narrow.test.luau,8658e86d7372091726c1959dde81b62d56ed4b78,mapped,tree toggle and pane resize,panes tests cover width decisions and edits_and_saves_a_project_file checks retained edits. Two narrow reference cases passed. Rendered sizing pending.
-apps/zgx/ui/tests/files_settings.test.luau,fcc0bcf90f80319ead7e1baa3f5a9a0b92f37221,pending,,
+apps/zgx/ui/tests/files_settings.test.luau,fcc0bcf90f80319ead7e1baa3f5a9a0b92f37221,mapped,autosave and dotfile visibility,autosave_is_opt_in_and_waits_for_typing_to_stop and autosave_never_overwrites_an_outside_change. Wrap and ignored-file options pending.
 apps/zgx/ui/tests/fit.test.luau,6bc2db61dc47bf04b344bd4a0cfc44d5b7ff0892,pending,,
 apps/zgx/ui/tests/focus_composer.test.luau,a97b2d0f73cfd8646e22438f82960709192d2c69,mapped,Ctrl+L,ctrl_l_and_blank_room_focus_the_composer_but_its_buttons_do_not covers the shortcut. Physical input pending.
 apps/zgx/ui/tests/forward_in_place.test.luau,2c59a8b7df215a93e2e358fc2699acf4aa373337,pending,,

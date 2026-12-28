@@ -280,6 +280,10 @@ where
         app.toasts.tick(cx);
         let mut changed = ticks == 0;
         if let Some(controller) = app.controller.borrow_mut().as_mut() {
+            // The close question offers to discard, so nothing may save under it.
+            if app.ui.close_prompt.with_untracked(cx, |asked| *asked) {
+                controller.files_mut().hold_autosave();
+            }
             let tick = controller.tick();
             app.update_elapsed(cx, controller);
             let mut patched = false;

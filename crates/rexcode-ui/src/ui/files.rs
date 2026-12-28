@@ -18,6 +18,9 @@ struct Local {
     filter: Signal<String>,
     /// The listed rows that match `filter`.
     rows: Signal<Vec<FileRow>>,
+    /// Copies of the choices [`Files`] keeps while the app runs.
+    hide_dotfiles: Signal<bool>,
+    autosave: Signal<bool>,
     panes: Signal<Panes>,
     tree: Memo<bool>,
 }
@@ -33,14 +36,27 @@ pub(super) fn view(app: App) -> impl View {
             let urgent = ui.close_prompt.get(rt);
             panes.get(rt).tree_shown(blank, urgent)
         });
+        let (hidden, saving_alone) =
+            app.controller
+                .borrow()
+                .as_ref()
+                .map_or_else(Default::default, |controller| {
+                    let files = controller.files();
+                    (files.hide_dotfiles(), files.autosave())
+                });
+        let hide_dotfiles = cx.signal(hidden);
+        let autosave = cx.signal(saving_alone);
         cx.effect(move |rt| {
             let query = filter.get(rt);
-            let matching = ui.files.with(rt, |all| filter::matching(all, &query));
+            let hide = hide_dotfiles.get(rt);
+            let matching = ui.files.with(rt, |all| filter::matching(all, &query, hide));
             set(rt, rows, matching);
         });
         let local = Local {
             filter,
             rows,
+            hide_dotfiles,
+            autosave,
             panes,
             tree,
         };
@@ -134,8 +150,10 @@ fn browser(app: App, local: Local) -> impl View {
     let Local {
         filter,
         rows,
+        hide_dotfiles,
         panes,
         tree,
+        ..
     } = local;
     let list = variable_list(rows, row_key, 32.0, {
         let app = app.clone();
@@ -144,6 +162,7 @@ fn browser(app: App, local: Local) -> impl View {
     .flex_1()
     .min_h(0.0);
     let up = app.clone();
+    let dotfiles = app.clone();
 
     vstack((
         hstack((
@@ -154,6 +173,19 @@ fn browser(app: App, local: Local) -> impl View {
                     act(&up, cx, Files::up);
                 }),
             tool(&app, "Refresh", Files::refresh),
+            button(bind(move |rt| {
+                if hide_dotfiles.get(rt) {
+                    "Show Dotfiles".to_owned()
+                } else {
+                    "Hide Dotfiles".to_owned()
+                }
+            }))
+            .bg(tone(ui.scheme, |p| p.raised))
+            .on_click(move |cx, _| {
+                let hide = !hide_dotfiles.with_untracked(cx, |h| *h);
+                hide_dotfiles.set(cx, hide);
+                act(&dotfiles, cx, |files| files.set_hide_dotfiles(hide));
+            }),
         ))
         .gap(8.0),
         text_field(filter, "Filter by name")
@@ -166,7 +198,9 @@ fn browser(app: App, local: Local) -> impl View {
         .truncate(),
         text(bind(move |rt| {
             let unmatched = rows.with(rt, Vec::is_empty) && !ui.files.with(rt, Vec::is_empty);
-            if unmatched {
+            if unmatched && filter.with(rt, String::is_empty) {
+                "Only dotfiles here.".to_owned()
+            } else if unmatched {
                 "No names match.".to_owned()
             } else {
                 ui.chrome.with(rt, |c| c.files.listing_note.clone())
@@ -241,7 +275,12 @@ fn row(app: App, local: Local, item: Signal<FileRow>) -> impl View {
 
 fn editor(app: App, local: Local) -> impl View {
     let ui = app.ui;
-    let Local { panes, tree, .. } = local;
+    let Local {
+        autosave,
+        panes,
+        tree,
+        ..
+    } = local;
     // Under a narrow tree the editor is only hidden, at its full width, so
     // that its text is not laid out again and keeps its place.
     let covered = move |rt: &mut Runtime| tree.get(rt) && panes.get(rt).narrow();
@@ -278,7 +317,7 @@ fn editor(app: App, local: Local) -> impl View {
         close_question(app.clone()),
         confirmation(app.clone()),
         conflict(app.clone()),
-        contents(app),
+        contents(app, autosave),
     ))
     .items_stretch()
     .gap(8.0)
@@ -350,7 +389,7 @@ fn conflict(app: App) -> impl View {
 }
 
 /// Built anew for each file, so scroll position and caret do not carry over.
-fn contents(app: App) -> impl View {
+fn contents(app: App, autosave: Signal<bool>) -> impl View {
     let ui = app.ui;
     keyed(
         move |rt| ui.chrome.with(rt, |c| c.files.path.clone()),
@@ -360,6 +399,7 @@ fn contents(app: App) -> impl View {
             }
             let edit = app.clone();
             let submit = app.clone();
+            let toggle = app.clone();
             vstack((
                 text_area(ui.file_text, "Empty file")
                     .label("File contents")
@@ -393,8 +433,23 @@ fn contents(app: App) -> impl View {
                 hstack((
                     text("Ctrl+Enter saves")
                         .text_size(12.0)
-                        .text_color(tone(ui.scheme, |p| p.muted)),
+                        .text_color(tone(ui.scheme, |p| p.muted))
+                        .truncate()
+                        .min_w(0.0),
                     spacer(),
+                    button(bind(move |rt| {
+                        if autosave.get(rt) {
+                            "Autosave: On".to_owned()
+                        } else {
+                            "Autosave: Off".to_owned()
+                        }
+                    }))
+                    .bg(tone(ui.scheme, |p| p.raised))
+                    .on_click(move |cx, _| {
+                        let on = !autosave.with_untracked(cx, |a| *a);
+                        autosave.set(cx, on);
+                        act(&toggle, cx, |files| files.set_autosave(on));
+                    }),
                     tool(&app, "Reload", Files::reload),
                     accented(button("Save"), ui.scheme)
                         .disabled(bind(move |rt| {
