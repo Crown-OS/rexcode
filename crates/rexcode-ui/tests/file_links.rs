@@ -233,3 +233,23 @@ fn a_reply_link_opens_the_project_file() -> anyhow::Result<()> {
     desktop.wait_for("src/parse.rs")?;
     Ok(())
 }
+
+#[test]
+fn find_preserves_one_actionable_file_reference() -> anyhow::Result<()> {
+    let (mut desktop, _directory) = replied()?;
+    desktop.click(Role::Button, "Find")?;
+    desktop.type_into("Find", "parser")?;
+    desktop.wait_for("1 of 1")?;
+    let label = "the parser · src/parse.rs:2";
+    let nodes = desktop.nodes();
+    let links = nodes.iter().filter(|(_, role, _)| *role == Role::Link);
+    assert_eq!(
+        links.clone().filter(|(_, _, name)| name == label).count(),
+        1
+    );
+    assert!(links.clone().any(|(_, _, name)| name == WEB_LINK));
+    assert!(!links.clone().any(|(_, _, name)| name.contains("secret")));
+    desktop.click(Role::Link, label)?;
+    desktop.wait_for("src/parse.rs")?;
+    Ok(())
+}

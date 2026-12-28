@@ -14,6 +14,7 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("a find in a chip's name never cuts it: still one chip", "find_preserves_one_actionable_file_reference"),
     ("composer place: where it runs leads, a worktree's glyph or a folder, then project › branch", "the_project_and_branch_are_named_and_files_opens"),
     ("the panel opened when the panes would go under their least: the sidebar gives way, and is back as it closes", "dock_makes_room_then_releases_it"),
     ("the window narrowed: the panel gives its width, then the sidebar hides, then the panes narrow; widened, the sidebar's back", "the_sidebar_hides_for_the_panes_and_returns"),

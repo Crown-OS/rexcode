@@ -136,7 +136,7 @@ apps/zgx/ui/tests/chat_where.test.luau,1711da9baacbd9ec9035d7864d33f92b44bf16be,
 apps/zgx/ui/tests/chat_where_cloud.test.luau,821360f847fec46d2d8886be6f25c7fabde5265f,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/chat_where_cloud_any.test.luau,d2559460b8738682beb7d7632708d7aaa511dd7a,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/chimes.test.luau,d5ea24f0aca00788329da88e618efeddb14b677b,mapped,settled completions and failures,"chimes_done_waits_for_the_chat_to_settle, chimes_your_own_send_never_rings_done, chimes_skip_history_and_cancelled_turns and chimes_completion_off_leaves_failures_ringing. Question events unavailable."
-apps/zgx/ui/tests/chips.test.luau,b9273c4c32bbb7e92ae497fce5bfab1eaeb2536d,pending,,
+apps/zgx/ui/tests/chips.test.luau,b9273c4c32bbb7e92ae497fce5bfab1eaeb2536d,mapped,find in a file link,"find_preserves_one_actionable_file_reference checks a complete file link, web link and out-of-project rejection while finding text. Inline chat, skill and command chips and visuals remain."
 apps/zgx/ui/tests/cloud_billing.test.luau,d8925b52c3683316928d1d8faa5da1f757ee667f,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/cloud_github_accounts.test.luau,c1deb70e83a920b6a1f535b13c3216096866d6a9,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/cloud_machine.test.luau,c7acb1b3e8dd930a977a7960a0340e1b3700bd77,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
