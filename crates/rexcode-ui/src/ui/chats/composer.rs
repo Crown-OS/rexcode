@@ -17,7 +17,7 @@ use rexcode_protocol::ConversationId;
 
 use super::super::theme::tone;
 use super::super::theme::typography::sized;
-use super::super::{App, accented, queue};
+use super::super::{App, accented, date_picker, queue};
 use super::file_mentions::{self, Completion};
 use super::{elapsed, mentions};
 use crate::Controller;
@@ -173,7 +173,7 @@ pub(super) fn composer(
             file_mentions::menu(app.clone(), completion),
             Built(row),
             mentions::picker(app.clone(), id, shown),
-            actions(app, metrics),
+            actions(app, metrics, completion),
         ))
         .role(Role::Group)
         .label("Composer")
@@ -274,11 +274,26 @@ fn send_button(app: App, follow: Signal<bool>) -> impl View {
     })
 }
 
+/// Writes a picked date at the end of the draft and hands the keyboard back.
+fn date_button(app: App, completion: Completion) -> impl View {
+    let scheme = app.ui.scheme;
+    date_picker::button_with_picker("Insert date", scheme, move |cx, date| {
+        let next = app
+            .ui
+            .draft
+            .with_untracked(cx, |draft| date_picker::appended(draft, date));
+        app.act(cx, |controller| controller.set_draft(next));
+        // Built again, the text area has its caret at the end and the focus.
+        completion.generation.update(cx, |g| *g = g.wrapping_add(1));
+    })
+}
+
 /// The status line, the draft's count and the other buttons.
-fn actions(app: App, metrics: Memo<Metrics>) -> impl View {
+fn actions(app: App, metrics: Memo<Metrics>, completion: Completion) -> impl View {
     let ui = app.ui;
     let enter_sends = enter_sends();
     let transfer = app.clone();
+    let date = app.clone();
     let interrupt = app;
     hstack((
         text(bind(move |rt| {
@@ -310,6 +325,7 @@ fn actions(app: App, metrics: Memo<Metrics>) -> impl View {
             .text_size(sized(12.0))
             .text_color(tone(ui.scheme, |p| p.muted))
             .shrink(0.0),
+        date_button(date, completion),
         keyed(
             move |rt| ui.chrome.with(rt, |c| c.lifted),
             move |_, lifted| {
