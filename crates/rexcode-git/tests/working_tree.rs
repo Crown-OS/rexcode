@@ -144,3 +144,20 @@ fn preview_limits_stdout_for_tracked_and_new_files() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn previews_leave_a_busy_index_alone() -> TestResult {
+    let fixture = Fixture::committed()?;
+    fixture.write("new.txt", "hello\n")?;
+    let lock = fixture.repository.root().join(".git/index.lock");
+    fs::write(&lock, "busy")?;
+    let entries = fixture.repository.entries()?;
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.path == Path::new("new.txt"))
+    );
+    assert!(patch(&fixture, DiffKind::Untracked)?.contains("+hello"));
+    assert_eq!(fs::read_to_string(lock)?, "busy");
+    Ok(())
+}

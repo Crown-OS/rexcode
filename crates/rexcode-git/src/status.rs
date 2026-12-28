@@ -76,6 +76,21 @@ impl Repository {
     pub fn status(&self) -> Result<Status> {
         // Read first, so a concurrent change makes the revision stale.
         let revision = self.revision()?;
+        let (upstream, entries) = self.read_status()?;
+        Ok(Status {
+            revision,
+            upstream,
+            entries,
+        })
+    }
+
+    /// For display only. Avoids write-tree and the index lock needed to
+    /// compute a revision for a subsequent mutation.
+    pub fn entries(&self) -> Result<Vec<Entry>> {
+        self.read_status().map(|(_, entries)| entries)
+    }
+
+    fn read_status(&self) -> Result<(Option<Upstream>, Vec<Entry>)> {
         let mut command = self.command();
         command.env("GIT_OPTIONAL_LOCKS", "0").args([
             "status",
@@ -86,12 +101,7 @@ impl Repository {
             "--untracked-files=all",
         ]);
         let output = process::success("git status", &mut command)?;
-        let (upstream, entries) = parse(&output)?;
-        Ok(Status {
-            revision,
-            upstream,
-            entries,
-        })
+        parse(&output)
     }
 }
 

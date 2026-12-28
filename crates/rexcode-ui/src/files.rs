@@ -400,14 +400,14 @@ fn git_labels(root: &Path) -> GitLabels {
     let Ok(repository) = Repository::open(&root) else {
         return GitLabels::new();
     };
-    let (Ok(top), Ok(status)) = (repository.root().canonicalize(), repository.status()) else {
+    let (Ok(top), Ok(status)) = (repository.root().canonicalize(), repository.entries()) else {
         return GitLabels::new();
     };
     let Ok(prefix) = root.strip_prefix(&top) else {
         return GitLabels::new();
     };
     let mut labels = GitLabels::new();
-    for entry in &status.entries {
+    for entry in &status {
         let Ok(path) = entry.path.strip_prefix(prefix) else {
             continue;
         };

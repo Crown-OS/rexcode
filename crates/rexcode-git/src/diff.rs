@@ -56,9 +56,10 @@ impl Repository {
     }
 
     fn untracked_diff(&self, paths: &[PathBuf], limit: Option<usize>) -> Result<Vec<u8>> {
-        let status = self.status()?;
+        let status = self.entries()?;
         let untracked: Vec<&Path> = status
-            .untracked()
+            .iter()
+            .filter(|entry| entry.kind == crate::EntryKind::Untracked)
             .map(|entry| entry.path.as_path())
             .collect();
         // `--no-index` reads any file, so only listed files may reach it.

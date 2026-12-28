@@ -251,8 +251,8 @@ fn changes(root: &Path) -> Result<Vec<Item>, String> {
     let prefix = root
         .strip_prefix(&top)
         .map_err(|_| "The project is outside the working tree.".to_owned())?;
-    let status = repository.status().map_err(|error| error.to_string())?;
-    Ok(items(&status.entries, prefix))
+    let status = repository.entries().map_err(|error| error.to_string())?;
+    Ok(items(&status, prefix))
 }
 
 fn items(entries: &[Entry], prefix: &Path) -> Vec<Item> {
