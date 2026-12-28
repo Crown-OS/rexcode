@@ -111,7 +111,12 @@ fn search_entry(entry: &Entry, needle: &str, document: &mut Document, matches: &
             add(segment, base, text);
         }
     } else {
-        add((0, 0), 0, &entry.text);
+        let text = if entry.speaker == Speaker::You {
+            crate::model::split_message(&entry.text).0
+        } else {
+            &entry.text
+        };
+        add((0, 0), 0, text);
     }
 }
 

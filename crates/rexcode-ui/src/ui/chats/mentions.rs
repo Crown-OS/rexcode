@@ -1,13 +1,15 @@
 //! Chats attached to a draft: their chips, the picker and the links on sent
 //! messages. Only a chat's ID and title ever leave this desktop with them.
 
+use std::collections::BTreeSet;
+
 use crownui::ext::NodeId;
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
 use super::super::theme::tone;
 use super::super::theme::typography::sized;
-use super::super::{App, Signals};
+use super::super::{App, Signals, private};
 use super::composer::focus;
 use crate::model::{Reference, compose_message};
 
@@ -28,13 +30,18 @@ fn distinguish(rows: &mut [Reference]) {
 /// Matches listed on one page.
 const SHOWN: usize = 8;
 
-/// A button that goes to `reference`, disabled while that chat is not listed
-/// here, so that following a link never adds an unknown chat.
-fn link(app: App, reference: &Reference, action: &str) -> impl View + use<> {
+/// A button named `title` that goes to the chat `id`, disabled while that chat
+/// is not listed here, so that following a link never adds an unknown chat.
+fn link(
+    app: App,
+    id: ConversationId,
+    title: impl Fn(&mut Runtime) -> String + Clone + 'static,
+    action: &'static str,
+) -> impl View {
     let ui = app.ui;
-    let id = reference.id;
-    button(reference.title.clone())
-        .label(format!("{action} {}", reference.title))
+    let name = title.clone();
+    button(bind(title))
+        .label(bind(move |rt| format!("{action} {}", name(rt))))
         .text_size(sized(12.0))
         .bg(tone(ui.scheme, |p| p.raised))
         .disabled(bind(move |rt| !listed(ui, rt, id)))
@@ -50,11 +57,33 @@ fn listed(ui: Signals, runtime: &mut Runtime, id: ConversationId) -> bool {
         .with(runtime, |chats| chats.iter().any(|chat| chat.id == id))
 }
 
+/// The title of a sent link: the listed chat's title now, or else the one it
+/// was sent with, as also while the chat's history has not named it. Email
+/// addresses are masked while they are to be hidden.
+fn sent_title(app: &App, runtime: &mut Runtime, sent: &Reference) -> String {
+    // A new title also changes the listed chats.
+    app.ui.chats.with(runtime, |_| ());
+    let current = app.controller.try_borrow().ok().and_then(|controller| {
+        let chat = controller.as_ref()?.model().conversation(sent.id)?;
+        chat.title().map(str::to_owned)
+    });
+    let mut title = current.unwrap_or_else(|| sent.title.clone());
+    if app.ui.scheme.with(runtime, |look| look.hide_emails) {
+        private::hide(&mut title, &BTreeSet::new(), &mut Vec::new());
+    }
+    title
+}
+
 /// Links to the chats a sent message named.
-pub(super) fn cards(app: App, references: Vec<Reference>) -> impl View {
+pub(in crate::ui) fn cards(app: App, references: Vec<Reference>) -> impl View {
     let links: Vec<_> = references
-        .iter()
-        .map(|reference| link(app.clone(), reference, "Open chat"))
+        .into_iter()
+        .map(|reference| {
+            let id = reference.id;
+            let source = app.clone();
+            let title = move |rt: &mut Runtime| sent_title(&source, rt, &reference);
+            link(app.clone(), id, title, "Open chat")
+        })
         .collect();
     hstack(links).flex_row().flex_wrap().gap(6.0)
 }
@@ -74,8 +103,14 @@ pub(super) fn chips(app: App, target: ConversationId, field: Store<Option<NodeId
                 .map(|reference| {
                     let remove = app.clone();
                     let id = reference.id;
+                    let title = reference.title.clone();
                     hstack((
-                        link(app.clone(), reference, "Open attached chat"),
+                        link(
+                            app.clone(),
+                            id,
+                            move |_| title.clone(),
+                            "Open attached chat",
+                        ),
                         button("×")
                             .label(format!("Remove attached chat {}", reference.title))
                             .text_size(sized(12.0))

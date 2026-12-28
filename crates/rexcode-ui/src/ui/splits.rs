@@ -728,6 +728,16 @@ fn row(
         ))
         .items_stretch()
         .boxed()
+    } else if speaker == Speaker::You {
+        let (body, references) = item.with_untracked(cx, |entry| {
+            let (body, refs) = crate::model::split_message(&entry.text);
+            (body.to_owned(), refs)
+        });
+        let links =
+            (!references.is_empty()).then(|| chats::mentions::cards(app.clone(), references));
+        vstack((text(body).leading(1.4), links))
+            .items_stretch()
+            .boxed()
     } else {
         text(bind(move |rt| item.with(rt, |entry| entry.text.clone())))
             .leading(1.4)

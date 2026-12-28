@@ -7,7 +7,7 @@ mod composer;
 pub(super) mod file_mentions;
 mod find;
 mod list_break;
-mod mentions;
+pub(super) mod mentions;
 mod opening;
 mod pictures;
 mod reply;
@@ -337,14 +337,14 @@ fn entry(
             })
     });
     // A sent message never changes, so neither do the chats it names.
-    let (sent, references) = if speaker == Speaker::You {
+    let (sent, references, body_len) = if speaker == Speaker::You {
         item.with_untracked(cx, |entry| {
             let (body, references) = split_message(&entry.text);
             let attachments = Pictures::sent_paths(body);
-            (attachments, references)
+            (attachments, references, Some(body.len()))
         })
     } else {
-        (Vec::new(), Vec::new())
+        (Vec::new(), Vec::new(), None)
     };
     let sent = pictures.sent(cx, key, sent);
     let linked = (!references.is_empty()).then(|| mentions::cards(app.clone(), references));
@@ -371,7 +371,12 @@ fn entry(
                     .boxed()
                 } else {
                     let hook = find.text_hook(key);
-                    let plain = text(bind(move |rt| item.with(rt, |entry| entry.text.clone())));
+                    let plain = text(bind(move |rt| {
+                        item.with(rt, |entry| match body_len {
+                            Some(len) => entry.text.get(..len).unwrap_or(&entry.text).to_owned(),
+                            None => entry.text.clone(),
+                        })
+                    }));
                     mounted(plain.leading(1.4), move |cx, node| hook(cx, (0, 0), node)).boxed()
                 },
                 sent,
