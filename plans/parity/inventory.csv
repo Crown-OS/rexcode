@@ -42,7 +42,7 @@ apps/zgx/ui/lanes_fixture.luau,d21d166b59b2e2b0a70be3140fb37058a9dfab46,mapped,s
 apps/zgx/ui/lightbox_fixture.luau,331d9ca69f6b0725c09891675c567b556b1d51f5,pending,,
 apps/zgx/ui/long_chat_fixture.luau,5671bc5513ae3c5cdb5eddb25a027edb9d456688,pending,,
 apps/zgx/ui/markdown_pictures_fixture.luau,34b69c0b505e0e071d029cf5a975819b44ab67fa,pending,,
-apps/zgx/ui/markdown_stream_fixture.luau,8ba4fff0d3e3022d3e040f6e18a489a50e554da5,pending,,
+apps/zgx/ui/markdown_stream_fixture.luau,8ba4fff0d3e3022d3e040f6e18a489a50e554da5,mapped,streaming blocks,ui::markdown tests compare incremental blocks to fresh parses and check reuse for long lines and tables. Visual checkpoints pending.
 apps/zgx/ui/markdown_window_fixture.luau,3f80b63c387361c506a7ef1117622cc33bb3b656,pending,,
 apps/zgx/ui/math_fixture.luau,5b9d64a9bd0904b172fb91d4f238329605d11676,pending,,
 apps/zgx/ui/math_live_fixture.luau,5022e7a6733fbe5485221778eece977a886648cb,pending,,

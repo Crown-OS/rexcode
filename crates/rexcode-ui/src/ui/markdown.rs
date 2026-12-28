@@ -6,9 +6,11 @@
 //!
 //! A reply streams in, so [`Document`] keeps the blocks which later text cannot
 //! change and reparses only the tail. Long code, paragraphs and tables are
-//! divided into several blocks to keep that tail short.
+//! divided into several blocks to keep that tail short. Text appended to an
+//! unfinished line which can no longer change its meaning is added to the last
+//! block without parsing anything, so a huge single line stays cheap.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use crownui::ext::{Kind, NodeId};
@@ -25,6 +27,8 @@ const MAX_BLOCKS: usize = 256;
 const MAX_COLUMNS: usize = 16;
 /// Deeper list items are indented no further.
 const MAX_DEPTH: usize = 6;
+/// The most parser rows, header included, that one table view is given.
+const TABLE_ROWS: usize = 200;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Block {
@@ -84,7 +88,12 @@ struct Parsed {
 #[derive(Debug, Default)]
 pub(super) struct Document {
     source: String,
+    /// Where the last line of `source` begins.
+    line_start: usize,
     blocks: Vec<Parsed>,
+    /// Grouped tables by the index of their first row, with their row count.
+    /// An unchanged table is handed out again instead of copying its cells.
+    tables: HashMap<usize, (usize, Rc<Block>)>,
 }
 
 /// One text node of a reply: the index of its block, and which of the block's
@@ -120,12 +129,21 @@ impl Document {
         let Some(added) = text.strip_prefix(self.source.as_str()) else {
             self.source.clear();
             self.source.push_str(text);
+            self.line_start = text.rfind('\n').map_or(0, |end| end + 1);
             self.blocks.clear();
+            self.tables.clear();
             parse(&self.source, 0, State::Normal, &mut self.blocks);
             return true;
         };
         if added.is_empty() {
             return false;
+        }
+        if self.extends_last_block(added)
+            && let Some(last) = self.blocks.last_mut()
+        {
+            extend(&mut last.block, added);
+            self.push_source(added);
+            return true;
         }
         // Where a block begins depends on at most its first two lines. Once
         // both are complete, appended text cannot move that boundary.
@@ -135,46 +153,186 @@ impl Document {
                 .nth(1)
                 .is_some()
         });
-        let (start, state) = match restart {
-            Some(index) => {
-                let Parsed { start, state, .. } = self.blocks[index];
-                self.blocks.truncate(index);
-                (start, state)
-            }
-            None => {
-                self.blocks.clear();
-                (0, State::Normal)
-            }
-        };
-        self.source.push_str(added);
+        let (index, start, state) = restart.map_or((0, 0, State::Normal), |index| {
+            let Parsed { start, state, .. } = self.blocks[index];
+            (index, start, state)
+        });
+        let old = self.blocks.split_off(index);
+        self.push_source(added);
         parse(&self.source, start, state, &mut self.blocks);
+        // Keep the identity of blocks which were reread as they were, so that
+        // their views are left alone.
+        let mut unchanged = index;
+        for (at, (new, old)) in (index..).zip(self.blocks[index..].iter_mut().zip(old)) {
+            if new.block == old.block {
+                new.block = old.block;
+                if unchanged == at {
+                    unchanged += 1;
+                }
+            }
+        }
+        self.tables
+            .retain(|first, (count, _)| first + *count <= unchanged);
         true
     }
 
-    fn rows(&self) -> Vec<(usize, Rc<Block>)> {
+    fn push_source(&mut self, added: &str) {
+        if let Some(end) = added.rfind('\n') {
+            self.line_start = self.source.len() + end + 1;
+        }
+        self.source.push_str(added);
+    }
+
+    /// Whether appending `added` only lengthens the text of the last block, so
+    /// that a full parse would give the same blocks.
+    fn extends_last_block(&self, added: &str) -> bool {
+        let Some(last) = self.blocks.last() else {
+            return false;
+        };
+        // The block for everything past the limit holds the source as it is.
+        let overflow = self.blocks.len() > MAX_BLOCKS;
+        if overflow
+            && self.source[last.start..]
+                .match_indices('\n')
+                .nth(1)
+                .is_some()
+        {
+            return true;
+        }
+        // A carriage return is only dropped while it ends its line.
+        if added.contains(['\n', '\r']) || self.source.ends_with('\r') {
+            return false;
+        }
+        let line = &self.source[self.line_start..];
+        match &*last.block {
+            // A new pipe can turn a line after a table into one of its rows.
+            Block::Paragraph { .. } => !added.contains('|') && settled(line),
+            Block::Code { .. } => {
+                let fence = match last.state {
+                    State::Fence(fence) => Some(fence),
+                    // Appending to the opening line changes the language.
+                    _ if self.line_start <= last.start => None,
+                    _ => line_at(&self.source, last.start)
+                        .and_then(|(line, _)| opening(line))
+                        .map(|(fence, _)| fence),
+                };
+                // Such a line can never close the fence.
+                fence.is_some_and(|fence| {
+                    line.chars()
+                        .any(|c| !c.is_whitespace() && c != char::from(fence.mark))
+                })
+            }
+            _ => false,
+        }
+    }
+
+    fn rows(&mut self) -> Vec<BlockRow> {
         // Keep parser rows separate so a streamed cell only reparses the tail.
         // Group adjacent rows into a shared viewport for layout and panning.
         let mut items: Vec<BlockRow> = Vec::with_capacity(self.blocks.len());
-        let mut rows = self.blocks.iter().enumerate().peekable();
-        while let Some((index, parsed)) = rows.next() {
-            if let Block::Row { cells, .. } = &*parsed.block {
-                let mut table = vec![cells.clone()];
-                while table.len() < 200
-                    && let Some((_, next)) = rows.peek()
-                    && let Block::Row {
-                        header: false,
-                        cells,
-                    } = &*next.block
-                {
-                    table.push(cells.clone());
-                    rows.next();
-                }
-                items.push((index, Rc::new(Block::Table(table))));
-            } else {
+        let mut index = 0;
+        while let Some(parsed) = self.blocks.get(index) {
+            if !matches!(*parsed.block, Block::Row { .. }) {
                 items.push((index, Rc::clone(&parsed.block)));
+                index += 1;
+                continue;
             }
+            let body = self.blocks[index + 1..]
+                .iter()
+                .take(TABLE_ROWS - 1)
+                .take_while(|next| matches!(*next.block, Block::Row { header: false, .. }));
+            let count = 1 + body.count();
+            let table = match self.tables.get(&index) {
+                Some((cached, table)) if *cached == count => Rc::clone(table),
+                _ => {
+                    let rows = self.blocks[index..index + count].iter();
+                    let cells = rows.filter_map(|parsed| match &*parsed.block {
+                        Block::Row { cells, .. } => Some(cells.clone()),
+                        _ => None,
+                    });
+                    let table = Rc::new(Block::Table(cells.collect()));
+                    self.tables.insert(index, (count, Rc::clone(&table)));
+                    table
+                }
+            };
+            items.push((index, table));
+            index += count;
         }
         items
+    }
+}
+
+/// Appends to the text of a paragraph or code block, copying it at most once
+/// when a view still holds the block.
+fn extend(block: &mut Rc<Block>, added: &str) {
+    if let Some(Block::Paragraph { text, .. } | Block::Code { text, .. }) = Rc::get_mut(block) {
+        text.push_str(added);
+        return;
+    }
+    let grown = match &**block {
+        Block::Paragraph { text, continued } => Block::Paragraph {
+            text: [text.as_str(), added].concat(),
+            continued: *continued,
+        },
+        Block::Code {
+            language,
+            text,
+            continued,
+        } => Block::Code {
+            language: language.clone(),
+            text: [text.as_str(), added].concat(),
+            continued: *continued,
+        },
+        _ => return,
+    };
+    *block = Rc::new(grown);
+}
+
+/// Whether nothing appended to this line can make it other than paragraph text,
+/// or the delimiter row of a table. It usually looks only at the first few
+/// characters.
+fn settled(line: &str) -> bool {
+    let plain = |c: char| !c.is_whitespace() && !matches!(c, '-' | ':' | '|');
+    if !line.chars().any(plain) {
+        return false;
+    }
+    let bytes = line.trim_start().as_bytes();
+    let Some(&first) = bytes.first() else {
+        return false;
+    };
+    let run = |wanted: fn(u8, u8) -> bool| {
+        bytes
+            .iter()
+            .take_while(|&&byte| wanted(byte, first))
+            .count()
+    };
+    let spaced = |at: usize| matches!(bytes.get(at), None | Some(b' ' | b'\t'));
+    match first {
+        b'`' | b'~' => {
+            let marks = run(|byte, first| byte == first);
+            marks < 3 && bytes.len() > marks
+        }
+        b'#' => {
+            let marks = run(|byte, first| byte == first);
+            marks < bytes.len() && (marks > 6 || !spaced(marks))
+        }
+        // Neither a list item nor a rule.
+        b'-' | b'*' | b'_' | b'+' => {
+            !spaced(1)
+                && (first == b'+'
+                    || bytes
+                        .iter()
+                        .any(|&byte| byte != first && !matches!(byte, b' ' | b'\t')))
+        }
+        b'0'..=b'9' => {
+            let digits = run(|byte, _| byte.is_ascii_digit());
+            match bytes.get(digits) {
+                None => false,
+                Some(b'.' | b')') => !spaced(digits + 1),
+                Some(_) => true,
+            }
+        }
+        _ => true,
     }
 }
 
@@ -862,6 +1020,125 @@ mod tests {
             grown.update(&source[..end]);
             let found: Vec<_> = grown.blocks.iter().map(|p| p.block.clone()).collect();
             assert_eq!(found, blocks(&source[..end]), "at byte {end}");
+        }
+    }
+
+    /// Streams `source` in the given pieces, comparing every step with a fresh
+    /// parse. The rows are held between steps, as the views hold them.
+    fn assert_streams<'a>(start: &str, pieces: impl IntoIterator<Item = &'a str>) {
+        fn parsed(document: &Document) -> Vec<(usize, State, &Block)> {
+            let blocks = document.blocks.iter();
+            blocks.map(|p| (p.start, p.state, &*p.block)).collect()
+        }
+        let mut source = start.to_owned();
+        let mut grown = Document::default();
+        grown.update(&source);
+        let mut _held = grown.rows();
+        for piece in pieces {
+            source.push_str(piece);
+            grown.update(&source);
+            let mut fresh = Document::default();
+            fresh.update(&source);
+            assert_eq!(parsed(&grown), parsed(&fresh), "{source:?}");
+            assert_eq!(grown.line_start, fresh.line_start, "{source:?}");
+            let rows = grown.rows();
+            assert_eq!(rows, fresh.rows(), "{source:?}");
+            _held = rows;
+        }
+    }
+
+    #[test]
+    fn arbitrary_streams_match_reading_the_whole_reply() {
+        const PIECES: &[&str] = &[
+            "a", "x y", "{\"k\":", "é表", "İ", " ", "\t", "\n", "\n", "\n\n", "\r", "\r\n", "|",
+            "-", "*", "_", "+", "#", "`", "```", "~~~", "chart", "1", ".", ")", ":", "\\", "|---|",
+            "- ", "## ",
+        ];
+        // A fixed xorshift sequence, so that a failure can be repeated.
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = move |bound: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % bound as u64) as usize
+        };
+        for _ in 0..4000 {
+            let pieces: Vec<_> = (0..40).map(|_| PIECES[next(PIECES.len())]).collect();
+            assert_streams("", pieces);
+        }
+    }
+
+    #[test]
+    fn streams_past_the_block_limit_match() {
+        let start = "- entry\n".repeat(MAX_BLOCKS - 1);
+        let pieces = [
+            "a", "b|", "\n", "---", "|", "\r", "\n", "tail", "\n", "```", "\nz",
+        ];
+        assert_streams(&start, pieces);
+    }
+
+    #[test]
+    fn lines_which_may_still_change_are_parsed_again() {
+        for line in [
+            "", " ", "-", "- a", "**", "* *", "#", "## a", "``", "```", "~~~x", "12", "1. a",
+            "|--", ":-",
+        ] {
+            assert!(!settled(line), "{line:?}");
+        }
+        for line in [
+            "{\"a\":", "[1,", "Hello", "**Bold", "`code`", "#tag", "-1", "2026 was", "1.5", "é",
+        ] {
+            assert!(settled(line), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn a_long_unfinished_line_is_extended_without_parsing() {
+        let mut document = Document::default();
+        for start in ["{\"text\": \"", "intro\n\n```json\n{\"text\": \""] {
+            document.update(start);
+            assert!(document.extends_last_block("Grüße 表"), "{start:?}");
+            assert!(!document.extends_last_block("\n"));
+        }
+        assert_streams("{\"text\": \"", ["Grüße ", "表", "\"}", "\n", "after"]);
+        assert_streams("~~~chart\n{\"x\":", ["[1", "]}", "\n~", "~~", "\nafter"]);
+    }
+
+    #[test]
+    fn unchanged_tables_are_not_copied_while_later_text_streams() {
+        let mut document = Document::default();
+        let mut source = "a|b\n-|-\n1|2\n\ntail".to_owned();
+        document.update(&source);
+        let table = Rc::clone(&document.rows()[0].1);
+        for piece in [" more", "\n", "next", "\n\nlast"] {
+            source.push_str(piece);
+            document.update(&source);
+            assert!(Rc::ptr_eq(&table, &document.rows()[0].1), "{source:?}");
+        }
+        document.update("a|b\n-|-\n1|3");
+        assert!(!Rc::ptr_eq(&table, &document.rows()[0].1));
+    }
+
+    /// `cargo test --release streaming_a_huge_line -- --ignored --nocapture`
+    #[test]
+    #[ignore = "benchmark"]
+    fn streaming_a_huge_line() {
+        for (name, start) in [
+            ("plain", "{\"text\":\""),
+            ("fenced", "```json\n{\"text\":\""),
+        ] {
+            let mut source = start.to_owned();
+            let mut document = Document::default();
+            let mut held = Vec::new();
+            let began = std::time::Instant::now();
+            for _ in 0..8192 {
+                source.push_str("sixty-four bytes of an assistant reply, without a line break.. ");
+                document.update(&source);
+                held = document.rows();
+            }
+            let elapsed = began.elapsed();
+            println!("{name}: {} bytes in {elapsed:?}", source.len());
+            assert_eq!(held.len(), 1);
         }
     }
 
