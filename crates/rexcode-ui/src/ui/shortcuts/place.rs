@@ -30,7 +30,7 @@ pub(super) struct Place {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Head {
+pub(in crate::ui) enum Head {
     Branch(String),
     /// The abbreviated commit.
     Detached(String),
@@ -125,17 +125,21 @@ async fn read(root: PathBuf) -> Head {
 }
 
 fn read_head(root: &Path) -> Head {
+    repository(root).0
+}
+
+pub(in crate::ui) fn repository(root: &Path) -> (Head, bool) {
     discover(root, MAX_DEPTH)
 }
 
-fn discover(root: &Path, depth: usize) -> Head {
+fn discover(root: &Path, depth: usize) -> (Head, bool) {
     if !root.is_dir() {
-        return Head::Unavailable;
+        return (Head::Unavailable, false);
     }
     for directory in root.ancestors().take(depth) {
         let dot_git = directory.join(".git");
-        let git_dir = match fs::metadata(&dot_git) {
-            Ok(found) if found.is_dir() => dot_git,
+        let (git_dir, linked) = match fs::metadata(&dot_git) {
+            Ok(found) if found.is_dir() => (dot_git, false),
             // A linked worktree or submodule points at its Git directory.
             Ok(_) => {
                 let pointer = read_small(&dot_git);
@@ -143,16 +147,18 @@ fn discover(root: &Path, depth: usize) -> Head {
                     .as_deref()
                     .and_then(|text| text.strip_prefix("gitdir: "))
                 else {
-                    return Head::Unavailable;
+                    return (Head::Unavailable, false);
                 };
-                directory.join(target.trim_end_matches(['\r', '\n']))
+                let target = directory.join(target.trim_end_matches(['\r', '\n']));
+                let linked = target.join("commondir").is_file();
+                (target, linked)
             }
             Err(error) if error.kind() == ErrorKind::NotFound => continue,
-            Err(_) => return Head::Unavailable,
+            Err(_) => return (Head::Unavailable, false),
         };
-        return parse_head(&git_dir.join("HEAD"));
+        return (parse_head(&git_dir.join("HEAD")), linked);
     }
-    Head::NoRepository
+    (Head::NoRepository, false)
 }
 
 fn parse_head(path: &Path) -> Head {
@@ -244,7 +250,7 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let root = directory.path();
         // The system temp directory may itself be a repository.
-        assert_eq!(discover(root, 1), Head::NoRepository);
+        assert_eq!(discover(root, 1).0, Head::NoRepository);
         assert_eq!(read_head(&root.join("gone")), Head::Unavailable);
 
         fs::create_dir(root.join(".git"))?;

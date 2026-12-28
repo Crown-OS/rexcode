@@ -5,7 +5,7 @@
 //! the terminal included, and are inert behind a dialog.
 
 mod models;
-mod place;
+pub(super) mod place;
 
 use std::ffi::OsStr;
 

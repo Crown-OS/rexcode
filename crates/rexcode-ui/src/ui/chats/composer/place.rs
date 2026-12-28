@@ -1,0 +1,194 @@
+//! The local project Files is on, and what its Git `HEAD` names.
+//!
+//! It describes this desktop's folder only. Where the chat's provider runs
+//! cannot be verified here, so nothing is said about it.
+//!
+//! Small files are read on a short-lived thread; no `git` process runs and
+//! nothing is written. They are read again when the project changes or the
+//! composer is rebuilt, never on a timer.
+
+use crate::ui::shortcuts::place::{Head, repository};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crownui::prelude::*;
+
+use crate::model::Screen;
+use crate::ui::theme::tone;
+use crate::ui::theme::typography::sized;
+use crate::ui::{App, set};
+
+/// How often a running read is checked.
+const POLL: Duration = Duration::from_millis(30);
+/// How long the label waits for a slow filesystem.
+const TIMEOUT: Duration = Duration::from_secs(2);
+/// Reads that may be running at once, counting those given up on.
+const MAX_READS: usize = 8;
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Project {
+    /// The name in the project list, if the folder is listed.
+    name: Option<String>,
+    root: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Found {
+    /// The resolved folder's name, for a project that is not listed.
+    folder: Option<String>,
+    git: (Head, bool),
+}
+
+pub(super) fn view(app: App) -> impl View {
+    let chrome = app.ui.chrome;
+    let controller = app.controller.clone();
+    keyed(
+        move |rt| {
+            // Switching projects shows in the chrome.
+            chrome.with(rt, |_| ());
+            let controller = controller.try_borrow().ok()?;
+            let controller = controller.as_ref()?;
+            let root = controller.files().root();
+
+            Some(Project {
+                name: controller
+                    .projects()
+                    .projects
+                    .iter()
+                    .find(|project| project.root == root)
+                    .map(|project| project.name.clone()),
+                root: root.to_owned(),
+            })
+        },
+        move |cx, project| match project {
+            Some(project) => row(cx, app.clone(), project).boxed(),
+            None => vstack(()).display_none().boxed(),
+        },
+    )
+    .flex_col()
+    .items_stretch()
+    .shrink(0.0)
+}
+
+fn row(cx: &mut Cx, app: App, project: Project) -> impl View + use<> {
+    let ui = app.ui;
+    let Project { name, root } = project;
+    let found = cx.signal(None::<Found>);
+    match start(root) {
+        Some(receiver) => wait(cx, receiver, found, Instant::now() + TIMEOUT),
+        None => found.set(cx, Some(unavailable())),
+    }
+
+    hstack((
+        text(bind(move |rt| {
+            found.with(rt, |found| {
+                let folder = found.as_ref().and_then(|found| found.folder.as_deref());
+                let name = name.as_deref().or(folder).unwrap_or("this folder");
+                format!("Local project: {name}")
+            })
+        }))
+        .text_size(sized(12.0))
+        .truncate()
+        .shrink(1.0)
+        .min_w(0.0),
+        // Shrinks far faster than the project, so it gives way first.
+        text(bind(move |rt| {
+            found.with(rt, |found| describe(found.as_ref().map(|f| &f.git)))
+        }))
+        .text_size(sized(12.0))
+        .text_color(tone(ui.scheme, |p| p.muted))
+        .truncate()
+        .shrink(1000.0)
+        .min_w(0.0),
+        spacer(),
+        button("Open Files")
+            .text_size(sized(12.0))
+            .bg(tone(ui.scheme, |p| p.raised))
+            .shrink(0.0)
+            .on_click(move |cx, event| {
+                event.stop_propagation();
+                app.act(cx, |controller| controller.show(Screen::Files));
+            }),
+    ))
+    .items_center()
+    .gap(8.0)
+    .min_w(0.0)
+    .overflow_hidden()
+}
+
+fn describe(git: Option<&(Head, bool)>) -> String {
+    let Some((head, linked)) = git else {
+        return "Reading branch…".into();
+    };
+    let prefix = if *linked { "Worktree · " } else { "" };
+    match head {
+        Head::NoRepository => "No Git repository".into(),
+        Head::Unavailable => "Git branch unavailable".into(),
+        Head::Branch(name) => format!("{prefix}Branch: {name}"),
+        Head::Detached(commit) => format!("{prefix}Detached at {commit}"),
+    }
+}
+
+fn unavailable() -> Found {
+    Found {
+        folder: None,
+        git: (Head::Unavailable, false),
+    }
+}
+
+/// Reads on a new thread, unless too many are still running.
+fn start(root: PathBuf) -> Option<Receiver<Found>> {
+    static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+    struct Permit;
+    impl Drop for Permit {
+        fn drop(&mut self) {
+            ACTIVE.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+    ACTIVE
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+            (n < MAX_READS).then_some(n + 1)
+        })
+        .ok()?;
+    let permit = Permit;
+    let (sender, receiver) = mpsc::channel();
+    thread::Builder::new()
+        .name("rexcode-place".into())
+        .spawn(move || {
+            let _permit = permit;
+            // Nobody listens once the view is gone.
+            let _ = sender.send(read(&root));
+        })
+        .ok()?;
+    Some(receiver)
+}
+
+/// Checks for the answer until it arrives or `deadline` passes. The check is
+/// dropped with the view, so an earlier project's answer is never shown.
+fn wait(cx: &mut Cx, receiver: Receiver<Found>, found: Signal<Option<Found>>, deadline: Instant) {
+    cx.spawn(
+        async { tokio::time::sleep(POLL).await },
+        move |cx, ()| match receiver.try_recv() {
+            Ok(answer) => set(cx, found, Some(answer)),
+            Err(TryRecvError::Empty) if Instant::now() < deadline => {
+                wait(cx, receiver, found, deadline);
+            }
+            Err(_) => set(cx, found, Some(unavailable())),
+        },
+    );
+}
+
+fn read(root: &Path) -> Found {
+    // A relative root, such as ".", has no name or parents until resolved.
+    let Ok(root) = root.canonicalize() else {
+        return unavailable();
+    };
+    Found {
+        folder: root
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned()),
+        git: repository(&root),
+    }
+}

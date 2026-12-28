@@ -147,7 +147,7 @@ apps/zgx/ui/tests/composer_focus.test.luau,27f554665438b2d334c2c225b94237313d01b
 apps/zgx/ui/tests/composer_in_place.test.luau,002befef4ee2d6fccf7f8ee63f62e4f2cfdbdb2c,pending,,
 apps/zgx/ui/tests/composer_layout.test.luau,0b88224aae9e670d809084969c039415ae08392e,mapped,compact and expanded composer,a_line_break_or_a_long_line_expands_with_hysteresis plus the_field_grows_with_its_lines_up_to_a_cap. Primary chat only.
 apps/zgx/ui/tests/composer_motion.test.luau,4500813721c738b070f4a47c65e368b1d3b40aba,pending,,
-apps/zgx/ui/tests/composer_place.test.luau,4ac2c2f58422c9546a8fbc46e7d15225350e7ba3,pending,,
+apps/zgx/ui/tests/composer_place.test.luau,4ac2c2f58422c9546a8fbc46e7d15225350e7ba3,mapped,local project and Git context,"the_project_and_branch_are_named_and_files_opens plus linked, detached and oversized HEAD tests. Remote execution location, footer geometry, context usage and wallpaper remain."
 apps/zgx/ui/tests/composer_press.test.luau,cb08102fff2bebfb7878a57af4d45767a76d938e,mapped,blank composer space,Desktop semantic test checks blank press and button behavior. Real pointer input pending.
 apps/zgx/ui/tests/date_picker.test.luau,360e87e42ac1232efac015eb150e1b8feb55f8a2,mapped,calendar keyboard navigation,tests/date_picker.rs the_keyboard_picks_a_day_into_the_draft. Minimum and time control pending.
 apps/zgx/ui/tests/dropdown_long.test.luau,c9a6d136ed8e82da60d09a9fcbef6e0fac96ebaa,mapped,keyboard scrolling through saved models,saved_model_keys_wrap_to_the_last_of_thousands_and_choose_it checks the 3000th choice and mounted row bound. saved_model_keys_keep_each_row_in_view verifies a full traversal. Paired render and pointer checks remain.

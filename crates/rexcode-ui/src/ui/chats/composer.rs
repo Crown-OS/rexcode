@@ -10,6 +10,7 @@
 //! are the same nodes restyled, so typing never loses the caret or the focus.
 
 mod attach_drop;
+mod place;
 
 use std::ffi::OsStr;
 
@@ -171,6 +172,7 @@ pub(super) fn composer(
         let dropping = attach_drop::Dropping::new(cx);
         let dropped = app.clone();
         let body = vstack((
+            place::view(app.clone()),
             queue::view(
                 app.clone(),
                 id,
