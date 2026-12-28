@@ -5,7 +5,7 @@
 //! decode happens off the UI thread, through the Files view's bounded PNG
 //! loader, which stays inside the project and follows no links.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -15,7 +15,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 use std::time::Duration;
 
-use crownui::ext::{Key, Kind, Listener, NamedKey, NodeId};
+use crownui::ext::{Key, Kind, Listener, Modifiers, NamedKey, NodeId};
+use crownui::kit::{context_menu_at, menu_item};
 use crownui::prelude::*;
 use rexcode_workspace::Workspace;
 
@@ -40,6 +41,8 @@ const CACHED_BYTES: usize = 32 * 1024 * 1024;
 /// The most files read and decoded at once, across the window.
 const WORKERS: usize = 2;
 const POLL: Duration = Duration::from_millis(15);
+/// How long "Path copied" stays up.
+const TOAST_TIME: Duration = Duration::from_secs(4);
 
 /// One picture a reply names.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -377,10 +380,47 @@ struct Gallery {
 
 type Root = Rc<dyn Fn() -> Option<PathBuf>>;
 
+/// A "Copy Path" context menu and the path it was opened for.
+#[derive(Clone, Copy)]
+struct Menu {
+    at: Signal<Option<Point>>,
+    target: Signal<String>,
+    pointer: Signal<Point>,
+}
+
+impl Menu {
+    fn new(cx: &mut Cx) -> Self {
+        Self {
+            at: cx.signal(None),
+            target: cx.signal(String::new()),
+            pointer: cx.signal(Point::ZERO),
+        }
+    }
+
+    fn open(self, cx: &mut Cx, path: String, at: Point) {
+        self.target.set(cx, path);
+        self.at.set(cx, Some(at));
+    }
+
+    fn view(self, pictures: Pictures) -> impl View {
+        context_menu_at(self.at, move || {
+            let pictures = pictures.clone();
+            (menu_item("Copy Path").on_click(move |cx, _| {
+                let path = self.target.with_untracked(cx, String::clone);
+                pictures.copy(cx, path);
+            }),)
+        })
+    }
+}
+
 /// The pictures of one shown transcript.
 #[derive(Clone)]
 pub(super) struct Pictures {
     scheme: Signal<Look>,
+    /// The serial of the "Path copied" toast on screen.
+    toast: Signal<Option<u64>>,
+    /// Makes each toast restart the timeout.
+    copies: Rc<Cell<u64>>,
     /// The project directory. It must not touch the file system.
     root: Root,
     cache: Rc<RefCell<Cache>>,
@@ -398,7 +438,17 @@ impl Pictures {
             root: Rc::new(root),
             cache: Rc::default(),
             open: cx.signal(None),
+            toast: cx.signal(None),
+            copies: Rc::default(),
         }
+    }
+
+    /// Copies `path` and says so.
+    fn copy(&self, cx: &mut Cx, path: String) {
+        cx.copy_to_clipboard(path);
+        let serial = self.copies.get().wrapping_add(1);
+        self.copies.set(serial);
+        self.toast.set(cx, Some(serial));
     }
 
     /// The pictures of the reply `key`, or nothing if it shows none.
@@ -416,13 +466,14 @@ impl Pictures {
             set(rt, shown, found);
         });
         let room = cx.signal(Size::ZERO);
+        let menu = Menu::new(cx);
         let pictures = self.clone();
         let tray = for_each(
             shown,
             |reference: &Reference| reference.path.clone(),
             move |cx, reference| {
                 let reference = reference.with_untracked(cx, Reference::clone);
-                pictures.one(cx, key, reference, shown, room)
+                pictures.one(cx, key, reference, shown, room, menu)
             },
         )
         .flex_row()
@@ -430,10 +481,11 @@ impl Pictures {
         .items_start()
         .gap(4.0)
         .min_w(0.0);
-        Observed {
+        let tray = Observed {
             view: tray,
             size: room,
-        }
+        };
+        vstack((tray, menu.view(self.clone()))).items_stretch()
     }
 
     /// Opens `path` among the pictures of its reply that have not failed.
@@ -466,6 +518,7 @@ impl Pictures {
         reference: Reference,
         shown: Signal<Vec<Reference>>,
         room: Signal<Size>,
+        menu: Menu,
     ) -> impl View + use<> {
         let state: Signal<Option<Loaded>> = cx.signal(None);
         if let Some(root) = (self.root)() {
@@ -520,27 +573,43 @@ impl Pictures {
                     .w(bind(move |rt| width * scale(rt)))
                     .h(bind(move |rt| height * scale(rt)))
                     .shrink(0.0);
+                // An absolute path replaces the root.
+                let full_path = (pictures.root)()
+                    .map(|root| root.join(&reference.path).to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let chosen = full_path.clone();
                 let pictures = pictures.clone();
                 let path = reference.path.clone();
-                Element::new(Thumbnail { content })
-                    .label(format!("Open {alt}"))
-                    .on_click(move |cx, _| {
-                        let all = shown.with_untracked(cx, Clone::clone);
-                        pictures.show(cx, entry, &all, &path);
-                    })
-                    .shrink(0.0)
-                    .boxed()
+                Element::new(Thumbnail {
+                    content,
+                    menu,
+                    path: full_path,
+                })
+                .label(format!("Open {alt}"))
+                .on_click(move |cx, _| {
+                    let all = shown.with_untracked(cx, Clone::clone);
+                    pictures.show(cx, entry, &all, &path);
+                })
+                .on_pointer_down(move |cx, event| menu.pointer.set(cx, event.position))
+                .on_context_menu(move |cx, event| {
+                    event.stop_propagation();
+                    let at = menu.pointer.with_untracked(cx, |at| *at);
+                    menu.open(cx, chosen.clone(), at);
+                })
+                .shrink(0.0)
+                .boxed()
             },
         )
     }
 
-    /// Covers its parent while a picture is open.
+    /// Covers its parent while a picture is open, and holds the toast.
     pub(super) fn lightbox(&self) -> impl View + use<> {
         let open = self.open;
-        let scheme = self.scheme;
-        show(
+        let toast = self.toast;
+        let pictures = self.clone();
+        let viewer = show(
             bind(move |rt| open.with(rt, Option::is_some)),
-            move || lightbox(scheme, open),
+            move || lightbox(pictures.clone()),
             || vstack(()).display_none(),
         )
         .absolute()
@@ -548,20 +617,115 @@ impl Pictures {
         .flex_col()
         .items_stretch()
         .hidden(bind(move |rt| open.with(rt, Option::is_none)))
+        .pointer_events_auto();
+        // Lives here so that closing the lightbox does not cancel it.
+        let timeout = keyed(
+            move |rt| toast.get(rt),
+            move |cx, shown| {
+                if let Some(serial) = shown {
+                    cx.spawn(
+                        async { tokio::time::sleep(TOAST_TIME).await },
+                        move |cx, ()| {
+                            if toast.with_untracked(cx, |now| *now == Some(serial)) {
+                                toast.set(cx, None);
+                            }
+                        },
+                    );
+                }
+                vstack(()).display_none()
+            },
+        )
+        .display_none();
+        let outside = copied_toast(self.scheme, toast, move |rt| open.with(rt, Option::is_none));
+        vstack((viewer, outside, timeout))
+            .absolute()
+            .inset(0.0)
+            .items_stretch()
+            .pointer_events_none()
     }
+}
+
+/// The "Path copied" card at the bottom of its parent, while `here` holds. It
+/// dims nothing and lets the pointer through around it.
+fn copied_toast(
+    scheme: Signal<Look>,
+    toast: Signal<Option<u64>>,
+    here: impl Fn(&mut Runtime) -> bool + 'static,
+) -> impl View {
+    keyed(
+        move |rt| toast.with(rt, Option::is_some) && here(rt),
+        move |_, shown| {
+            if !shown {
+                return vstack(()).display_none().boxed();
+            }
+            hstack((
+                text("Path copied"),
+                button("×")
+                    .label("Dismiss path copied message")
+                    .bg(tone(scheme, |p| p.raised))
+                    .on_click(move |cx, _| toast.set(cx, None)),
+            ))
+            .label("Path copied")
+            .items_center()
+            .gap(8.0)
+            .p(10.0)
+            .rounded(8.0)
+            .border(1.0)
+            .border_color(tone(scheme, |p| p.border))
+            .bg(tone(scheme, |p| p.surface))
+            .text_color(tone(scheme, |p| p.text))
+            .pointer_events_auto()
+            .boxed()
+        },
+    )
+    .absolute()
+    .inset(0.0)
+    .flex_col()
+    .items_center()
+    .justify_end()
+    .p(16.0)
+    .pointer_events_none()
 }
 
 /// A button showing a picture.
 struct Thumbnail<C> {
     content: C,
+    menu: Menu,
+    path: String,
 }
 
 impl<C: ViewSeq> Kind for Thumbnail<C> {
     const NAME: &'static str = "reply_picture";
 
     fn mount(self, cx: &mut Cx, node: NodeId) {
+        let Self {
+            content,
+            menu,
+            path,
+        } = self;
         cx.set_role(node, Role::Button);
-        cx.set_children(node, self.content);
+        // Where the button is, for a menu opened from the keyboard.
+        let rect = cx.observe_rect(node);
+        cx.add_listener(
+            node,
+            Listener::KeyDown(Box::new(move |cx, event| {
+                let shift = Modifiers {
+                    shift_key: true,
+                    ..Modifiers::NONE
+                };
+                let asked = match event.key {
+                    Key::Named(NamedKey::ContextMenu) => event.modifiers == Modifiers::NONE,
+                    Key::Named(NamedKey::F(10)) => event.modifiers == shift,
+                    _ => false,
+                };
+                if asked {
+                    event.prevent_default();
+                    let at = rect.with_untracked(cx, |rect| rect.origin);
+                    menu.open(cx, path.clone(), at);
+                }
+            })),
+        );
+        cx.set_children(node, content);
     }
 }
 
@@ -627,9 +791,25 @@ impl<C: ViewSeq> Kind for Overlay<C> {
     }
 }
 
-fn lightbox(scheme: Signal<Look>, open: Signal<Option<Gallery>>) -> impl View {
+/// The full path of the picture the lightbox shows.
+fn open_path(cx: &mut Cx, open: Signal<Option<Gallery>>) -> Option<String> {
+    let gallery = open.with_untracked(cx, Clone::clone)?;
+    let item = gallery.items.get(gallery.at)?;
+    // An absolute path replaces the root.
+    let path = gallery.root.join(&item.path);
+    Some(path.to_string_lossy().into_owned())
+}
+
+fn lightbox(pictures: Pictures) -> impl View {
     component(move |cx| {
-        let copied = cx.signal(false);
+        let Pictures {
+            scheme,
+            open,
+            toast,
+            ..
+        } = pictures;
+        let menu = Menu::new(cx);
+        let copier = pictures.clone();
         let current = move |rt: &mut Runtime| {
             open.with(rt, |gallery| {
                 let gallery = gallery.as_ref()?;
@@ -662,45 +842,41 @@ fn lightbox(scheme: Signal<Look>, open: Signal<Option<Gallery>>) -> impl View {
                     at + 1 >= count
                 }))
                 .on_click(move |cx, _| go(cx, open, 1)),
-            button(bind(move |rt| {
-                if copied.get(rt) {
-                    "Copied".to_owned()
-                } else {
-                    "Copy path".to_owned()
-                }
-            }))
-            .bg(tone(scheme, |p| p.raised))
-            .on_click(move |cx, _| {
-                let Some(gallery) = open.with_untracked(cx, Clone::clone) else {
-                    return;
-                };
-                if let Some(item) = gallery.items.get(gallery.at) {
-                    // An absolute path replaces the root.
-                    let path = gallery.root.join(&item.path);
-                    cx.copy_to_clipboard(path.to_string_lossy().into_owned());
-                    copied.set(cx, true);
+            tool("Copy path").on_click(move |cx, _| {
+                if let Some(path) = open_path(cx, open) {
+                    copier.copy(cx, path);
                 }
             }),
             tool("Close").on_click(move |cx, _| open.set(cx, None)),
         ))
         .items_center()
         .gap(8.0);
-        let body = keyed(current, move |cx, current| {
-            copied.set(cx, false);
-            match current {
-                Some((root, item)) => full(cx, scheme, root, item).boxed(),
-                None => vstack(()).boxed(),
-            }
+        let body = keyed(current, move |cx, current| match current {
+            Some((root, item)) => full(cx, scheme, root, item).boxed(),
+            None => vstack(()).boxed(),
         })
         .flex_col()
         .items_stretch()
         .flex_1()
         .min_h(0.0);
         Element::new(Overlay {
-            content: (bar, body),
+            content: (
+                bar,
+                body,
+                copied_toast(scheme, toast, |_| true),
+                menu.view(pictures.clone()),
+            ),
             open,
         })
         .label("Image viewer")
+        .on_pointer_down(move |cx, event| menu.pointer.set(cx, event.position))
+        .on_context_menu(move |cx, event| {
+            event.stop_propagation();
+            if let Some(path) = open_path(cx, open) {
+                let at = menu.pointer.with_untracked(cx, |at| *at);
+                menu.open(cx, path, at);
+            }
+        })
         .focusable(true)
         .flex_col()
         .items_stretch()
@@ -938,6 +1114,7 @@ mod tests {
         wait(&mut ui, &tasks, Role::Text, "Gone couldn't be shown")?;
         wait(&mut ui, &tasks, Role::Button, "Open Two")?;
         let one = wait(&mut ui, &tasks, Role::Button, "Open One")?;
+        ui.perform(one, &UiAction::Focus)?;
         ui.perform(one, &UiAction::Click)?;
         wait(&mut ui, &tasks, Role::Text, "1 of 2")?;
         wait(&mut ui, &tasks, Role::Image, "One")?;
@@ -947,6 +1124,7 @@ mod tests {
 
         ui.take_clipboard_requests();
         let copy = wait(&mut ui, &tasks, Role::Button, "Copy path")?;
+        tasks.try_iter().for_each(drop);
         ui.perform(copy, &UiAction::Click)?;
         let expected = project.path().join("b.png");
         let requests = ui.take_clipboard_requests();
@@ -954,11 +1132,24 @@ mod tests {
             matches!(requests.as_slice(), [ClipboardRequest::Copy(text)] if Path::new(text) == expected),
             "{requests:?}"
         );
-        wait(&mut ui, &tasks, Role::Button, "Copied")?;
-        let previous = wait(&mut ui, &tasks, Role::Button, "Previous")?;
-        ui.perform(previous, &UiAction::Click)?;
-        wait(&mut ui, &tasks, Role::Button, "Copy path")?;
+        // The toast times out.
+        assert!(find(&mut ui, Role::Group, "Path copied").is_some());
+        for id in tasks.try_iter().collect::<Vec<_>>() {
+            ui.complete_task(id, Box::new(()));
+        }
+        assert!(find(&mut ui, Role::Group, "Path copied").is_none());
 
+        // It can be dismissed.
+        let copy = wait(&mut ui, &tasks, Role::Button, "Copy path")?;
+        ui.perform(copy, &UiAction::Click)?;
+        let dismiss =
+            find(&mut ui, Role::Button, "Dismiss path copied message").context("dismiss button")?;
+        ui.perform(dismiss, &UiAction::Click)?;
+        assert!(find(&mut ui, Role::Group, "Path copied").is_none());
+
+        // It outlives the lightbox.
+        let copy = wait(&mut ui, &tasks, Role::Button, "Copy path")?;
+        ui.perform(copy, &UiAction::Click)?;
         let dialog = wait(&mut ui, &tasks, Role::Dialog, "Image viewer")?;
         let keybind = Keybind {
             key: Key::Named(NamedKey::Escape),
@@ -966,6 +1157,29 @@ mod tests {
         };
         ui.perform(dialog, &UiAction::PressKey { keybind })?;
         assert!(find(&mut ui, Role::Dialog, "Image viewer").is_none());
+        assert!(find(&mut ui, Role::Group, "Path copied").is_some());
+        let dismiss =
+            find(&mut ui, Role::Button, "Dismiss path copied message").context("dismiss button")?;
+        ui.perform(dismiss, &UiAction::Click)?;
+
+        // A thumbnail's context menu, from the keyboard.
+        ui.take_clipboard_requests();
+        let one = wait(&mut ui, &tasks, Role::Button, "Open One")?;
+        ui.perform(one, &UiAction::Focus)?;
+        let keybind = Keybind {
+            key: Key::Named(NamedKey::ContextMenu),
+            modifiers: crownui::ext::Modifiers::NONE,
+        };
+        ui.perform(one, &UiAction::PressKey { keybind })?;
+        let item = wait(&mut ui, &tasks, Role::MenuItem, "Copy Path")?;
+        ui.perform(item, &UiAction::Click)?;
+        let expected = project.path().join("a.png");
+        let requests = ui.take_clipboard_requests();
+        assert!(
+            matches!(requests.as_slice(), [ClipboardRequest::Copy(text)] if Path::new(text) == expected),
+            "{requests:?}"
+        );
+        assert!(find(&mut ui, Role::Group, "Path copied").is_some());
         Ok(())
     }
 }

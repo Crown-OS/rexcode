@@ -276,7 +276,7 @@ apps/zgx/ui/tests/templates_previews.test.luau,487ddef26e5c44e4d1178b16d26762d69
 apps/zgx/ui/tests/themes_in_place.test.luau,af3e6183b13013e20f8bd4d4fa9176fd6e426eb6,pending,,
 apps/zgx/ui/tests/thought_fold_motion.test.luau,b45875e3d3be2d926a710e95765db50a7a0a32c6,pending,,
 apps/zgx/ui/tests/time_ago.test.luau,58359079593e9c67fcd39c09ec3d1efb5d6554e2,mapped,sidebar activity times,"tests/ages.rs tests observed times, units and restart. Unknown history is undated."
-apps/zgx/ui/tests/toasts.test.luau,96d507182bb710477cc8cf02f7db035b9ce898f3,pending,,
+apps/zgx/ui/tests/toasts.test.luau,96d507182bb710477cc8cf02f7db035b9ce898f3,mapped,picture clipboard feedback,"opens_moves_copies_and_closes_the_gallery covers thumbnail keyboard copy, lightbox, dismissal and timeout. Pointer and overlay geometry still need paired verification."
 apps/zgx/ui/tests/tool_detail.test.luau,62ebe0681d3d6185cb88201a9497af7645acf843,pending,,
 apps/zgx/ui/tests/tool_pictures.test.luau,7172bab18c030a0f94374a77a608b599e39b3cb1,pending,,
 apps/zgx/ui/tests/transcript_focus_scroll.test.luau,6471128000fb6a64f60c98bacb5c065b75754ad4,mapped,virtualized keyboard traversal,tabbing_walks_long_virtualized_history_in_order_and_in_view traverses 30 messages each way and checks bounds. Mixed controls and paired render verification remain.
