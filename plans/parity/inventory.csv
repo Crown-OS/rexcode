@@ -50,7 +50,7 @@ apps/zgx/ui/mcp_page_fixture.luau,4a238676e8e0f0729c23b0efbd712103d7cd8ae8,pendi
 apps/zgx/ui/md_blocks_fixture.luau,d173d20935223102183ff3885e662e97cbaf9971,mapped,heading and fenced code,creates_a_chat_sends_and_offers_interrupt checks styled reply content. Inline styles and math pending.
 apps/zgx/ui/mermaid_fixture.luau,7970b5c80461a787d45102cb6a26b5be987d9ccf,mapped,flowcharts,ui/mermaid.rs reads_shapes_links_chains_and_groups and lays_out_every_direction_without_overlap. Other diagram kinds show code.
 apps/zgx/ui/panel_context_fixture.luau,fe26ad98454cdda726f2e774d5067ebf7bffe7e1,pending,,
-apps/zgx/ui/panel_fixture.luau,18176929a59d4d9b7ad4011b696a085f16d9edd3,pending,,
+apps/zgx/ui/panel_fixture.luau,18176929a59d4d9b7ad4011b696a085f16d9edd3,mapped,terminal dock,tests/terminal_dock.rs opens_beside_the_chats_resizes_closes_and_returns. Other panel routes pending.
 apps/zgx/ui/panel_home_fixture.luau,92fc52ea9276539047d628b4e9976443b82e3c91,pending,,
 apps/zgx/ui/panel_route_fixture.luau,5647852fcde384ba48164b9e1b70c585c2b4e284,pending,,
 apps/zgx/ui/parity_fixture.luau,1e72a5b58fc45116f15cfdad4557d3f934cf4a8c,pending,,
@@ -206,8 +206,8 @@ apps/zgx/ui/tests/panel_context.test.luau,14eb36d72b15ba7ea6f4f0e46ae0395c1b9f67
 apps/zgx/ui/tests/panel_corner.test.luau,14a48c9cc635ff2db754857253c47bd57c104573,pending,,
 apps/zgx/ui/tests/panel_home.test.luau,e15a4d06e8a9bed5b53badaf9a803f13dafea3c7,pending,,
 apps/zgx/ui/tests/panel_in_place.test.luau,6627b32bdbd848056fa1bfa3f9362b5a50d15a57,pending,,
-apps/zgx/ui/tests/panel_shell.test.luau,c057e123790d60681f7dc26c6f1942b7047b4673,pending,,
-apps/zgx/ui/tests/panel_widths.test.luau,6367955404aed2d6a369489e419ef2b726254fc8,pending,,
+apps/zgx/ui/tests/panel_shell.test.luau,c057e123790d60681f7dc26c6f1942b7047b4673,mapped,terminal panel,Closing the view leaves session ownership in the controller. tests/terminal_dock.rs checks reopen. Per-chat tabs and transitions pending.
+apps/zgx/ui/tests/panel_widths.test.luau,6367955404aed2d6a369489e419ef2b726254fc8,mapped,terminal width,terminal_dock.rs the_width_leaves_room_for_the_chats and saved layout. Shared plugin widths pending.
 apps/zgx/ui/tests/plugin_compose_replace.test.luau,e746fba8b7b379ab1bd654582dd8373a4a8d4e1d,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
 apps/zgx/ui/tests/plugin_draft_read.test.luau,7c01e246797aa86ab19047bac5031f51c8905ec6,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
 apps/zgx/ui/tests/plugin_links.test.luau,ea68a0f32e7c88bf886a6c0f1b8456c7e27b7e8d,pending,,

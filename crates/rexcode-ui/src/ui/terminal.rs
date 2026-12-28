@@ -17,7 +17,8 @@ const FAST: Duration = Duration::from_millis(30);
 const IDLE: Duration = Duration::from_millis(250);
 const TEXT_SIZE: f32 = 13.0;
 /// The probe that measures one cell of the monospace font.
-const PROBE_COLUMNS: u16 = 50;
+// Narrow enough to fit the docked panel without wrapping.
+const PROBE_COLUMNS: u16 = 20;
 const PROBE_ROWS: u16 = 10;
 /// Padding around the screen text.
 const PADDING: f32 = 8.0;
@@ -100,7 +101,9 @@ impl Page {
     }
 }
 
-pub(super) fn view(app: App) -> impl View {
+/// The page, also shown by the docked panel. `grab` lets an attached terminal
+/// take the keyboard as it appears.
+pub(super) fn view(app: App, grab: bool) -> impl View {
     component(move |cx| {
         let scheme = app.ui.scheme;
         let page = Page {
@@ -248,7 +251,7 @@ pub(super) fn view(app: App) -> impl View {
                 vstack(buttons).items_stretch().gap(4.0)
             }
         });
-        if app.terminal.borrow().attached() {
+        if grab && app.terminal.borrow().attached() {
             cx.request_focus(output);
         }
 
@@ -267,6 +270,9 @@ pub(super) fn view(app: App) -> impl View {
                 .hidden(true),
         ))
         .items_stretch()
+        .flex_1()
+        .min_w(0.0)
+        .min_h(0.0)
         .p(12.0)
         .gap(8.0)
     })

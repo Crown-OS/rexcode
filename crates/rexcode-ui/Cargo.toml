@@ -18,6 +18,7 @@ name = "rexcode"
 path = "src/main.rs"
 
 [dependencies]
+tempfile = "3.23.0"
 alacritty_terminal = "0.25.1"
 anyhow = "1.0.100"
 crownui = { path = "../../../crownui/crownui", default-features = false, features = ["wayland", "impeller", "tokio", "accessibility"] }
@@ -36,7 +37,6 @@ graphics = { path = "../../../crownui/graphics" }
 taffy-layout = { path = "../../../crownui/taffy-layout" }
 # The toolkit crates behind crownui, to drive the views without a window.
 semantics = { path = "../../../crownui/semantics" }
-tempfile = "3.23.0"
 view = { path = "../../../crownui/view" }
 
 [lints.rust]

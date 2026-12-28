@@ -138,6 +138,11 @@ impl Store {
         }
     }
 
+    /// Another file kept beside this one, if anything is kept.
+    pub(in crate::ui) fn sibling(&self, name: &str) -> Option<PathBuf> {
+        self.path.as_ref().map(|path| path.with_file_name(name))
+    }
+
     /// A missing file means the defaults. A damaged one is an error.
     pub fn load(&self) -> anyhow::Result<Preferences> {
         let Some(path) = &self.path else {
@@ -161,11 +166,11 @@ impl Store {
         };
         let parent = path.parent().unwrap_or(Path::new("."));
         fs::create_dir_all(parent).context("cannot create the state directory")?;
-        let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-        let mut file = fs::File::create(&temporary).context("cannot write the preferences")?;
+        let mut file = tempfile::NamedTempFile::new_in(parent)?;
         file.write_all(&serde_json::to_vec(preferences)?)?;
-        file.sync_all()?;
-        fs::rename(&temporary, path).context("cannot replace the preferences")?;
+        file.as_file().sync_all()?;
+        file.persist(path)
+            .context("cannot replace the preferences")?;
         fs::File::open(parent)?.sync_all()?;
         Ok(())
     }

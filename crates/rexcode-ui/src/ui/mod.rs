@@ -21,6 +21,7 @@ mod sidebar_layout;
 mod splits;
 mod table;
 mod terminal;
+mod terminal_dock;
 mod theme;
 pub mod toasts;
 
@@ -68,6 +69,8 @@ struct Signals {
     panes: splits::Panes,
     /// The sidebar chats that have a Ctrl+digit.
     jumps: sidebar_activity::Jumps,
+    /// The terminal panel beside the chats.
+    dock: terminal_dock::Dock,
     /// The composer text of the selected chat.
     draft: Signal<String>,
     new_title: Signal<String>,
@@ -203,6 +206,7 @@ where
     F: FnOnce() -> anyhow::Result<Controller> + 'static,
 {
     component(move |cx| {
+        let dock_path = store.sibling(terminal_dock::FILE_NAME);
         let settings = controls::install(cx, store);
         let scheme = cx.color_scheme();
         // The window controls take their colors from the kit theme.
@@ -233,6 +237,7 @@ where
             running_open: cx.signal(false),
             panes: splits::Panes::new(cx),
             jumps: sidebar_activity::Jumps::new(cx),
+            dock: terminal_dock::Dock::new(cx, dock_path),
             draft: cx.signal(String::new()),
             new_title: cx.signal(String::new()),
             files: cx.signal(Vec::new()),
@@ -384,6 +389,7 @@ fn window(app: App, settings: Settings) -> impl View {
                 title_bar_spacer(),
                 palette::view(app.clone()),
                 running::toggle(ui),
+                terminal_dock::toggle(app.clone()),
                 window_controls(),
             ))
             .items_center()
@@ -395,17 +401,20 @@ fn window(app: App, settings: Settings) -> impl View {
             layout.screens(app.clone()),
             banner(ui, |chrome| chrome.error.clone()),
             running::panel(app.clone()),
-            keyed(move |rt| ui.chrome.with(rt, |c| c.screen), {
-                let app = app.clone();
-                move |_, screen| match screen {
-                    Screen::Dashboard => dashboard::view(app.clone()).boxed(),
-                    Screen::Chats => splits::view(app.clone()).boxed(),
-                    Screen::Files => files::view(app.clone()).boxed(),
-                    Screen::Terminal => terminal::view(app.clone()).boxed(),
-                }
-            })
-            .flex_1()
-            .min_h(0.0),
+            terminal_dock::beside(
+                app.clone(),
+                keyed(move |rt| ui.chrome.with(rt, |c| c.screen), {
+                    let app = app.clone();
+                    move |_, screen| match screen {
+                        Screen::Dashboard => dashboard::view(app.clone()).boxed(),
+                        Screen::Chats => splits::view(app.clone()).boxed(),
+                        Screen::Files => files::view(app.clone()).boxed(),
+                        Screen::Terminal => terminal::view(app.clone(), true).boxed(),
+                    }
+                })
+                .flex_1()
+                .min_h(0.0),
+            ),
             notices,
         ))
         .items_stretch()
