@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
-CHECKS = [
+LITERAL_CHECKS = [
     ("expanded, the panel takes all of the chat's room", "expanding_hides_the_chats_and_restoring_returns_them_as_they_were"),
     ("expanded in a window too narrow", "an_expanded_panel_asks_only_its_own_least_of_a_narrow_window"),
     ("a message from a listed chat", "a_listed_link_reads_the_current_title_and_opens_on_click"),
@@ -148,6 +148,14 @@ CHECKS = [
     ("the search narrows the rows, and says when nothing matches", "filters_by_title_and_clears"),
     ("resizing across the width keeps the file", "resizing_restores_the_wide_choice_and_closes_the_narrow_tree"),
 ]
+
+# A declaration can yield multiple behaviors. These belong to the expanded
+# inventory only, but the runner exercises each one on every invocation.
+TEMPLATE_CHECKS = [
+    ("tabs attach to the main composer", "the_main_draft_combines_an_open_file_and_a_side_chat"),
+    ("tabs attach to the side composer", "a_side_draft_takes_the_open_file_and_a_shown_chat"),
+]
+CHECKS = LITERAL_CHECKS + TEMPLATE_CHECKS
 
 
 def run(command, directory, env, timeout=180):

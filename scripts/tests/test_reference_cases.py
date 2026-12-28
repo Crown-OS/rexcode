@@ -108,17 +108,21 @@ class SyntheticTest(unittest.TestCase):
             script.associate(self.cases(), [("works", "rust")])
 
     def test_command_line_formats(self):
+        behavior = {"LITERAL_CHECKS": [("plain", "single")],
+                    "CHECKS": [("plain", "single"), ("b: works", "variant")]}
         for flags, columns, count in (([], 6, 2), (["--expand"], 8, 3)):
             output = io.StringIO()
             argv = ["reference-cases.py", "--reference", str(self.root), *flags]
             with self.subTest(flags=flags), mock.patch.object(sys, "argv", argv), \
                     mock.patch.object(script.subprocess, "run"), \
-                    mock.patch.object(script.runpy, "run_path", return_value={"CHECKS": []}), \
+                    mock.patch.object(script.runpy, "run_path", return_value=behavior), \
                     contextlib.redirect_stdout(output):
                 script.main()
                 rows = list(csv.DictReader(io.StringIO(output.getvalue())))
                 self.assertEqual(len(rows), count)
                 self.assertEqual(len(rows[0]), columns)
+                names = [row["rust_test"] for row in rows]
+                self.assertEqual(names, ["", "variant", "single"] if flags else ["", "single"])
 
 
 @unittest.skipUnless(REFERENCE.is_dir(), "pinned Zeron sources are not available")

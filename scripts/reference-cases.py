@@ -215,7 +215,8 @@ def main():
         sys.exit("No included test declarations")
     if args.expand:
         cases = expand(cases)
-    associate(cases, runpy.run_path(str(SCRIPTS / "check-behavior.py"))["CHECKS"])
+    behavior = runpy.run_path(str(SCRIPTS / "check-behavior.py"))
+    associate(cases, behavior["CHECKS" if args.expand else "LITERAL_CHECKS"])
     writer = csv.DictWriter(sys.stdout, fieldnames=list(cases[0]), lineterminator="\n")
     writer.writeheader()
     writer.writerows(cases)

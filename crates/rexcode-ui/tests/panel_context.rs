@@ -286,3 +286,30 @@ fn a_side_draft_takes_the_open_file_and_a_shown_chat() -> anyhow::Result<()> {
     assert!(desktop.daemon.chat("Beta")?.1.is_empty());
     Ok(())
 }
+
+#[test]
+fn the_main_draft_combines_an_open_file_and_a_side_chat() -> anyhow::Result<()> {
+    let mut desktop = Desktop::open()?;
+    desktop.view_file("notes.md")?;
+    desktop.click("Attach open file notes.md")?;
+    desktop.click("Attach chat")?;
+    desktop.click_when_offered("Attach Alpha")?;
+    assert!(desktop.offers("Remove attached file notes.md"));
+    assert!(desktop.offers("Remove attached chat Alpha"));
+    assert!(!desktop.offers("Remove attached file notes.md in Alpha"));
+    assert!(desktop.daemon.chat("Beta")?.1.is_empty());
+    desktop.click("Send")?;
+    desktop.wait_until("sent", |d| {
+        d.daemon.chat("Beta").is_ok_and(|c| !c.1.is_empty())
+    })?;
+    let sent = desktop.daemon.chat("Beta")?.1;
+    assert_eq!(sent.len(), 1);
+    let (body, references) = split_message(&sent[0]);
+    assert_eq!(body.trim_end(), "[@notes.md](notes.md)");
+    assert_eq!(
+        references.iter().map(|r| r.id).collect::<Vec<_>>(),
+        [desktop.daemon.chat("Alpha")?.0]
+    );
+    assert!(desktop.daemon.chat("Alpha")?.1.is_empty());
+    Ok(())
+}
