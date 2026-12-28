@@ -18,7 +18,9 @@ use rexcode_protocol::ConversationId;
 use super::super::theme::tone;
 use super::super::theme::typography::sized;
 use super::super::{App, accented, date_picker, queue};
+use super::commands::{self, Commands};
 use super::file_mentions::{self, Completion};
+use super::find::Find;
 use super::{elapsed, mentions};
 use crate::Controller;
 
@@ -105,6 +107,7 @@ pub(super) fn composer(
     id: ConversationId,
     follow: Signal<bool>,
     shown: Store<Option<NodeId>>,
+    find: Find,
 ) -> impl View {
     component(move |cx| {
         let ui = app.ui;
@@ -124,6 +127,7 @@ pub(super) fn composer(
         };
 
         let completion = Completion::new(cx, &app, id);
+        let commands = Commands::new(cx, &app, id, find);
         // Built again only when a completion has to move the caret to the end.
         // Its node is in `shown`, for whatever hands the keyboard back.
         let editor = app.clone();
@@ -131,7 +135,7 @@ pub(super) fn composer(
             move |rt| completion.generation.get(rt),
             move |cx, _| {
                 let text = completion
-                    .watch(draft(editor.clone(), follow, completion))
+                    .watch(draft(editor.clone(), follow, completion, commands))
                     .w_full()
                     .h(bind(move |rt| place(rt).0));
                 let node = cx.build(text);
@@ -147,7 +151,7 @@ pub(super) fn composer(
         .min_w(bind(move |rt| place(rt).1));
         // Built ahead of its containers, to observe its width.
         let row = cx.build(
-            hstack((field, send_button(app.clone(), follow)))
+            hstack((field, send_button(app.clone(), follow, commands)))
                 .flex_wrap()
                 .items_end()
                 .justify_end()
@@ -171,6 +175,7 @@ pub(super) fn composer(
             ),
             mentions::chips(app.clone(), id, shown),
             file_mentions::menu(app.clone(), completion),
+            commands::menu(app.clone(), commands, completion),
             Built(row),
             mentions::picker(app.clone(), id, shown),
             actions(app, metrics, completion),
@@ -203,9 +208,10 @@ fn enter_sends() -> bool {
     std::env::var_os("REXCODE_SEND_KEY").as_deref() != Some(OsStr::new("ctrl-enter"))
 }
 
-fn send(cx: &mut Cx, app: &App, follow: Signal<bool>) {
-    // The shortcut works while the button is disabled.
-    if app.ui.chrome.with_untracked(cx, |c| c.can_send) {
+fn send(cx: &mut Cx, app: &App, follow: Signal<bool>, commands: Commands) {
+    // The shortcut works while the button is disabled. A command being typed
+    // is never sent.
+    if !commands.holds(cx) && app.ui.chrome.with_untracked(cx, |c| c.can_send) {
         follow.set(cx, true);
         app.act(cx, Controller::send);
     }
@@ -222,6 +228,7 @@ fn draft(
     app: App,
     follow: Signal<bool>,
     completion: Completion,
+    commands: Commands,
 ) -> Element<impl crownui::ext::Kind> {
     let ui = app.ui;
     let edit = app.clone();
@@ -247,7 +254,7 @@ fn draft(
                 }
             }
         })
-        .on_submit(move |cx, _| send(cx, &app, follow))
+        .on_submit(move |cx, _| send(cx, &app, follow, commands))
         // A press in the text has focused it already, without a focus ring.
         .on_click(move |cx, event| {
             event.stop_propagation();
@@ -257,7 +264,7 @@ fn draft(
 
 /// Each button keeps its click to itself, so that using it does not also move
 /// the keyboard to the draft.
-fn send_button(app: App, follow: Signal<bool>) -> impl View {
+fn send_button(app: App, follow: Signal<bool>, commands: Commands) -> impl View {
     let ui = app.ui;
     accented(
         button(bind(move |rt| {
@@ -270,7 +277,7 @@ fn send_button(app: App, follow: Signal<bool>) -> impl View {
     .disabled(bind(move |rt| !ui.chrome.with(rt, |c| c.can_send)))
     .on_click(move |cx, event| {
         event.stop_propagation();
-        send(cx, &app, follow);
+        send(cx, &app, follow, commands);
     })
 }
 

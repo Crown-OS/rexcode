@@ -411,7 +411,12 @@ impl Find {
         }
     }
 
-    fn close(self, cx: &mut Cx) {
+    /// Whether the find bar is shown.
+    pub(super) fn is_open(self, rt: &mut Runtime) -> bool {
+        self.open.get(rt)
+    }
+
+    pub(super) fn close(self, cx: &mut Cx) {
         self.cancel(cx);
         self.field.update(cx, |field| *field = None);
         self.query.set(cx, String::new());

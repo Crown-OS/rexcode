@@ -211,6 +211,44 @@ fn escape_keeps_the_file_list_away_until_another_mention() -> anyhow::Result<()>
 }
 
 #[test]
+fn a_command_runs_from_the_keyboard_and_clears_its_text() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = new_chat(directory.path(), directory.path().to_owned())?;
+
+    desktop.type_into("Message", "/")?;
+    assert!(desktop.shows("/files · Open files"));
+    // Nothing is running, so there is nothing to interrupt.
+    assert!(!desktop.shows("/interrupt"));
+    desktop.press("ArrowDown")?;
+    desktop.press("Enter")?;
+    assert!(desktop.find(Role::TextField, "Message").is_err());
+
+    desktop.act(Role::Button, "Chats", &UiAction::Click)?;
+    assert!(desktop.shows("No messages yet."));
+    assert!(!desktop.shows("character"));
+    Ok(())
+}
+
+#[test]
+fn an_unknown_command_is_not_sent_until_it_is_dismissed() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = new_chat(directory.path(), directory.path().to_owned())?;
+
+    desktop.type_into("Message", "/zzz")?;
+    assert!(desktop.shows("No matching command"));
+    desktop.press("Enter")?;
+    assert!(desktop.shows("4 characters"));
+    desktop.act(Role::Button, "Send", &UiAction::Click)?;
+    assert!(desktop.shows("4 characters"));
+
+    desktop.act(Role::TextField, "Message", &UiAction::Focus)?;
+    desktop.press("Escape")?;
+    assert!(!desktop.shows("No matching command"));
+    assert!(desktop.shows("4 characters"));
+    Ok(())
+}
+
+#[test]
 fn the_count_follows_the_draft_and_expanding_keeps_the_keyboard() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut desktop = new_chat(directory.path(), directory.path().to_owned())?;

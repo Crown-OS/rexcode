@@ -13,6 +13,7 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("one of Zeron's own picked runs at once", "a_command_runs_from_the_keyboard_and_clears_its_text"),
     ("a folder that's a project already just opens it", "adds_each_folder_once_and_checks_edits"),
     ("MCP: a server added", "the_page_adds_disables_and_removes_a_server"),
     ("a diff's lines are coloured as their language", "colours_code_by_the_files_language"),

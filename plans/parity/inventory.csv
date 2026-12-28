@@ -123,7 +123,7 @@ apps/zgx/ui/tests/chat_drop.test.luau,d316419e5e180b6bd8dfa07ce2e46f136f7061e4,p
 apps/zgx/ui/tests/chat_find.test.luau,b6e297358106a9920060b75a5c839dd8301897ea,mapped,matches and navigation,Find controls exercised by creates_a_chat_sends_and_offers_interrupt. Jumps use rendered block measurements and line hit testing. Real layout verification and visual highlighting pending.
 apps/zgx/ui/tests/chat_fixture_host.test.luau,b02147e762fc66c6a58c99bc2b0f62d6ad197d5b,pending,,
 apps/zgx/ui/tests/chat_in_place.test.luau,28f27befbe6218204f69d4a23830267cebf5b9a5,mapped,streaming transcript rows,transcript_changes_copy_only_what_differs and six_visible_panes_follow_ten_thousand_messages_each. Motion and tool rows outstanding.
-apps/zgx/ui/tests/chat_invocations.test.luau,c968c9b3c2c275c02231def0e3c089d005085e93,pending,,
+apps/zgx/ui/tests/chat_invocations.test.luau,c968c9b3c2c275c02231def0e3c089d005085e93,mapped,local slash commands,tests/composer.rs a_command_runs_from_the_keyboard_and_clears_its_text and an_unknown_command_is_not_sent_until_it_is_dismissed. Provider commands pending.
 apps/zgx/ui/tests/chat_links.test.luau,b422f2d7c6fe782f8966f4d6085f3697b497da1d,mapped,project files in assistant messages,"resolves_project_paths_and_line_forms and a_reply_link_opens_the_project_file. File opens without line selection, prompt mentions pending."
 apps/zgx/ui/tests/chat_parity.test.luau,e546ac349aaf8bd3448b8be61595780f41e74945,pending,,
 apps/zgx/ui/tests/chat_question_back.test.luau,43fadbfe18765fdd12f1c35bcec0d09574cba1cd,pending,,

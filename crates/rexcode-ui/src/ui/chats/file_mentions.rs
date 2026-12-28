@@ -355,6 +355,11 @@ impl Completion {
             })
     }
 
+    /// Whether the watched text area has the keyboard.
+    pub(super) fn focused(self) -> Signal<bool> {
+        self.focused
+    }
+
     /// Call when a press in the text may have moved the caret.
     pub(super) fn clicked(self, cx: &mut Cx) {
         self.caret.set(cx, None);
