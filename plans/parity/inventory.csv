@@ -132,7 +132,7 @@ apps/zgx/ui/tests/chat_switch.test.luau,834bd0e81bdfa272f0876d49e17e14d731011892
 apps/zgx/ui/tests/chat_tasks.test.luau,19aa776dc29d82dd137cce777fcb4e3e4b5d444e,pending,,
 apps/zgx/ui/tests/chat_thought.test.luau,98ee71ea046a0cc0a03fb47c6c5eb6ca6a990557,pending,,
 apps/zgx/ui/tests/chat_warm.test.luau,682b84caa165f40f2e619d3ae4c95884584415cf,pending,,
-apps/zgx/ui/tests/chat_where.test.luau,1711da9baacbd9ec9035d7864d33f92b44bf16be,pending,,
+apps/zgx/ui/tests/chat_where.test.luau,1711da9baacbd9ec9035d7864d33f92b44bf16be,mapped,new chat Git context,a_branch_is_read_from_the_project_or_above_it and a_read_for_an_earlier_project_is_not_shown cover branch discovery and stale results. Device selection and worktree creation remain.
 apps/zgx/ui/tests/chat_where_cloud.test.luau,821360f847fec46d2d8886be6f25c7fabde5265f,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/chat_where_cloud_any.test.luau,d2559460b8738682beb7d7632708d7aaa511dd7a,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/chimes.test.luau,d5ea24f0aca00788329da88e618efeddb14b677b,mapped,settled completions and failures,"chimes_done_waits_for_the_chat_to_settle, chimes_your_own_send_never_rings_done, chimes_skip_history_and_cancelled_turns and chimes_completion_off_leaves_failures_ringing. Question events unavailable."

@@ -4,6 +4,8 @@
 //! They are CrownUI element shortcuts, so they come before the focused view,
 //! the terminal included, and are inert behind a dialog.
 
+mod place;
+
 use std::ffi::OsStr;
 
 use crownui::ext::{Key, Keybind, Modifiers, NamedKey, NodeId};
@@ -312,6 +314,7 @@ fn new_chat(app: App, open: Signal<bool>, picks: Picks) -> impl View {
         let scheme = app.ui.scheme;
         let title = cx.signal(String::new());
         picks.show(cx, &app);
+        let location = place::view(place::current(&app));
         let create = move |cx: &mut Cx| {
             let named = title.get(cx);
             if named.trim().is_empty() {
@@ -332,6 +335,7 @@ fn new_chat(app: App, open: Signal<bool>, picks: Picks) -> impl View {
         let submit = create.clone();
         vstack((
             text("New chat").font_semibold(),
+            location,
             text_field(title, "Chat title")
                 .label("Title for the new chat")
                 .w_full()

@@ -14,6 +14,7 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("a new chat names the project's current branch", "a_branch_is_read_from_the_project_or_above_it"),
     ("empty projects fold into one row", "the_fold_starts_closed_and_is_kept"),
     ("a project gaining a session", "a_project_leaves_the_fold_with_a_chat_and_returns_without"),
     ("Show → Empty projects off", "empty_projects_can_be_hidden_and_a_search_leaves_them_out"),
