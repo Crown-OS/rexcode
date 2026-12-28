@@ -72,6 +72,8 @@ pub struct PaneChrome {
     pub title: String,
     /// Shown instead of an empty transcript.
     pub transcript_hint: &'static str,
+    /// The history has not arrived and nothing else can be shown in its place.
+    pub opening: bool,
     /// The draft can be sent or queued.
     pub can_send: bool,
     /// Sending would queue.
@@ -96,6 +98,10 @@ impl PaneChrome {
             } else {
                 "Waiting for the daemon…"
             },
+            opening: !conversation.loaded()
+                && conversation.transcript_empty()
+                && conversation.sync_error().is_none()
+                && conversation.submission_error().is_none(),
             can_send: conversation.can_submit(),
             queues: conversation.queues(),
             queue: QueueView {
@@ -150,6 +156,8 @@ pub struct Chrome {
     pub heading: String,
     /// Shown instead of an empty transcript.
     pub transcript_hint: &'static str,
+    /// See [`PaneChrome::opening`].
+    pub opening: bool,
     pub can_send: bool,
     pub queues: bool,
     pub queue: QueueView,
@@ -254,6 +262,7 @@ impl Snapshot {
             draft = conversation.draft().to_owned();
             let pane = PaneChrome::of(conversation);
             chrome.heading = pane.title;
+            chrome.opening = pane.opening;
             chrome.can_send = pane.can_send;
             chrome.queues = pane.queues;
             chrome.queue = pane.queue;

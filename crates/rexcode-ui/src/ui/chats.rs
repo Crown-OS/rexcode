@@ -8,6 +8,7 @@ pub(super) mod file_mentions;
 mod find;
 mod list_break;
 mod mentions;
+mod opening;
 mod pictures;
 mod reply;
 pub(super) mod scroll;
@@ -246,7 +247,10 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
                 .text_size(sized(12.0))
                 .text_color(tone(ui.scheme, |p| p.muted)),
             text(bind(move |rt| {
-                ui.chrome.with(rt, |c| c.transcript_hint.to_owned())
+                ui.chrome.with(rt, |c| {
+                    // An opening chat is blank, then a skeleton.
+                    if c.opening { "" } else { c.transcript_hint }.to_owned()
+                })
             }))
             .text_color(tone(ui.scheme, |p| p.muted)),
             spacer(),
@@ -256,6 +260,7 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
         .px(20.0)
         .shrink(0.0),
         find.bar(),
+        opening::view(ui.chrome, ui.scheme),
         transcript,
         jump(ui.scheme, follow, field, |_| "Jump to latest".to_owned()),
         banner(ui, |chrome| {
