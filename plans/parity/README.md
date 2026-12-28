@@ -54,3 +54,22 @@ The runner rejects missing or ambiguous matches. Zeron receives a temporary
 profile and a minimal environment. Only use trusted code as the profile does
 not isolate filesystem access. The assertions differ between products. A
 passing pair provides behavioral evidence and leaves visual acceptance open.
+
+## Standalone reference windows
+
+For local captures, use a verified Linux zgx CLI and matching zgx-app runtime
+(tested with 0.4.1). Keep the runtime and the generated bundle outside Git.
+Use Python 3.12 or later. The destination must be new.
+
+```sh
+python3 scripts/build-reference.py editor_menu_fixture.luau \
+  --zgx /path/to/zgx --runtime /path/to/zgx-app --out /tmp/rex-editor-reference
+```
+
+The builder verifies the pin and inventory, exports the tracked UI tree and
+uses the selected fixture as the entry point. It rejects excluded fixtures.
+Only run a trusted fixture in an isolated test profile on a nested display.
+The example executable is `/tmp/rex-editor-reference/editor_menu`. Some
+fixtures need additional mock host state. A successful build or a single
+window capture does not establish a passing comparison. Do not redistribute
+the reference bundle or include it in Rexcode packages.
