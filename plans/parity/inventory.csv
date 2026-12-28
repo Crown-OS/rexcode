@@ -61,7 +61,7 @@ apps/zgx/ui/plugin_settings_fixture.luau,f6a63e39a87b0537856cb3d944df25d9ebfb81f
 apps/zgx/ui/plugin_surfaces_fixture.luau,df0b6b9a433d865366d86c1c3b70c8c65a12aa73,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
 apps/zgx/ui/plugins_devices_fixture.luau,dcc8538e4c56c40523839e4b0b72c6e846837cc0,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
 apps/zgx/ui/plugins_fixture.luau,5d7e2aa45f2958a4479d2d5fb04c30a167d93aed,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
-apps/zgx/ui/private_fixture.luau,9a5733ac207a4f52caaa03218d28cba8d4837014,pending,,
+apps/zgx/ui/private_fixture.luau,9a5733ac207a4f52caaa03218d28cba8d4837014,mapped,reply-email-mask,Desktop appearance and per-address switches. Only reply text is covered.
 apps/zgx/ui/provider_groups_fixture.luau,8ab25e11c7a3b8def513a4a2a5e76779f14dcacb,pending,,
 apps/zgx/ui/providers_fixture.luau,5baae05269d4634afd668054c26412915e45e9dd,pending,,
 apps/zgx/ui/reply_dictation_fixture.luau,e129929ac469c7e2c14fb4dc70da141cdf34b50d,pending,,
@@ -216,7 +216,7 @@ apps/zgx/ui/tests/plugin_surfaces.test.luau,84dac19985eed61dcb4c85ac68534a29e96a
 apps/zgx/ui/tests/plugins_consent.test.luau,ae4d2e4b3e9792b65be58b7a60e40f424aa3cb6a,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
 apps/zgx/ui/tests/plugins_devices.test.luau,9dbb9578c15b822e7b28f1d1282539712fa50fef,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
 apps/zgx/ui/tests/plugins_in_place.test.luau,36968f8550b422b27f06610a5799344f311be20f,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
-apps/zgx/ui/tests/private_text.test.luau,85e82f2f0c572da3d69393a3b9c882ad02ab2ae4,pending,,
+apps/zgx/ui/tests/private_text.test.luau,85e82f2f0c572da3d69393a3b9c882ad02ab2ae4,mapped,reply-email-mask,"ui::private tests exercise stable substitutions, punctuation, bounded controls and reveal. Other surfaces pending."
 apps/zgx/ui/tests/project_default.test.luau,f827ef6f32d2fcedde3bbb3b3b01732865950c03,pending,,
 apps/zgx/ui/tests/project_edit.test.luau,dae32d7122146e4e2e6c00ff375cc253ebdf8288,pending,,
 apps/zgx/ui/tests/project_icon.test.luau,f2dc9698e44bcf89984cd5781d13571d376aef9b,pending,,

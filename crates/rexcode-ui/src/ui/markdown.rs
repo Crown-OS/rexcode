@@ -1,12 +1,14 @@
 //! Block-level Markdown for assistant replies.
 //!
 //! Replies are untrusted. Everything is shown as plain text: nothing is
-//! clickable or fetched, and HTML and inline markers appear as written.
+//! clickable or fetched, and HTML and inline markers appear as written. The one
+//! exception is email addresses, which [`super::private`] hides until asked.
 //!
 //! A reply streams in, so [`Document`] keeps the blocks which later text cannot
 //! change and reparses only the tail. Long code, paragraphs and tables are
 //! divided into several blocks to keep that tail short.
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use crownui::ext::{Kind, NodeId};
@@ -24,7 +26,7 @@ const MAX_COLUMNS: usize = 16;
 /// Deeper list items are indented no further.
 const MAX_DEPTH: usize = 6;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Block {
     Table(Vec<Vec<String>>),
     Paragraph {
@@ -611,6 +613,38 @@ fn block_view(
     }
 }
 
+/// `block` with `hide` applied to its texts. It is copied only if one of them
+/// may hold an address.
+fn redact(block: Rc<Block>, mut hide: impl FnMut(&mut String)) -> Rc<Block> {
+    let private = |text: &String| text.contains('@');
+    let needed = match &*block {
+        Block::Paragraph { text, .. } | Block::Heading { text, .. } | Block::Item { text, .. } => {
+            private(text)
+        }
+        Block::Code { language, text, .. } => private(language) || private(text),
+        Block::Row { cells, .. } => cells.iter().any(private),
+        Block::Table(rows) => rows.iter().flatten().any(private),
+        Block::Rule => false,
+    };
+    if !needed {
+        return block;
+    }
+    let mut block = Rc::unwrap_or_clone(block);
+    match &mut block {
+        Block::Paragraph { text, .. } | Block::Heading { text, .. } | Block::Item { text, .. } => {
+            hide(text)
+        }
+        Block::Code { language, text, .. } => {
+            hide(language);
+            hide(text);
+        }
+        Block::Row { cells, .. } => cells.iter_mut().for_each(hide),
+        Block::Table(rows) => rows.iter_mut().flatten().for_each(hide),
+        Block::Rule => {}
+    }
+    Rc::new(block)
+}
+
 /// The text of a transcript entry as Markdown blocks.
 pub(super) fn reply(
     cx: &mut Cx,
@@ -620,17 +654,35 @@ pub(super) fn reply(
 ) -> impl View + use<> {
     let blocks = cx.signal(Vec::new());
     let mut document = Document::default();
-    // Runs now, and again whenever the entry changes.
+    // Hidden again when the row is next mounted.
+    let revealed = cx.signal(BTreeSet::new());
+    let addresses = cx.signal(Vec::new());
+    // Runs now, and again whenever the entry or what is revealed changes.
     cx.effect(move |runtime| {
-        if item.with(runtime, |entry| document.update(&entry.text)) {
-            blocks.set(runtime, document.rows());
-        }
+        item.with(runtime, |entry| document.update(&entry.text));
+        let mut found = Vec::new();
+        let mask = scheme.with(runtime, |look| look.hide_emails);
+        let rows = revealed.with(runtime, |revealed| {
+            let mut rows = document.rows();
+            if !mask {
+                return rows;
+            }
+            for row in &mut rows {
+                row.1 = redact(Rc::clone(&row.1), |text| {
+                    super::private::hide(text, revealed, &mut found);
+                });
+            }
+            rows
+        });
+        super::set(runtime, blocks, rows);
+        super::set(runtime, addresses, found);
     });
-    for_each(blocks, row_key, move |cx, row| {
+    let body = for_each(blocks, row_key, move |cx, row| {
         block_view(cx, row, scheme, &hook)
     })
     .flex_col()
-    .items_stretch()
+    .items_stretch();
+    vstack((body, super::private::switches(addresses, revealed, scheme))).items_stretch()
 }
 
 /// Runs `mounted` with the node of `content`, which CrownUI does not otherwise

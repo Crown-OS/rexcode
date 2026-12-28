@@ -9,6 +9,7 @@ mod files;
 mod history;
 mod markdown;
 mod palette;
+mod private;
 mod running;
 mod sidebar_layout;
 mod splits;

@@ -55,6 +55,7 @@ pub(in crate::ui) fn install(cx: &mut Cx, store: Store) -> Settings {
     let system = cx.signal(opening);
     let preferences = cx.signal(initial);
     let look = cx.signal(Look {
+        hide_emails: initial.hide_emails,
         scheme: opening,
         accent: initial.accent.map(|a| (a, a.takes_dark_text())),
         weight: initial.text_weight,
@@ -85,6 +86,7 @@ pub(in crate::ui) fn install(cx: &mut Cx, store: Store) -> Settings {
             runtime,
             look,
             Look {
+                hide_emails: chosen.hide_emails,
                 scheme,
                 accent: chosen.accent.map(|a| (a, a.takes_dark_text())),
                 weight: chosen.text_weight,
@@ -225,6 +227,11 @@ fn options(settings: &Settings) -> impl View + use<> {
             weight("Regular", TextWeight::Regular),
             weight("Heavier", TextWeight::Heavier),
         )),
+        settings.choice(
+            "Hide reply emails",
+            |p| p.hide_emails,
+            |p| p.hide_emails = !p.hide_emails,
+        ),
         text(bind(move |rt| message.get(rt)))
             .text_size(11.0)
             .text_color(tone(look, |p| p.on_warning)),
@@ -290,7 +297,7 @@ pub(in crate::ui) fn panel(settings: Settings) -> impl View {
             move |rt| open.get(rt),
             move |_, shown| {
                 if shown {
-                    options(&settings).boxed()
+                    scroll_view(options(&settings)).max_h(268.0).boxed()
                 } else {
                     vstack(()).display_none().boxed()
                 }

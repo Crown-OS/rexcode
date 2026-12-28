@@ -8,6 +8,7 @@ use crownui::prelude::*;
 /// What the user's preferences currently resolve to.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Look {
+    pub hide_emails: bool,
     pub scheme: ColorScheme,
     /// Replaces the accent of the scheme's palette.
     pub accent: Option<(preferences::Accent, bool)>,

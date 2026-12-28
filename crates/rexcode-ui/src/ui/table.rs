@@ -264,6 +264,7 @@ mod tests {
         Ui::new(component(move |cx| {
             let rows = cx.signal(rows);
             let scheme = cx.signal(Look {
+                hide_emails: false,
                 scheme: ColorScheme::Light,
                 accent: None,
                 weight: Default::default(),

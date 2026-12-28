@@ -108,6 +108,7 @@ fn choices_apply_at_once_and_survive_a_relaunch() -> anyhow::Result<()> {
     click(&mut ui, "Appearance")?;
     click(&mut ui, "Dark")?;
     click(&mut ui, "Heavier")?;
+    click(&mut ui, "Hide reply emails")?;
     let field = find(&mut ui, Role::TextField, "Custom accent color")?;
     ui.perform(
         field,
@@ -124,6 +125,7 @@ fn choices_apply_at_once_and_survive_a_relaunch() -> anyhow::Result<()> {
             appearance: Appearance::Dark,
             accent: Accent::parse("#123456"),
             text_weight: TextWeight::Heavier,
+            hide_emails: true,
         }
     );
 
@@ -132,6 +134,7 @@ fn choices_apply_at_once_and_survive_a_relaunch() -> anyhow::Result<()> {
     assert_eq!(painted(&mut again, custom), (Some(500), true));
     click(&mut again, "Appearance")?;
     find(&mut again, Role::Button, "Heavier, selected")?;
+    find(&mut again, Role::Button, "Hide reply emails, selected")?;
     click(&mut again, "Default")?;
     assert_eq!(Store::at(&path).load()?.accent, None);
     assert!(!painted(&mut again, custom).1);

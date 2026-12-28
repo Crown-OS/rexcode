@@ -690,6 +690,7 @@ mod tests {
 
     fn look() -> Look {
         Look {
+            hide_emails: false,
             scheme: ColorScheme::Light,
             accent: None,
             weight: TextWeight::default(),

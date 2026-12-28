@@ -663,6 +663,7 @@ mod tests {
         let ran = Rc::clone(&done);
         let _ui = Ui::new(mounted(vstack(()), move |cx, _| {
             let scheme = cx.signal(Look {
+                hide_emails: false,
                 scheme: ColorScheme::Dark,
                 accent: None,
                 weight: TextWeight::default(),

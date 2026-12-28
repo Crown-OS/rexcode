@@ -72,3 +72,5 @@ Use `rexcode-git diff staged` to inspect a proposed commit.
 socket. The [optional network service](crates/rexcode-network/README.md)
 requires explicit certificates and project grants. Validation so far used
 loopback. Remote access covers chat creation, prompts and replay only.
+
+In Appearance, **Hide reply emails** masks recognized email addresses in assistant replies. Select a switch to reveal an address. This display preference leaves stored content, search and provider traffic unchanged. Partial addresses may appear during streaming.

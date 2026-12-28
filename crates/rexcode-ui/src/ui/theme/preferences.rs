@@ -101,6 +101,7 @@ pub struct Preferences {
     /// `None` uses the accent of the light or dark palette.
     pub accent: Option<Accent>,
     pub text_weight: TextWeight,
+    pub hide_emails: bool,
 }
 
 /// Where preferences are kept, and whether "System" reads the desktop's setting.
