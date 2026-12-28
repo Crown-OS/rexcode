@@ -115,20 +115,20 @@ apps/zgx/ui/tests/browser_load_error.test.luau,f913bc6b6497739eac044b37bc29b43ae
 apps/zgx/ui/tests/browser_settings.test.luau,6dc2af599d760a09d0f1e3aee39b0bb33a222144,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.
 apps/zgx/ui/tests/card_seed.test.luau,234d3df3a82adb675ba7c9f161fb1ca0747262ba,pending,,
 apps/zgx/ui/tests/chart_hover.test.luau,60f81c6bca302a68bc15110f315a05137048404f,mapped,pointer hover,hovering_names_the_values_without_moving_the_plot tests grouped bars with Taffy layout. Line and horizontal bar comparisons pending.
-apps/zgx/ui/tests/chat_actions.test.luau,f5b2f6ff1d1d7c8149e8e0db3914f5f290f71777,pending,,
+apps/zgx/ui/tests/chat_actions.test.luau,f5b2f6ff1d1d7c8149e8e0db3914f5f290f71777,mapped,sending and interruption,"creates_a_chat_sends_and_offers_interrupt. Provider changes, approvals and queue actions not covered."
 apps/zgx/ui/tests/chat_catalog_device.test.luau,0d69ab9adda6ae0cd7fc4617092069b999df45ae,pending,,
 apps/zgx/ui/tests/chat_comments.test.luau,a15d22924e463fb66929176b6def6a229f40e517,pending,,
 apps/zgx/ui/tests/chat_draft_lift.test.luau,dd449852b6a8cd6258b101efcc4a06eed41adc59,mapped,"lines 6, 28 and 37",See draft-transfer.md for text coverage and outstanding chat reference chips.
 apps/zgx/ui/tests/chat_drop.test.luau,d316419e5e180b6bd8dfa07ce2e46f136f7061e4,pending,,
 apps/zgx/ui/tests/chat_find.test.luau,b6e297358106a9920060b75a5c839dd8301897ea,mapped,matches and navigation,Find controls exercised by creates_a_chat_sends_and_offers_interrupt. Jumps use rendered block measurements and line hit testing. Real layout verification and visual highlighting pending.
 apps/zgx/ui/tests/chat_fixture_host.test.luau,b02147e762fc66c6a58c99bc2b0f62d6ad197d5b,pending,,
-apps/zgx/ui/tests/chat_in_place.test.luau,28f27befbe6218204f69d4a23830267cebf5b9a5,pending,,
+apps/zgx/ui/tests/chat_in_place.test.luau,28f27befbe6218204f69d4a23830267cebf5b9a5,mapped,streaming transcript rows,transcript_changes_copy_only_what_differs and six_visible_panes_follow_ten_thousand_messages_each. Motion and tool rows outstanding.
 apps/zgx/ui/tests/chat_invocations.test.luau,c968c9b3c2c275c02231def0e3c089d005085e93,pending,,
 apps/zgx/ui/tests/chat_links.test.luau,b422f2d7c6fe782f8966f4d6085f3697b497da1d,mapped,project files in assistant messages,"resolves_project_paths_and_line_forms and a_reply_link_opens_the_project_file. File opens without line selection, prompt mentions pending."
 apps/zgx/ui/tests/chat_parity.test.luau,e546ac349aaf8bd3448b8be61595780f41e74945,pending,,
 apps/zgx/ui/tests/chat_question_back.test.luau,43fadbfe18765fdd12f1c35bcec0d09574cba1cd,pending,,
 apps/zgx/ui/tests/chat_sender.test.luau,85c806436f865f4cbcb42e091ea7ac83bd285677,pending,,
-apps/zgx/ui/tests/chat_switch.test.luau,834bd0e81bdfa272f0876d49e17e14d731011892,pending,,
+apps/zgx/ui/tests/chat_switch.test.luau,834bd0e81bdfa272f0876d49e17e14d731011892,mapped,per-chat draft and scroll,six_chats_keep_their_own_drafts_and_turns and independent scroll tests. Provider choices pending.
 apps/zgx/ui/tests/chat_tasks.test.luau,19aa776dc29d82dd137cce777fcb4e3e4b5d444e,pending,,
 apps/zgx/ui/tests/chat_thought.test.luau,98ee71ea046a0cc0a03fb47c6c5eb6ca6a990557,pending,,
 apps/zgx/ui/tests/chat_warm.test.luau,682b84caa165f40f2e619d3ae4c95884584415cf,pending,,

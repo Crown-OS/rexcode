@@ -13,6 +13,14 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("a streaming reply grows in place, earlier rows untouched", "transcript_changes_copy_only_what_differs"),
+    ("each chat keeps where it was read", "a_chat_follows_until_scrolled_away_and_chats_are_independent"),
+    ("drafts, models and sends stay with their chat", "six_chats_keep_their_own_drafts_and_turns"),
+    ("a session's transcript shows from its end", "six_visible_panes_follow_ten_thousand_messages_each"),
+    ("a message typed in a session goes to it", "creates_a_chat_sends_and_offers_interrupt"),
+    ("Activity: a chat that starts working folds into Working", "working_chats_fold_but_keep_the_selected_one"),
+    ("a reply's file links and a prompt's mention open", "a_reply_link_opens_the_project_file"),
+    ("composer geometry: natural height is distinct", "the_field_grows_with_its_lines_up_to_a_cap"),
     ("relative, absolute and file:// links resolve inside", "resolves_project_paths_and_line_forms"),
     ("paths decode once; unsafe decodes", "rejects_unsafe_outside_and_unfileshaped_destinations"),
     ("the palette opening a chat gives its composer the keys", "going_to_a_chat_focuses_its_composer"),
@@ -57,7 +65,16 @@ def run(command, directory, env):
     return result.stdout
 
 
-def check(reference, runner, title, test):
+def run_desktop():
+    # Pass all filters to libtest together. Starting Cargo for each pair
+    # repeated dependency resolution and launched every test binary each time.
+    with tempfile.TemporaryDirectory(prefix="rexcode-desktop-") as profile:
+        env = dict(os.environ, CROWN_CONFIG_DIR=profile)
+        tests = [test for _, test in CHECKS]
+        return run(["cargo", "test", "--locked", "--offline", "--", *tests], DESKTOP, env)
+
+
+def check(reference, runner, title, test, output):
     with tempfile.TemporaryDirectory(prefix="rexcode-reference-") as profile:
         env = dict(HOME=profile, XDG_RUNTIME_DIR=profile, PATH="/usr/bin:/bin",
                    LANG="C.UTF-8", XDG_STATE_HOME=profile + "/state",
@@ -65,9 +82,6 @@ def check(reference, runner, title, test):
         result = run([runner, "test", "ui", title], reference / "apps/zgx", env)
         if not re.search(r"^1 passed, 0 failed$", result, re.M):
             raise RuntimeError(f"Expected one upstream case for {title!r}\n{result[-500:]}")
-        local = os.environ.copy()
-        local["CROWN_CONFIG_DIR"] = profile + "/crown"
-        output = run(["cargo", "test", "--locked", "--offline", test], DESKTOP, local)
         if len(re.findall(r"^test (?:.*::)?" + re.escape(test) + r" \.\.\. ok$", output, re.M)) != 1:
             raise RuntimeError(f"Expected one Rust case for {test!r}\n{output[-500:]}")
 
@@ -79,10 +93,11 @@ def main():
     args = parser.parse_args()
     reference = args.reference.resolve()
     subprocess.run([sys.executable, ROOT / "scripts/check-reference.py", reference], check=True)
+    output = run_desktop()
     failed = 0
     for title, test in CHECKS:
         try:
-            check(reference, args.zgx.resolve(strict=True), title, test)
+            check(reference, args.zgx.resolve(strict=True), title, test, output)
             print(f"ok  {test}", flush=True)
         except (RuntimeError, subprocess.TimeoutExpired) as error:
             print(f"FAILED  {test}\n{error}", file=sys.stderr)
