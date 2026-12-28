@@ -58,6 +58,7 @@ struct Signals {
     ages: Signal<BTreeMap<ConversationId, ages::Age>>,
     entries: Signal<Vec<Entry>>,
     history_version: Signal<u64>,
+    transcript_version: splits::Version,
     tasks: Signal<Vec<TaskCard>>,
     running: Signal<Vec<running::RunningChat>>,
     running_open: Signal<bool>,
@@ -108,7 +109,7 @@ impl App {
     }
 
     fn publish(&self, cx: &mut Cx) {
-        let snapshot = self.controller.borrow().as_ref().map(Snapshot::of);
+        let snapshot = self.controller.borrow().as_ref().map(Snapshot::controls);
         let Some(snapshot) = snapshot else {
             return;
         };
@@ -129,22 +130,19 @@ impl App {
             set(cx, self.ui.running, working);
             splits::publish(cx, self.ui.panes, controller.model());
             let model = controller.model();
+            let selected = model
+                .selected()
+                .and_then(|id| Some((id, model.conversation(id)?)));
+            if splits::refresh(cx, self.ui.entries, self.ui.transcript_version, selected) {
+                self.ui
+                    .history_version
+                    .update(cx, |v| *v = v.wrapping_add(1));
+            }
             self.saved_tabs.save_panes(model.selected(), model.beside());
             self.toasts.observe(cx, controller);
         }
         self.publish_files(cx);
         set(cx, self.ui.draft, snapshot.draft);
-        // Only the final message can change without invalidating search history.
-        if self
-            .ui
-            .entries
-            .with_untracked(cx, |current| *current != snapshot.entries)
-        {
-            self.ui.entries.set(cx, snapshot.entries);
-            self.ui
-                .history_version
-                .update(cx, |v| *v = v.wrapping_add(1));
-        }
         set(cx, self.ui.chats, snapshot.chats);
         set(cx, self.ui.tasks, snapshot.tasks);
         set(cx, self.ui.chrome, snapshot.chrome);
@@ -227,6 +225,7 @@ where
             ages: cx.signal(BTreeMap::new()),
             entries: cx.signal(Vec::new()),
             history_version: cx.signal(0),
+            transcript_version: cx.signal(None),
             tasks: cx.signal(Vec::new()),
             running: cx.signal(Vec::new()),
             running_open: cx.signal(false),
@@ -346,7 +345,7 @@ where
                 patched = splits::stream(
                     cx,
                     app.ui.panes,
-                    app.ui.entries,
+                    (app.ui.entries, app.ui.transcript_version),
                     controller.model(),
                     streamed,
                 );

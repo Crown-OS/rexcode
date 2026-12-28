@@ -38,6 +38,7 @@ struct PaneRef {
 
 #[derive(Clone, Copy)]
 struct Slot {
+    version: Version,
     entries: Signal<Vec<Entry>>,
     draft: Signal<String>,
     chrome: Signal<PaneChrome>,
@@ -58,6 +59,7 @@ impl Panes {
         Self {
             open: cx.signal(Vec::new()),
             slots: std::array::from_fn(|_| Slot {
+                version: cx.signal(None),
                 entries: cx.signal(Vec::new()),
                 draft: cx.signal(String::new()),
                 chrome: cx.signal(PaneChrome::default()),
@@ -98,6 +100,36 @@ fn assign(previous: &[PaneRef], ids: &[ConversationId]) -> Vec<PaneRef> {
         .collect()
 }
 
+pub(super) type Version = Signal<Option<(ConversationId, u64)>>;
+
+/// The journal is append-only. No entry can have changed at the same
+/// sequence within a chat, even when the surrounding controls changed.
+pub(super) fn refresh(
+    cx: &mut Cx,
+    entries: Signal<Vec<Entry>>,
+    version: Version,
+    selected: Option<(ConversationId, &Conversation)>,
+) -> bool {
+    let next = selected.map(|(id, chat)| (id, chat.through()));
+    if version.with_untracked(cx, |previous| *previous == next) {
+        return false;
+    }
+    version.set(cx, next);
+    let Some((_, chat)) = selected else {
+        entries.set(cx, Vec::new());
+        return true;
+    };
+    let Some((keep, added)) = entries.with_untracked(cx, |shown| transcript_changes(shown, chat))
+    else {
+        return false;
+    };
+    entries.update(cx, |shown| {
+        shown.truncate(keep);
+        shown.extend(added);
+    });
+    true
+}
+
 /// Brings the side panes up to date with the model.
 pub(super) fn publish(cx: &mut Cx, panes: Panes, model: &Model) {
     let previous = panes.open.with_untracked(cx, Vec::clone);
@@ -107,15 +139,7 @@ pub(super) fn publish(cx: &mut Cx, panes: Panes, model: &Model) {
             continue;
         };
         let slot = panes.slots[pane.slot];
-        let changes = slot
-            .entries
-            .with_untracked(cx, |shown| transcript_changes(shown, chat));
-        if let Some((keep, added)) = changes {
-            slot.entries.update(cx, |shown| {
-                shown.truncate(keep);
-                shown.extend(added);
-            });
-        }
+        refresh(cx, slot.entries, slot.version, Some((pane.id, chat)));
         set(cx, slot.draft, chat.draft().to_owned());
         set(cx, slot.chrome, PaneChrome::of(chat));
     }
@@ -127,7 +151,12 @@ pub(super) fn publish(cx: &mut Cx, panes: Panes, model: &Model) {
     set(cx, panes.open, next);
     // Let go of the transcripts of closed panes.
     for slot in freed {
-        set(cx, panes.slots[slot].entries, Vec::new());
+        refresh(
+            cx,
+            panes.slots[slot].entries,
+            panes.slots[slot].version,
+            None,
+        );
     }
 }
 
@@ -159,7 +188,7 @@ fn patch(runtime: &mut Runtime, entries: Signal<Vec<Entry>>, tail: &Message) -> 
 pub(super) fn stream(
     cx: &mut Cx,
     panes: Panes,
-    primary: Signal<Vec<Entry>>,
+    primary: (Signal<Vec<Entry>>, Version),
     model: &Model,
     streamed: &[ConversationId],
 ) -> bool {
@@ -169,15 +198,22 @@ pub(super) fn stream(
         } else {
             panes.open.with_untracked(cx, |open| {
                 let pane = open.iter().find(|pane| pane.id == id)?;
-                Some(panes.slots[pane.slot].entries)
+                let slot = panes.slots[pane.slot];
+                Some((slot.entries, slot.version))
             })
         };
         // A chat that is not shown has nothing to redraw.
-        let Some(entries) = entries else { return true };
-        model
-            .conversation(id)
-            .and_then(Conversation::tail)
-            .is_some_and(|tail| patch(cx, entries, tail))
+        let Some((entries, version)) = entries else {
+            return true;
+        };
+        let Some(chat) = model.conversation(id) else {
+            return false;
+        };
+        if !chat.tail().is_some_and(|tail| patch(cx, entries, tail)) {
+            return false;
+        }
+        version.set(cx, Some((id, chat.through())));
+        true
     })
 }
 

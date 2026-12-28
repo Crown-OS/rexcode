@@ -209,6 +209,15 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn of(controller: &Controller) -> Self {
+        Self::build(controller, true)
+    }
+
+    /// The UI owns a versioned transcript. Updating controls must not copy it.
+    pub(crate) fn controls(controller: &Controller) -> Self {
+        Self::build(controller, false)
+    }
+
+    fn build(controller: &Controller, include_entries: bool) -> Self {
         let model = controller.model();
         let selected = model.selected();
         let chats = model
@@ -235,7 +244,9 @@ impl Snapshot {
         let mut entries = Vec::new();
         let mut draft = String::new();
         if let Some(conversation) = selected.and_then(|id| model.conversation(id)) {
-            entries = conversation.rows().into_iter().map(entry).collect();
+            if include_entries {
+                entries = conversation.rows().into_iter().map(entry).collect();
+            }
             draft = conversation.draft().to_owned();
             let pane = PaneChrome::of(conversation);
             chrome.heading = pane.title;
@@ -250,7 +261,7 @@ impl Snapshot {
             chrome.submission_error = pane.submission_error;
             chrome.sync_error = pane.sync_error;
             // Notices count as rows too.
-            chrome.transcript_hint = if entries.is_empty() {
+            chrome.transcript_hint = if conversation.transcript_empty() {
                 pane.transcript_hint
             } else {
                 ""

@@ -326,6 +326,10 @@ impl Conversation {
         self.state.command(turn)?.outcome.as_ref()
     }
 
+    pub(crate) fn transcript_empty(&self) -> bool {
+        self.state.messages().is_empty() && self.notices.is_empty()
+    }
+
     pub fn rows(&self) -> Vec<Row<'_>> {
         let messages = self.state.messages();
         let mut rows = Vec::with_capacity(messages.len() + self.notices.len());
