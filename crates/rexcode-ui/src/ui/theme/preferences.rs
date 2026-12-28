@@ -273,13 +273,21 @@ impl Store {
 
     /// A missing file means the defaults. A damaged one is an error.
     pub fn load(&self) -> anyhow::Result<Preferences> {
+        self.load_or_default(Appearance::System)
+    }
+
+    pub(super) fn load_or_default(&self, appearance: Appearance) -> anyhow::Result<Preferences> {
+        let defaults = || Preferences {
+            appearance,
+            ..Preferences::default()
+        };
         let Some(path) = &self.path else {
-            return Ok(Preferences::default());
+            return Ok(defaults());
         };
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Ok(Preferences::default());
+                return Ok(defaults());
             }
             Err(error) => return Err(error).context("cannot read the appearance preferences"),
         };

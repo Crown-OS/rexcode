@@ -158,7 +158,8 @@ fn fitted(chosen: f32, room: f32) -> f32 {
 pub(super) fn toggle(app: App) -> impl View {
     let ui = app.ui;
     let dock = ui.dock;
-    button(">_")
+    super::workspace::panel_button(ui.workspace, false)
+        .p(5.0)
         .label(bind(move |rt| {
             let beside_chats = ui.chrome.with(rt, |c| c.screen) == Screen::Chats;
             if beside_chats && dock.open.get(rt) {
@@ -168,7 +169,14 @@ pub(super) fn toggle(app: App) -> impl View {
             }
         }))
         .shrink(0.0)
-        .bg(tone(ui.scheme, |p| p.raised))
+        .bg(tone(
+            ui.scheme,
+            if ui.workspace {
+                |p| p.window
+            } else {
+                |p| p.raised
+            },
+        ))
         .shortcut(TOGGLE)
         .on_click(move |cx, _| {
             let beside_chats = ui.chrome.with_untracked(cx, |c| c.screen == Screen::Chats);

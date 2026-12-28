@@ -17,6 +17,7 @@ pub mod mcp;
 mod mermaid;
 mod palette;
 mod private;
+mod project_rail;
 pub mod projects;
 mod queue;
 mod running;
@@ -32,6 +33,8 @@ mod terminal_dock;
 mod theme;
 pub mod toasts;
 mod web_links;
+mod welcome;
+mod workspace;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -61,6 +64,10 @@ const AGE_TICKS: u32 = 10;
 
 #[derive(Clone, Copy)]
 struct Signals {
+    workspace: bool,
+    more: Signal<bool>,
+    naming: Signal<bool>,
+    first_prompt: Signal<String>,
     /// Color scheme, accent and text weight.
     scheme: Signal<Look>,
     chrome: Signal<Chrome>,
@@ -235,11 +242,26 @@ pub fn root<F>(connect: F) -> impl View
 where
     F: FnOnce() -> anyhow::Result<Controller> + 'static,
 {
-    root_with_preferences(connect, Store::from_environment())
+    workspace_with_preferences(connect, Store::from_environment())
 }
 
-/// [`root`] with the appearance preferences kept in `store`.
+/// The project workspace with an explicit preferences store.
+pub fn workspace_with_preferences<F>(connect: F, store: Store) -> impl View
+where
+    F: FnOnce() -> anyhow::Result<Controller> + 'static,
+{
+    build_root(connect, store, true)
+}
+
+/// Classic dashboard and full navigation, with an explicit preferences store.
 pub fn root_with_preferences<F>(connect: F, store: Store) -> impl View
+where
+    F: FnOnce() -> anyhow::Result<Controller> + 'static,
+{
+    build_root(connect, store, false)
+}
+
+fn build_root<F>(connect: F, store: Store, workspace: bool) -> impl View
 where
     F: FnOnce() -> anyhow::Result<Controller> + 'static,
 {
@@ -247,7 +269,15 @@ where
         let dock_path = store.sibling(terminal_dock::FILE_NAME);
         let mcp = Rc::new(mcp::State::beside(&store));
         let alert_store = store.share();
-        let settings = controls::install(cx, store);
+        let settings = controls::install(
+            cx,
+            store,
+            if workspace {
+                Appearance::Dark
+            } else {
+                Appearance::System
+            },
+        );
         let scheme = cx.color_scheme();
         // The window controls take their colors from the kit theme.
         let kit = provide_theme(cx, Theme::light());
@@ -259,6 +289,10 @@ where
             kit.set(runtime, theme);
         });
         let ui = Signals {
+            workspace,
+            more: cx.signal(false),
+            naming: cx.signal(false),
+            first_prompt: cx.signal(String::new()),
             elapsed: cx.signal(None),
             scheme: settings.look,
             chrome: cx.signal(Chrome {
@@ -351,7 +385,11 @@ where
             }
         });
         schedule(cx, app.clone(), Some(connect), 0);
-        window(app, settings)
+        if workspace {
+            workspace::window(app, settings).boxed()
+        } else {
+            window(app, settings).boxed()
+        }
     })
 }
 
@@ -363,6 +401,9 @@ where
         if let Some(connect) = connect {
             match connect() {
                 Ok(mut controller) => {
+                    if app.ui.workspace && controller.model().screen == Screen::Dashboard {
+                        controller.show(Screen::Chats);
+                    }
                     app.saved_tabs.restore(&mut controller);
                     if let Some(index) = controller.index()
                         && let Err(error) = app.scroll.load(index)
@@ -467,33 +508,7 @@ fn window(app: App, settings: Settings) -> impl View {
             bots::status(ui),
             bots::editor::view(app.clone()),
             running::panel(app.clone()),
-            terminal_dock::beside(
-                app.clone(),
-                shortcuts::page(
-                    app.clone(),
-                    // Unmount hidden chat controls so their shortcuts cannot
-                    // intercept terminal keys. Drafts belong to the controller.
-                    keyed(
-                        move |rt| {
-                            let screen = ui.chrome.with(rt, |c| c.screen);
-                            (screen, screen == Screen::Chats && ui.dock.expanded.get(rt))
-                        },
-                        {
-                            let app = app.clone();
-                            move |_, (screen, covered)| match screen {
-                                Screen::Chats if covered => vstack(()).display_none().boxed(),
-                                Screen::Dashboard => dashboard::view(app.clone()).boxed(),
-                                Screen::Chats => bots::workspace(app.clone(), layout).boxed(),
-                                Screen::Files => files::view(app.clone()).boxed(),
-                                Screen::Terminal => terminal::view(app.clone(), true).boxed(),
-                                Screen::Mcp => mcp::view(app.clone()).boxed(),
-                            }
-                        },
-                    )
-                    .flex_1()
-                    .min_h(0.0),
-                ),
-            ),
+            page(app.clone(), layout),
             notices,
         ))
         .items_stretch()
@@ -511,6 +526,46 @@ fn window(app: App, settings: Settings) -> impl View {
             .text_size(sized(crownui::ext::TextStyle::default().font_size));
         layout.measure(sidebar_activity::listen(keys, shell), ui.composer_limit)
     })
+}
+
+fn page(app: App, layout: sidebar_layout::SidebarLayout) -> impl View {
+    let ui = app.ui;
+    terminal_dock::beside(
+        app.clone(),
+        shortcuts::page(
+            app.clone(),
+            // Unmount hidden chat controls so their shortcuts cannot
+            // intercept terminal keys. Drafts belong to the controller.
+            keyed(
+                move |rt| {
+                    let screen = ui.chrome.with(rt, |c| c.screen);
+                    (
+                        screen,
+                        screen == Screen::Chats && ui.dock.expanded.get(rt),
+                        ui.workspace
+                            && screen == Screen::Chats
+                            && ui.chrome.with(rt, |c| c.selected.is_none()),
+                    )
+                },
+                {
+                    let app = app.clone();
+                    move |_, (screen, covered, blank)| match screen {
+                        Screen::Chats if covered => vstack(()).display_none().boxed(),
+                        Screen::Chats if blank => {
+                            welcome::view(app.clone(), ui.first_prompt).boxed()
+                        }
+                        Screen::Dashboard => dashboard::view(app.clone()).boxed(),
+                        Screen::Chats => bots::workspace(app.clone(), layout).boxed(),
+                        Screen::Files => files::view(app.clone()).boxed(),
+                        Screen::Terminal => terminal::view(app.clone(), true).boxed(),
+                        Screen::Mcp => mcp::view(app.clone()).boxed(),
+                    }
+                },
+            )
+            .flex_1()
+            .min_h(0.0),
+        ),
+    )
 }
 
 fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) -> impl View {

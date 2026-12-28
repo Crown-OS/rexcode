@@ -49,8 +49,8 @@ pub(in crate::ui) struct Settings {
 
 /// Loads the preferences and keeps the window's color scheme and the returned
 /// look in step with them.
-pub(in crate::ui) fn install(cx: &mut Cx, store: Store) -> Settings {
-    let (initial, message, writable) = match store.load() {
+pub(in crate::ui) fn install(cx: &mut Cx, store: Store, appearance: Appearance) -> Settings {
+    let (initial, message, writable) = match store.load_or_default(appearance) {
         Ok(preferences) => (preferences, String::new(), true),
         Err(error) => (
             Preferences::default(),

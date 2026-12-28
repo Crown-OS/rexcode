@@ -184,7 +184,7 @@ fn wait(cx: &mut Cx, result: Receiver<Result<(), String>>, status: Signal<String
 }
 
 /// Opens `url` in the browser and reports a failure in `status`.
-fn open(cx: &mut Cx, url: &str, status: Signal<String>) {
+pub(super) fn open(cx: &mut Cx, url: &str, status: Signal<String>) {
     set(cx, status, String::new());
     match launch(OPENER, url) {
         Ok(result) => wait(cx, result, status, 0),

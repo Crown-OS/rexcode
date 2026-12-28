@@ -73,10 +73,27 @@ struct Desktop {
 impl Desktop {
     fn launch(directory: &Path, width: f32) -> anyhow::Result<Self> {
         let index = Index::new(directory.join("list.json"));
-        let mut ui = Ui::new(rexcode_ui::ui::root_with_preferences(
-            move || Controller::new(Daemon::default(), index, None),
-            rexcode_ui::ui::Store::at(directory.join("appearance.json")),
-        ));
+        Self::mount(
+            Ui::new(rexcode_ui::ui::root_with_preferences(
+                move || Controller::new(Daemon::default(), index, None),
+                rexcode_ui::ui::Store::at(directory.join("appearance.json")),
+            )),
+            width,
+        )
+    }
+
+    fn workspace(directory: &Path, width: f32) -> anyhow::Result<Self> {
+        let index = Index::new(directory.join("list.json"));
+        Self::mount(
+            Ui::new(rexcode_ui::ui::workspace_with_preferences(
+                move || Controller::new(Daemon::default(), index, None),
+                rexcode_ui::ui::Store::at(directory.join("appearance.json")),
+            )),
+            width,
+        )
+    }
+
+    fn mount(mut ui: Ui, width: f32) -> anyhow::Result<Self> {
         let (sender, timers) = mpsc::channel();
         ui.set_task_executor(Box::new(Timers(sender)));
         let mut desktop = Self {
@@ -249,5 +266,71 @@ fn navigating_to_chats_reveals_the_draft_behind_the_panel() -> anyhow::Result<()
     desktop.click("Chats")?;
     assert!(desktop.has(Role::TextField, "Message"));
     assert!(desktop.has(Role::Button, EXPAND));
+    Ok(())
+}
+
+#[test]
+fn workspace_keeps_the_composer_in_bounds_and_opens_tools() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::workspace(directory.path(), 960.0)?;
+    for width in [960., 1400., 760., 480., 960.] {
+        desktop.width = width;
+        let (id, _) = desktop
+            .find(Role::Group, "New chat composer")
+            .context("no composer")?;
+        let card = desktop
+            .ui
+            .semantic_tree()
+            .get(id)
+            .context("no card")?
+            .bounds;
+        ensure!(
+            card.min_x() >= 0.
+                && card.max_x() <= width
+                && card.size.width > 160.
+                && card.size.width <= 660.
+                && card.size.height == 120.,
+            "{width}: {card:?}"
+        );
+        if width == 960. {
+            ensure!((card.min_x() - 313.).abs() <= 2., "{card:?}");
+        }
+    }
+    desktop.click("Dismiss GitHub link")?;
+    ensure!(!desktop.has(Role::Button, "Star on GitHub"));
+    desktop.click("Search")?;
+    ensure!(desktop.has(Role::TextField, "Search chats and screens"));
+    desktop.click("Close search")?;
+    desktop.click("Settings")?;
+    ensure!(desktop.has(Role::Button, "Dashboard"));
+    desktop.click("Workspace menu")?;
+    desktop.click("New chat")?;
+    desktop.click("Choose agent and name chat")?;
+    ensure!(desktop.has(Role::TextField, "Title for the new chat"));
+    Ok(())
+}
+
+#[test]
+fn workspace_submits_the_first_message_and_returns_to_a_clean_editor() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::workspace(directory.path(), 960.0)?;
+    desktop.act(
+        Role::TextField,
+        "Message",
+        &UiAction::TypeText {
+            text: "Fix the build".into(),
+        },
+    )?;
+    desktop.click("Send message")?;
+    ensure!(!desktop.has(Role::Group, "New chat composer"));
+    desktop.click("New chat")?;
+    ensure!(desktop.has(Role::Group, "New chat composer"));
+    ensure!(
+        desktop
+            .find(Role::TextField, "Message")
+            .context("missing message")?
+            .1
+            .is_empty()
+    );
     Ok(())
 }

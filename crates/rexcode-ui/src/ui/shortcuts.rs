@@ -183,7 +183,7 @@ pub(super) fn view(app: App) -> impl View {
         let scheme = app.ui.scheme;
         let jumps = app.ui.jumps;
         let help = cx.signal(false);
-        let naming = cx.signal(false);
+        let naming = app.ui.naming;
         let picks = Picks {
             agent: cx.signal(Some(0)),
             model: cx.signal(String::new()),
@@ -223,13 +223,18 @@ pub(super) fn view(app: App) -> impl View {
                     .boxed(),
             );
         }
+        let new = app.clone();
         unseen.push(
             button("Name a new chat")
                 .shortcut(NEW_CHAT)
                 .on_click(move |cx, _| {
                     // The dialog takes the release of Ctrl.
                     jumps.release(cx);
-                    naming.set(cx, true);
+                    if new.ui.workspace {
+                        super::workspace::blank(cx, &new);
+                    } else {
+                        naming.set(cx, true);
+                    }
                 })
                 .boxed(),
         );
@@ -237,6 +242,9 @@ pub(super) fn view(app: App) -> impl View {
         let creator = app.clone();
         hstack((
             button("?")
+                .hidden(app.ui.workspace)
+                .w(if app.ui.workspace { 0.0 } else { 28.0 })
+                .p(0.0)
                 .label("Keyboard shortcuts")
                 .shrink(0.0)
                 .bg(tone(scheme, |p| p.raised))

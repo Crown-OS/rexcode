@@ -544,6 +544,7 @@ pub(super) fn bar(app: App) -> impl View {
 
 fn view(cx: &mut Cx, bar: Bar) -> impl View + use<> {
     let scheme = bar.app.ui.scheme;
+    let compact = bar.app.ui.workspace;
     let pointer = cx.signal(Point::ZERO);
     let menu = cx.signal(None::<Point>);
     let target = cx.store(None::<ConversationId>);
@@ -596,25 +597,25 @@ fn view(cx: &mut Cx, bar: Bar) -> impl View + use<> {
     };
 
     hstack((
-        control_button("←", "Back", scheme)
+        control_button("←", "Back", scheme, compact)
             .shortcut(keybind(NamedKey::ArrowLeft, alt))
             .disabled(bind(move |rt| !back.get(rt)))
             .on_click({
                 let bar = bar.clone();
                 move |cx, _| bar.travel(cx, Navigation::back)
             }),
-        control_button("→", "Forward", scheme)
+        control_button("→", "Forward", scheme, compact)
             .shortcut(keybind(NamedKey::ArrowRight, alt))
             .disabled(bind(move |rt| !forward.get(rt)))
             .on_click({
                 let bar = bar.clone();
                 move |cx, _| bar.travel(cx, Navigation::forward)
             }),
-        control_button("‹", "Previous tab", scheme)
+        control_button("‹", "Previous tab", scheme, compact)
             .shortcut(keybind(NamedKey::Tab, control_shift))
             .disabled(bind(move |rt| tabs.with(rt, Vec::is_empty)))
             .on_click(move |cx, _| previous.step(cx, Step::Previous)),
-        control_button("›", "Next tab", scheme)
+        control_button("›", "Next tab", scheme, compact)
             .shortcut(keybind(NamedKey::Tab, control))
             .disabled(bind(move |rt| tabs.with(rt, Vec::is_empty)))
             .on_click(move |cx, _| next.step(cx, Step::Next)),
@@ -637,11 +638,20 @@ fn control_button(
     symbol: &'static str,
     name: &'static str,
     scheme: Signal<crate::ui::theme::Look>,
+    compact: bool,
 ) -> Element<impl crownui::ext::Kind> {
+    let skip = compact && matches!(symbol, "‹" | "›");
     button(symbol)
+        .p(0.0)
+        .w(if skip { 0.0 } else { 24.0 })
+        .h(26.0)
+        .hidden(skip)
         .label(name)
         .shrink(0.0)
-        .bg(tone(scheme, |p| p.raised))
+        .bg(tone(
+            scheme,
+            if compact { |p| p.window } else { |p| p.raised },
+        ))
         .when_disabled(|style| style.opacity(0.45))
 }
 

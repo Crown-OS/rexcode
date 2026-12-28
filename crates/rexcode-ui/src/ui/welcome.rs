@@ -1,0 +1,345 @@
+//! The composer of a new chat, shown centered while no chat is selected.
+//!
+//! Return starts the chat and Shift+Return breaks the line. The draft is cleared
+//! only once the chat has started.
+
+use std::ffi::OsStr;
+
+use crownui::ext::NodeId;
+use crownui::kit::{icon_colored, icons};
+use crownui::prelude::*;
+
+use super::chats::chips;
+use super::theme::typography::sized;
+use super::theme::{Look, palette, tone};
+use super::{App, set};
+use crate::Controller;
+use crate::new_chat::Choice;
+
+const MAX_WIDTH: f32 = 660.0;
+const MARGIN: f32 = 33.0;
+const CARD_HEIGHT: f32 = 120.0;
+const RADIUS: f32 = 26.0;
+const EDGE: f32 = 1.0;
+const CIRCLE: f32 = 28.0;
+/// The room around the circles, inside the edge.
+const INSET: f32 = 11.0;
+/// The text's distance from the card's top and left edges.
+const TEXT_TOP: f32 = 19.0;
+const TEXT_LEFT: f32 = 17.0;
+/// The toolkit's own padding inside a text area.
+const AREA_PADDING: f32 = 8.0;
+/// What the text area has left between the top of the card and the circles.
+const FIELD_TOP: f32 = TEXT_TOP - EDGE - AREA_PADDING;
+const FIELD_HEIGHT: f32 = CARD_HEIGHT - 2.0 * EDGE - FIELD_TOP - CIRCLE - INSET;
+const CONTEXT_GAP: f32 = 12.0;
+
+#[derive(Clone, Copy)]
+struct CardColors {
+    fill: Color,
+    edge: Color,
+    text: Color,
+}
+
+fn colors(look: Look) -> CardColors {
+    let palette = palette(look);
+    CardColors {
+        fill: palette.composer,
+        edge: palette.composer_edge,
+        text: palette.text,
+    }
+}
+
+fn card_tone(look: Signal<Look>, pick: fn(CardColors) -> Color) -> impl IntoProp<Color> {
+    bind(move |rt| pick(colors(look.get(rt))))
+}
+
+/// Where a new chat would go.
+#[derive(Clone, Default, PartialEq)]
+struct Context {
+    agent: String,
+}
+
+/// The provider and, if one was picked, its model.
+fn agent_label(choice: &Choice) -> String {
+    let agent = choice.agent.map_or("Default agent", |agent| agent.name());
+    match choice.model.trim() {
+        "" => agent.to_owned(),
+        model => format!("{agent} · {model}"),
+    }
+}
+
+/// The listed project's name, or the name of the open folder.
+fn context(controller: &Controller) -> Context {
+    let agent = match controller.new_chat_choice() {
+        Ok((_, choice)) => agent_label(&choice),
+        Err(_) => "Agent unavailable".to_owned(),
+    };
+    Context { agent }
+}
+
+fn blank(draft: &str) -> bool {
+    draft.trim().is_empty()
+}
+
+fn submit(cx: &mut Cx, app: &App, draft: Signal<String>) {
+    let text = draft.with_untracked(cx, String::clone);
+    if blank(&text) {
+        return;
+    }
+    let mut started = false;
+    app.act(cx, |controller| started = controller.start_prompt(text));
+    if started {
+        app.ui.folds.adopt(cx, app, None);
+        draft.set(cx, String::new());
+    }
+}
+
+/// A node that was built already, placed where a view is expected.
+struct Built(NodeId);
+
+impl View for Built {
+    fn build(self, _cx: &mut Cx) -> NodeId {
+        self.0
+    }
+}
+
+pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
+    component(move |cx| {
+        let ui = app.ui;
+        let shown = cx.signal(Context::default());
+        let source = app.clone();
+        cx.effect(move |rt| {
+            // Connecting, switching projects and errors all change these.
+            ui.chrome.with(rt, |_| ());
+            ui.files_version.get(rt);
+            ui.naming.get(rt);
+            let next = source
+                .controller
+                .try_borrow()
+                .ok()
+                .and_then(|controller| controller.as_ref().map(context));
+            if let Some(next) = next {
+                set(rt, shown, next);
+            }
+        });
+
+        // The field is built again to put the caret after an attachment.
+        let generation = cx.signal(0_u64);
+        let node = cx.store(None::<NodeId>);
+        let editor = app.clone();
+        let field = keyed(
+            move |rt| generation.get(rt),
+            move |cx, _| {
+                let built = cx.build(prompt(editor.clone(), draft));
+                node.update(cx, |node| *node = Some(built));
+                cx.request_focus(built);
+                Built(built)
+            },
+        )
+        .flex_col()
+        .items_stretch()
+        .h(FIELD_HEIGHT)
+        .px(TEXT_LEFT - EDGE - AREA_PADDING)
+        .mt(FIELD_TOP)
+        .shrink(0.0);
+
+        let card = vstack((
+            field,
+            hstack((
+                attach(app.clone(), draft, generation),
+                spacer(),
+                send(app.clone(), draft),
+            ))
+            .items_center()
+            .px(INSET - EDGE)
+            .shrink(0.0),
+        ))
+        .items_stretch()
+        .h(CARD_HEIGHT)
+        .shrink(0.0)
+        .rounded(RADIUS)
+        .border(EDGE)
+        .border_color(card_tone(ui.scheme, |c| c.edge))
+        .bg(card_tone(ui.scheme, |c| c.fill))
+        .role(Role::Group)
+        .label("New chat composer")
+        .focusable(false)
+        .on_click(move |cx, _| {
+            if let Some(node) = node.with(cx, |node| *node) {
+                cx.request_focus(node);
+            }
+        });
+
+        let row = hstack((
+            crownui::kit::icon_colored(icons::GIT_BRANCH, 1.6, |t| t.text.icon_muted).size(12.0),
+            hstack(super::shortcuts::place::breadcrumb(&app))
+                .min_w(0.0)
+                .text_color(tone(ui.scheme, |p| p.tertiary)),
+            spacer(),
+            hstack((
+                crownui::kit::icon_colored(icons::BOT, 1.6, |t| t.text.icon_muted).size(14.0),
+                text(bind(move |rt| shown.with(rt, |c| c.agent.clone())))
+                    .text_size(sized(12.0))
+                    .text_color(tone(ui.scheme, |p| p.tertiary))
+                    .truncate()
+                    .min_w(0.0),
+            ))
+            .items_center()
+            .gap(5.0)
+            .min_w(0.0)
+            .role(Role::Button)
+            .label("Choose agent and name chat")
+            .focusable(true)
+            .on_click(move |cx, _| ui.naming.set(cx, true)),
+        ))
+        .items_center()
+        .gap(8.0)
+        .px(16.0);
+
+        vstack(
+            vstack((card, row))
+                .items_stretch()
+                .gap(CONTEXT_GAP)
+                .w_full()
+                .max_w(MAX_WIDTH)
+                .min_w(0.0),
+        )
+        .items_center()
+        .justify_center()
+        .flex_1()
+        .min_w(0.0)
+        .min_h(0.0)
+        .px(MARGIN)
+        .pb(64.0)
+    })
+}
+
+fn prompt(app: App, draft: Signal<String>) -> impl View {
+    let scheme = app.ui.scheme;
+    let enter_sends =
+        std::env::var_os("REXCODE_SEND_KEY").as_deref() != Some(OsStr::new("ctrl-enter"));
+    text_area(draft, "Ask anything, @ to mention…")
+        .configure(move |kind| {
+            kind.submit_on_enter(enter_sends);
+        })
+        .label("Message")
+        .w_full()
+        .h(FIELD_HEIGHT)
+        .text_size(sized(14.0))
+        .text_color(card_tone(scheme, |c| c.text))
+        .bg(TRANSPARENT)
+        .on_submit(move |cx, _| submit(cx, &app, draft))
+        // A press in the text has focused it already.
+        .on_click(|_, event| event.stop_propagation())
+}
+
+/// Attaches the file open in Files, as a link written into the draft.
+fn attach(app: App, draft: Signal<String>, generation: Signal<u64>) -> impl View {
+    let ui = app.ui;
+    hstack(icon_colored(icons::PLUS, 1.8, |t| t.text.icon_muted).size(16.0))
+        .role(Role::Button)
+        .label("Attach open file")
+        .focusable(true)
+        .items_center()
+        .justify_center()
+        .size(CIRCLE)
+        .rounded(CIRCLE / 2.0)
+        .bg(tone(ui.scheme, |p| p.border))
+        .disabled(bind(move |rt| {
+            let Some(path) = ui.chrome.with(rt, |c| chips::open_file(&c.files)) else {
+                return false;
+            };
+            draft.with(rt, |draft| {
+                chips::with_file(draft, &path).is_none_or(|next| next == *draft)
+            })
+        }))
+        .on_click(move |cx, event| {
+            event.stop_propagation();
+            let Some(path) = ui.chrome.with_untracked(cx, |c| chips::open_file(&c.files)) else {
+                app.act(cx, |c| c.show(crate::model::Screen::Files));
+                return;
+            };
+            if !chips::still_open(&app, &path) {
+                return;
+            }
+            if let Some(next) = draft.with_untracked(cx, |draft| chips::with_file(draft, &path)) {
+                draft.set(cx, next);
+                generation.update(cx, |g| *g = g.wrapping_add(1));
+            }
+        })
+}
+
+fn send(app: App, draft: Signal<String>) -> impl View {
+    hstack(icon_colored(icons::ARROW_UP, 1.8, |_| rgb(0x18181a)).size(16.0))
+        .role(Role::Button)
+        .label("Send message")
+        .focusable(true)
+        .items_center()
+        .justify_center()
+        .size(CIRCLE)
+        .rounded(CIRCLE / 2.0)
+        .bg(bind(move |rt| {
+            if draft.with(rt, |s| blank(s)) {
+                rgb(0x636365)
+            } else {
+                rgb(0xd6bbee)
+            }
+        }))
+        .disabled(bind(move |rt| draft.with(rt, |draft| blank(draft))))
+        .on_click(move |cx, event| {
+            event.stop_propagation();
+            submit(cx, &app, draft);
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::new_chat::Agent;
+
+    #[test]
+    fn the_context_names_the_provider_and_only_a_picked_model() {
+        let choice = |agent, model: &str| Choice {
+            agent,
+            model: model.into(),
+        };
+        assert_eq!(agent_label(&Choice::default()), "Default agent");
+        assert_eq!(agent_label(&choice(Some(Agent::Claude), " ")), "Claude");
+        assert_eq!(agent_label(&choice(Some(Agent::Codex), "o9")), "Codex · o9");
+    }
+
+    #[test]
+    fn whitespace_is_not_a_prompt() {
+        assert!(blank(""));
+        assert!(blank(" \n\t"));
+        assert!(!blank("\nhi"));
+    }
+
+    #[test]
+    fn the_card_keeps_its_measurements() {
+        assert_eq!(EDGE + FIELD_TOP + AREA_PADDING, TEXT_TOP);
+        assert_eq!(
+            2.0 * EDGE + FIELD_TOP + FIELD_HEIGHT + CIRCLE + INSET,
+            CARD_HEIGHT
+        );
+        // At least two whole lines of the toolkit's 20px show.
+        const { assert!(FIELD_HEIGHT >= 2.0 * 20.0 + 2.0 * AREA_PADDING) };
+    }
+
+    #[test]
+    fn dark_uses_the_composer_colors_and_light_the_theme() {
+        let look = |scheme| Look {
+            hide_emails: false,
+            scheme,
+            accent: None,
+            weight: Default::default(),
+        };
+        let dark = colors(look(ColorScheme::Dark));
+        assert!(
+            dark.fill == rgb(0x131315) && dark.edge == rgb(0x232325) && dark.text == rgb(0xededef)
+        );
+        let light = colors(look(ColorScheme::Light));
+        assert!(light.fill == palette(look(ColorScheme::Light)).composer);
+    }
+}

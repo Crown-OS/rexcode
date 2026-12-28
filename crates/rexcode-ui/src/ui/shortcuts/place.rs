@@ -97,6 +97,32 @@ fn describe(project: &str, head: Option<&Head>) -> String {
     format!("Project: {project} · {git}")
 }
 
+pub(in crate::ui) fn breadcrumb(app: &App) -> impl View + use<> {
+    keyed(current(app), |cx, place| {
+        let Some(Place { project, root }) = place else {
+            return vstack(()).display_none().boxed();
+        };
+        let head = cx.signal(None);
+        cx.spawn(read(root), move |cx, found| head.set(cx, Some(found)));
+        text(bind(move |rt| {
+            head.with(rt, |head| {
+                let branch = match head {
+                    Some(Head::Branch(name) | Head::Detached(name)) => name.as_str(),
+                    Some(Head::NoRepository) => "No ref",
+                    Some(Head::Unavailable) => "Unavailable",
+                    None => "…",
+                };
+                format!("Local  ›  {project}  ›  {branch}")
+            })
+        }))
+        .truncate()
+        .min_w(0.0)
+        .text_size(sized(12.0))
+        .boxed()
+    })
+    .min_w(0.0)
+}
+
 async fn read(root: PathBuf) -> Head {
     static ACTIVE: AtomicUsize = AtomicUsize::new(0);
     struct Permit;

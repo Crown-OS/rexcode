@@ -16,7 +16,7 @@ use crate::present::ChatItem;
 
 /// Opens the palette, and closes it again while it is open. The two buttons
 /// that carry it never both take keys, because the dialog is modal.
-const TOGGLE: Keybind = Keybind {
+pub(super) const TOGGLE: Keybind = Keybind {
     key: Key::Character('k'),
     modifiers: Modifiers {
         ctrl_key: true,
@@ -77,7 +77,7 @@ pub(super) fn view(app: App) -> impl View {
 
 /// Built each time the palette opens, so nothing is searched while it is closed
 /// and every opening starts with an empty query.
-fn body(app: App, open: Signal<bool>) -> impl View {
+pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
     component(move |cx| {
         let ui = app.ui;
         let still = Motion::of(cx).reduced(cx);

@@ -33,6 +33,7 @@ const TOGGLE: Keybind = Keybind {
 #[derive(Clone, Copy)]
 pub(super) struct SidebarLayout {
     /// Chosen by the user. Resizing the window never changes it.
+    pub(super) workspace: bool,
     collapsed: Signal<bool>,
     compact: Signal<bool>,
     /// The window's width, zero until the first layout.
@@ -49,6 +50,7 @@ pub(super) struct SidebarLayout {
 impl SidebarLayout {
     pub(super) fn new(cx: &mut Cx) -> Self {
         let layout = Self {
+            workspace: false,
             collapsed: cx.signal(false),
             compact: cx.signal(false),
             window: cx.signal(0.0),
@@ -128,6 +130,8 @@ impl SidebarLayout {
     pub(super) fn width(self, runtime: &mut Runtime) -> f32 {
         if self.compact.get(runtime) {
             COMPACT_WIDTH
+        } else if self.workspace {
+            272.0
         } else {
             WIDTH
         }
@@ -141,8 +145,15 @@ impl SidebarLayout {
     }
 
     /// The header button, which also carries the keyboard shortcut.
+    pub(super) fn reveal(self, cx: &mut Cx) {
+        let w = self.window.get(cx);
+        let n = self.need.get(cx);
+        set(cx, self.forced, is_crowded(w, n).then_some((w, n)));
+        set(cx, self.collapsed, false);
+    }
+
     pub(super) fn toggle(self, app: &App) -> impl View + use<> {
-        button("☰")
+        super::workspace::panel_button(self.workspace, true)
             .label(bind(move |rt| {
                 if self.hidden.get(rt) {
                     "Show sidebar".to_owned()
@@ -151,7 +162,15 @@ impl SidebarLayout {
                 }
             }))
             .shrink(0.0)
-            .bg(tone(app.ui.scheme, |p| p.raised))
+            .bg(tone(
+                app.ui.scheme,
+                if self.workspace {
+                    |p| p.window
+                } else {
+                    |p| p.raised
+                },
+            ))
+            .p(5.0)
             .shortcut(TOGGLE)
             .on_click(move |cx, _| {
                 // Toggle what is seen, which room may have decided.
