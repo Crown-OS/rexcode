@@ -78,6 +78,75 @@ fn browses_directories_first_and_saves_edits() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn visible(files: &Files) -> Vec<&str> {
+    files.rows().iter().map(|row| row.path.as_str()).collect()
+}
+
+#[test]
+fn folders_expand_on_their_own_and_load_when_asked() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    fs::create_dir_all(project.path().join("a/deep"))?;
+    fs::create_dir(project.path().join("b"))?;
+    fs::write(project.path().join("a/deep/x"), "")?;
+    fs::write(project.path().join("b/y"), "")?;
+    let mut controller = start(state.path(), project.path())?;
+    wait(&mut controller, |files| visible(files) == ["a", "b"])?;
+
+    controller.files_mut().toggle("a");
+    assert_eq!(controller.files().rows()[0].note, "Loading…");
+    wait(&mut controller, |files| {
+        visible(files) == ["a", "a/deep", "b"]
+    })?;
+    controller.files_mut().toggle("a/deep");
+    controller.files_mut().toggle("b");
+    wait(&mut controller, |files| {
+        visible(files) == ["a", "a/deep", "a/deep/x", "b", "b/y"]
+    })?;
+    let rows = controller.files().rows();
+    assert_eq!(rows[2].depth, 2);
+    assert!(rows[3].selected && rows.iter().filter(|r| r.selected).count() == 1);
+
+    // Collapsing one leaves the other, and what was open inside it.
+    controller.files_mut().toggle("a");
+    assert_eq!(visible(controller.files()), ["a", "b", "b/y"]);
+    controller.files_mut().toggle("a");
+    wait(&mut controller, |files| files.rows().len() == 5)?;
+
+    // Entering and leaving a folder keeps the choices.
+    controller.files_mut().enter("a");
+    wait(&mut controller, |files| {
+        visible(files) == ["a/deep", "a/deep/x"]
+    })?;
+    controller.files_mut().up();
+    wait(&mut controller, |files| files.rows().len() == 5)?;
+    Ok(())
+}
+
+#[test]
+fn expanded_folders_follow_the_disk() -> anyhow::Result<()> {
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    fs::create_dir(project.path().join("a"))?;
+    let mut controller = start(state.path(), project.path())?;
+    wait(&mut controller, |files| files.rows().len() == 1)?;
+    controller.files_mut().toggle("a");
+    wait(&mut controller, |files| {
+        files.rows()[0].note == "This directory is empty."
+    })?;
+
+    fs::write(project.path().join("a/new"), "")?;
+    wait(&mut controller, |files| visible(files) == ["a", "a/new"])?;
+    fs::remove_dir_all(project.path().join("a"))?;
+    wait(&mut controller, |files| files.rows().is_empty())?;
+
+    // A folder made again under the same name starts collapsed.
+    fs::create_dir(project.path().join("a"))?;
+    wait(&mut controller, |files| files.rows().len() == 1)?;
+    assert!(!controller.files().rows()[0].expanded);
+    Ok(())
+}
+
 #[test]
 fn unsaved_edits_are_replaced_only_after_agreement() -> anyhow::Result<()> {
     let state = tempfile::tempdir()?;

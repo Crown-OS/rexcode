@@ -88,7 +88,7 @@ apps/zgx/ui/themes_fixture.luau,7eeacdf20d44bc341c96a85a6d86db21170ffcd0,mapped,
 apps/zgx/ui/titlebar_fixture.luau,569f0f1dbe245d1c93b41da25a1ad92c2e2b1f44,pending,,
 apps/zgx/ui/tool_detail_fixture.luau,3d445aca63e9d5dccb756daa80b5fcc9bc7b8108,pending,,
 apps/zgx/ui/tool_pictures_fixture.luau,5bffdb385b4900da26c51a277bd7b207d30a4f08,pending,,
-apps/zgx/ui/tree_fixture.luau,ce608909ed87d469494510dcccf3fd615bfdaed0,pending,,
+apps/zgx/ui/tree_fixture.luau,ce608909ed87d469494510dcccf3fd615bfdaed0,mapped,directory expansion,tests/files.rs folders_expand_on_their_own_and_load_when_asked and expanded_folders_follow_the_disk. Filter covers loaded rows.
 apps/zgx/ui/two_fields_dictation_fixture.luau,10fbfd745fd52cb9682e5f0415eb18c6d4f11e67,pending,,
 apps/zgx/ui/ui_errors_fixture.luau,50431e27dd9d4bfdb983aa9d98a02f6451e02f48,pending,,
 apps/zgx/ui/updates_fixture.luau,5eb62abeb958c97dcc43d62ad82be5d5553c2cee,pending,,
@@ -156,7 +156,7 @@ apps/zgx/ui/tests/elapsed_time.test.luau,1472d90b82cfe89a91e1e6f3cb1950c97ebb3f8
 apps/zgx/ui/tests/engine_update.test.luau,9eb24209f0bac18d654a130ba4040bb9b1f1c5ad,pending,,
 apps/zgx/ui/tests/error_reporting.test.luau,4348863ea72b03b67149c5e085662447f7f26ec5,pending,,
 apps/zgx/ui/tests/examples_in_place.test.luau,a87d8457cad9ecb3f171de14cf24d19b6abf49b3,pending,,
-apps/zgx/ui/tests/file_tree_in_place.test.luau,c3583a8eba86b94858946de649bfbd2e31a4af2b,pending,,
+apps/zgx/ui/tests/file_tree_in_place.test.luau,c3583a8eba86b94858946de649bfbd2e31a4af2b,mapped,stable sibling,tests/desktop.rs expands_and_collapses_a_folder_in_the_tree checks semantic identity. Name entry pending.
 apps/zgx/ui/tests/file_viewer_in_place.test.luau,0d0622da618266132b91d1b93676759c0f691d76,pending,,
 apps/zgx/ui/tests/files_in_place.test.luau,77ad805072c5b3af11b34fea1e461f9ee41fbe4b,mapped,browse and external changes,tests/files.rs covers directory changes and external edits with conflicts. Caret and paired captures pending.
 apps/zgx/ui/tests/files_narrow.test.luau,8658e86d7372091726c1959dde81b62d56ed4b78,mapped,tree toggle and pane resize,panes tests cover width decisions and edits_and_saves_a_project_file checks retained edits. Two narrow reference cases passed. Rendered sizing pending.

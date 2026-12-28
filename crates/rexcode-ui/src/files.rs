@@ -1,13 +1,14 @@
-//! The Files view: one project directory and one open text file.
+//! The Files view: a tree of one project directory and one open text file.
 //!
 //! Disk and Git work runs on other threads. Edits live only here until a save
 //! succeeds, and nothing replaces them without the user agreeing.
 //!
-//! The files thread also watches the listed directory and the open file, and
-//! reports them only when they differ from what was last reported. A changed
-//! file replaces the editor's text only if that has no unsaved edits.
+//! Folders are listed when first expanded. The files thread also watches the
+//! listed directories and the open file, and reports them only when they differ
+//! from what was last reported. A changed file replaces the editor's text only
+//! if that has no unsaved edits.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -30,14 +31,40 @@ const AUTOSAVE_DELAY: Duration = Duration::from_secs(1);
 /// Project-relative paths with a short description of their Git state.
 type GitLabels = BTreeMap<String, &'static str>;
 
-/// One row of the directory listing.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One visible row of the tree. `path` identifies it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileRow {
     pub path: String,
     pub name: String,
     pub directory: bool,
     /// Empty when unchanged or outside a repository.
     pub git: &'static str,
+    /// Folders between this row and the listed directory.
+    pub depth: usize,
+    pub expanded: bool,
+    pub selected: bool,
+    /// Why an expanded folder shows nothing, or not everything.
+    pub note: String,
+}
+
+/// A directory that has been asked for.
+#[derive(Debug, Default)]
+struct Folder {
+    /// Its entries, without what [`Files::append`] fills in.
+    rows: Vec<FileRow>,
+    note: String,
+}
+
+fn parent(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(parent, _)| parent)
+}
+
+/// Whether `path` is `directory` or inside it. Empty is the root.
+fn within(path: &str, directory: &str) -> bool {
+    directory.is_empty()
+        || path
+            .strip_prefix(directory)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 #[derive(Debug)]
@@ -64,7 +91,10 @@ struct Loading {
 
 #[derive(Debug)]
 enum Job {
+    /// Lists a directory and watches it.
     List(String),
+    /// Stops watching a directory and those inside it.
+    Unwatch(String),
     Read {
         id: u64,
         path: String,
@@ -196,7 +226,6 @@ fn shown(result: &Result<Listing, String>) -> Shown {
 
 #[derive(Debug)]
 struct WatchedDirectory {
-    path: String,
     seen: Seen,
     reported: Shown,
 }
@@ -214,7 +243,8 @@ struct WatchedFile {
 #[derive(Debug)]
 struct Watch {
     root: PathBuf,
-    directory: Option<WatchedDirectory>,
+    cursor: Option<String>,
+    directories: BTreeMap<String, WatchedDirectory>,
     file: Option<WatchedFile>,
 }
 
@@ -225,11 +255,9 @@ impl Watch {
         // Examined first, so a change made while listing is not missed.
         seen.stale(&self.root.join(path));
         let result = workspace.list(path).map_err(|error| error.to_string());
-        self.directory = Some(WatchedDirectory {
-            path: path.to_owned(),
-            seen,
-            reported: shown(&result),
-        });
+        let reported = shown(&result);
+        self.directories
+            .insert(path.to_owned(), WatchedDirectory { seen, reported });
         result
     }
 
@@ -257,28 +285,41 @@ impl Watch {
     }
 
     /// Reports what differs from what the view was last told.
-    fn poll(&mut self, workspace: &Workspace) -> [Option<Update>; 2] {
-        [self.poll_directory(workspace), self.poll_file(workspace)]
+    fn poll(&mut self, workspace: &Workspace) -> Vec<Update> {
+        let mut updates = self.poll_directories(workspace);
+        updates.extend(self.poll_file(workspace));
+        updates
     }
 
-    fn poll_directory(&mut self, workspace: &Workspace) -> Option<Update> {
-        let directory = self.directory.as_mut()?;
-        if !directory.seen.stale(&self.root.join(&directory.path)) {
-            return None;
+    fn poll_directories(&mut self, workspace: &Workspace) -> Vec<Update> {
+        let mut updates = Vec::new();
+        use std::ops::Bound::{Excluded, Unbounded};
+        // Bound filesystem probes per tick even with many expanded folders.
+        const BATCH: usize = 64;
+        let start = self.cursor.take().map_or(Unbounded, Excluded);
+        let mut iter = self.directories.range_mut((start, Unbounded)).peekable();
+        for n in 1..=BATCH {
+            let Some((path, directory)) = iter.next() else {
+                break;
+            };
+            if n == BATCH && iter.peek().is_some() {
+                self.cursor = Some(path.clone());
+            }
+            if !directory.seen.stale(&self.root.join(path)) {
+                continue;
+            }
+            let result = workspace.list(path).map_err(|error| error.to_string());
+            let now = shown(&result);
+            if now != directory.reported {
+                directory.reported = now;
+                updates.push(Update::Listed {
+                    directory: path.clone(),
+                    result,
+                    external: true,
+                });
+            }
         }
-        let result = workspace
-            .list(&directory.path)
-            .map_err(|error| error.to_string());
-        let now = shown(&result);
-        if now == directory.reported {
-            return None;
-        }
-        directory.reported = now;
-        Some(Update::Listed {
-            directory: directory.path.clone(),
-            result,
-            external: true,
-        })
+        updates
     }
 
     fn poll_file(&mut self, workspace: &Workspace) -> Option<Update> {
@@ -311,7 +352,8 @@ fn serve(root: PathBuf, queue: &Receiver<Job>, results: &Sender<Update>) {
     let mut workspace = None;
     let mut watch = Watch {
         root,
-        directory: None,
+        cursor: None,
+        directories: BTreeMap::new(),
         file: None,
     };
     let mut due = Instant::now() + WATCH_INTERVAL;
@@ -330,7 +372,7 @@ fn serve(root: PathBuf, queue: &Receiver<Job>, results: &Sender<Update>) {
         // Checked after jobs too, so that a busy queue cannot starve it.
         if Instant::now() >= due {
             if let Some(workspace) = &workspace {
-                for update in watch.poll(workspace).into_iter().flatten() {
+                for update in watch.poll(workspace) {
                     if results.send(update).is_err() {
                         return;
                     }
@@ -377,6 +419,12 @@ fn perform(workspace: &mut Option<Workspace>, watch: &mut Watch, job: Job) -> Op
             let result = opened.and_then(|w| w.save(&path, &text, expected.as_ref()));
             watch.saved(&path, &result);
             Update::Saved { path, text, result }
+        }
+        Job::Unwatch(directory) => {
+            watch
+                .directories
+                .retain(|path, _| !within(path, &directory));
+            return None;
         }
         Job::Watch(file) => {
             watch.file(file);
@@ -441,9 +489,14 @@ pub struct Files {
     /// Started when the view is first shown.
     worker: Option<Worker>,
     directory: String,
+    /// The listed directory and the expanded folders being shown.
+    folders: BTreeMap<String, Folder>,
+    /// Folders the user opened, kept while they are out of sight.
+    expanded: BTreeSet<String>,
+    selected: Option<String>,
+    /// The visible rows of the tree.
     listing: Vec<FileRow>,
     listing_version: u64,
-    listing_note: String,
     git: GitLabels,
     git_running: bool,
     git_stale: bool,
@@ -472,9 +525,11 @@ impl Files {
             root: root.into(),
             worker: None,
             directory: String::new(),
+            folders: BTreeMap::new(),
+            expanded: BTreeSet::new(),
+            selected: None,
             listing: Vec::new(),
             listing_version: 0,
-            listing_note: String::new(),
             git: GitLabels::new(),
             git_running: false,
             git_stale: false,
@@ -543,7 +598,73 @@ impl Files {
 
     /// Loading, empty or truncated listings, or why listing failed.
     pub fn listing_note(&self) -> &str {
-        &self.listing_note
+        self.folders
+            .get(&self.directory)
+            .map_or("", |folder| &folder.note)
+    }
+
+    /// Highlights a row without opening it.
+    pub fn mark(&mut self, path: &str) {
+        if self.selected.as_deref() != Some(path) {
+            self.selected = Some(path.to_owned());
+            self.rebuild();
+        }
+    }
+
+    /// Expands or collapses a folder, on its own, and selects it. Folders
+    /// inside it stay as they were for the next time.
+    pub fn toggle(&mut self, path: &str) {
+        self.selected = Some(path.to_owned());
+        if self.expanded.remove(path) {
+            self.forget(path);
+        } else {
+            self.expanded.insert(path.to_owned());
+            self.request(path);
+        }
+        self.rebuild();
+    }
+
+    /// Asks for a folder's entries.
+    fn request(&mut self, path: &str) {
+        let folder = self.folders.entry(path.to_owned()).or_default();
+        folder.note = "Loading…".into();
+        self.dispatch(Job::List(path.to_owned()));
+    }
+
+    /// Drops the entries of a directory and of those inside it.
+    fn forget(&mut self, directory: &str) {
+        self.folders.retain(|path, _| !within(path, directory));
+        self.dispatch(Job::Unwatch(directory.to_owned()));
+    }
+
+    fn rebuild(&mut self) {
+        let mut rows = Vec::new();
+        self.append(&self.directory, 0, &mut rows);
+        if rows != self.listing {
+            self.listing = rows;
+            self.listing_version += 1;
+        }
+    }
+
+    fn append(&self, directory: &str, depth: usize, rows: &mut Vec<FileRow>) {
+        let Some(folder) = self.folders.get(directory) else {
+            return;
+        };
+        for entry in &folder.rows {
+            let expanded = entry.directory && self.expanded.contains(&entry.path);
+            let note = self.folders.get(&entry.path).filter(|_| expanded);
+            rows.push(FileRow {
+                git: self.git.get(&entry.path).copied().unwrap_or_default(),
+                depth,
+                expanded,
+                selected: self.selected.as_deref() == Some(entry.path.as_str()),
+                note: note.map_or_else(String::new, |child| child.note.clone()),
+                ..entry.clone()
+            });
+            if expanded {
+                self.append(&entry.path, depth + 1, rows);
+            }
+        }
     }
 
     pub fn path(&self) -> Option<&str> {
@@ -599,15 +720,24 @@ impl Files {
         }
     }
 
-    /// Lists the directory again. The open file is left alone.
+    /// Lists the shown directories again. The open file is left alone.
     pub fn refresh(&mut self) {
-        self.listing_note = "Loading…".into();
-        self.dispatch(Job::List(self.directory.clone()));
+        let others: Vec<_> = self
+            .folders
+            .keys()
+            .filter(|path| **path != self.directory)
+            .cloned()
+            .collect();
+        self.request(&self.directory.clone());
+        for path in others {
+            self.dispatch(Job::List(path));
+        }
         self.refresh_git();
     }
 
     pub fn enter(&mut self, directory: &str) {
         directory.clone_into(&mut self.directory);
+        self.forget("");
         self.listing.clear();
         self.listing_version += 1;
         self.refresh();
@@ -617,11 +747,7 @@ impl Files {
         if self.directory.is_empty() {
             return;
         }
-        let parent = self
-            .directory
-            .rsplit_once('/')
-            .map_or("", |(parent, _)| parent)
-            .to_owned();
+        let parent = parent(&self.directory).to_owned();
         self.enter(&parent);
     }
 
@@ -761,7 +887,7 @@ impl Files {
 
     fn dispatch(&mut self, job: Job) {
         // Nothing to stop watching before the view was ever shown.
-        if self.worker.is_none() && matches!(job, Job::Watch(None)) {
+        if self.worker.is_none() && matches!(job, Job::Watch(None) | Job::Unwatch(_)) {
             return;
         }
         let sent = self
@@ -799,8 +925,9 @@ impl Files {
                 result,
                 external,
             } => {
-                if directory == self.directory {
-                    self.listed(result);
+                // Not one that was collapsed or left in the meantime.
+                if self.folders.contains_key(&directory) {
+                    self.listed(&directory, result);
                     if external {
                         self.refresh_git();
                     }
@@ -812,15 +939,7 @@ impl Files {
             Update::Git(labels) => {
                 self.git_running = false;
                 self.git = labels;
-                let mut relabelled = false;
-                for row in &mut self.listing {
-                    let label = self.git.get(&row.path).copied().unwrap_or_default();
-                    relabelled |= row.git != label;
-                    row.git = label;
-                }
-                if relabelled {
-                    self.listing_version += 1;
-                }
+                self.rebuild();
                 if std::mem::take(&mut self.git_stale) {
                     self.refresh_git();
                 }
@@ -828,15 +947,27 @@ impl Files {
         }
     }
 
-    fn listed(&mut self, result: Result<Listing, String>) {
+    fn listed(&mut self, directory: &str, result: Result<Listing, String>) {
         let listing = match result {
             Ok(listing) => listing,
             Err(error) => {
-                if !self.listing.is_empty() {
-                    self.listing.clear();
-                    self.listing_version += 1;
+                // It stays watched, so that it can come back. What was
+                // inside it does not.
+                let inside: Vec<_> = self
+                    .folders
+                    .keys()
+                    .filter(|path| *path != directory && within(path, directory))
+                    .cloned()
+                    .collect();
+                for path in inside {
+                    self.forget(&path);
                 }
-                self.listing_note = error;
+                let folder = Folder {
+                    rows: Vec::new(),
+                    note: error,
+                };
+                self.folders.insert(directory.to_owned(), folder);
+                self.rebuild();
                 return;
             }
         };
@@ -853,26 +984,57 @@ impl Files {
                 FileRow {
                     name,
                     directory: entry.kind == EntryKind::Directory,
-                    git: self.git.get(&entry.path).copied().unwrap_or_default(),
                     path: entry.path,
+                    ..FileRow::default()
                 }
             })
             .collect();
         // Stable, so names stay sorted within each group.
         rows.sort_by_key(|row| !row.directory);
-        if rows != self.listing {
-            self.listing = rows;
-            self.listing_version += 1;
-        }
-        self.listing_note = if listing.truncated {
+        let note = if listing.truncated {
             "Only part of this directory is shown.".into()
         } else if listing.skipped > 0 {
             "Names that are not UTF-8 are not shown.".into()
-        } else if self.listing.is_empty() {
+        } else if rows.is_empty() {
             "This directory is empty.".into()
         } else {
             String::new()
         };
+
+        // Expanded folders that are gone. A partial listing cannot tell.
+        if !listing.truncated {
+            let present: BTreeSet<&str> = rows
+                .iter()
+                .filter(|row| row.directory)
+                .map(|row| row.path.as_str())
+                .collect();
+            let gone: Vec<_> = self
+                .expanded
+                .iter()
+                .filter(|path| parent(path) == directory && !present.contains(path.as_str()))
+                .cloned()
+                .collect();
+            for path in gone {
+                self.expanded.retain(|open| !within(open, &path));
+                self.forget(&path);
+            }
+        }
+        // Folders left expanded from before are listed as they come into view.
+        let wanted: Vec<_> = rows
+            .iter()
+            .filter(|row| {
+                row.directory
+                    && self.expanded.contains(&row.path)
+                    && !self.folders.contains_key(&row.path)
+            })
+            .map(|row| row.path.clone())
+            .collect();
+        self.folders
+            .insert(directory.to_owned(), Folder { rows, note });
+        for path in wanted {
+            self.request(&path);
+        }
+        self.rebuild();
     }
 
     fn read(&mut self, id: u64, path: String, result: Result<Document, String>) {
@@ -893,6 +1055,7 @@ impl Files {
             return;
         }
         let watched = (path.clone(), document.revision.clone());
+        self.mark(&path);
         self.open = Some(Open {
             path,
             revision: document.revision,

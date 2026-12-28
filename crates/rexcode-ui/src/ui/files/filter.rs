@@ -2,18 +2,41 @@
 
 use crate::files::FileRow;
 
-/// The rows whose file name contains `query`, ignoring case, without those
-/// starting with a dot if `hide_dotfiles`.
+/// The tree rows whose file name contains `query`, ignoring case, with the
+/// folders leading to them. With `hide_dotfiles`, rows starting with a dot are
+/// left out together with everything under them.
+///
+/// `rows` are in tree order. Only what they hold is searched.
 pub(super) fn matching(rows: &[FileRow], query: &str, hide_dotfiles: bool) -> Vec<FileRow> {
     let needle = query.to_lowercase();
-    rows.iter()
-        .filter(|row| {
-            // Not `row.name`, which carries display suffixes.
-            let name = row.path.rsplit('/').next().unwrap_or_default();
-            !(hide_dotfiles && name.starts_with('.')) && contains_ignore_case(name, &needle)
-        })
-        .cloned()
-        .collect()
+    let mut shown = Vec::new();
+    // The folders above the current row, and whether each is in `shown`.
+    let mut above: Vec<(&FileRow, bool)> = Vec::new();
+    let mut hidden_below = None;
+    for row in rows {
+        if hidden_below.is_some_and(|depth| row.depth > depth) {
+            continue;
+        }
+        hidden_below = None;
+        // Not `row.name`, which carries display suffixes.
+        let name = row.path.rsplit('/').next().unwrap_or_default();
+        if hide_dotfiles && name.starts_with('.') {
+            hidden_below = Some(row.depth);
+            continue;
+        }
+        above.truncate(row.depth);
+        let found = contains_ignore_case(name, &needle);
+        if found {
+            for (folder, added) in &mut above {
+                if !std::mem::replace(added, true) {
+                    shown.push((*folder).clone());
+                }
+            }
+            shown.push(row.clone());
+        }
+        above.push((row, found));
+    }
+    shown
 }
 
 /// `needle` must already be lowercase.
@@ -39,7 +62,7 @@ mod tests {
             path: path.into(),
             name: name.into(),
             directory: name.ends_with('/'),
-            git: "",
+            ..FileRow::default()
         }
     }
 
@@ -79,6 +102,30 @@ mod tests {
         assert_eq!(paths(&rows, "nOtE"), ["src/Notes.md"]);
         assert_eq!(paths(&rows, "üBER"), ["src/Über.txt"]);
         assert!(paths(&rows, "much longer than any name").is_empty());
+    }
+
+    #[test]
+    fn keeps_the_folders_leading_to_a_match() {
+        let at = |path: &str, depth| FileRow {
+            depth,
+            ..row(path, path)
+        };
+        let rows = [
+            at("a", 0),
+            at("a/b", 1),
+            at("a/b/one", 2),
+            at("a/b/two", 2),
+            at(".c", 0),
+            at(".c/one", 1),
+            at("d", 0),
+        ];
+        assert_eq!(paths(&rows, "one"), ["a", "a/b", "a/b/one", ".c", ".c/one"]);
+        assert_eq!(paths(&rows, "b"), ["a", "a/b"]);
+        let hidden: Vec<_> = matching(&rows, "one", true)
+            .into_iter()
+            .map(|r| r.path)
+            .collect();
+        assert_eq!(hidden, ["a", "a/b", "a/b/one"]);
     }
 
     #[test]

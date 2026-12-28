@@ -359,6 +359,28 @@ fn edits_and_saves_a_project_file() -> anyhow::Result<()> {
 }
 
 #[test]
+fn expands_and_collapses_a_folder_in_the_tree() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    std::fs::create_dir(project.path().join("src"))?;
+    std::fs::create_dir(project.path().join("docs"))?;
+    std::fs::write(project.path().join("src/inner.txt"), "")?;
+    let index = Index::new(directory.path().join("list.json"));
+    let root = project.path().to_owned();
+    let mut desktop =
+        Desktop::start(move || Ok(Controller::new(Offline, index, None)?.with_project(root)))?;
+    desktop.click("Files")?;
+    desktop.wait_for("src/")?;
+    let sibling = desktop.find(Role::Button, "Expand docs")?;
+    desktop.click("Expand src")?;
+    desktop.wait_for("inner.txt")?;
+    assert_eq!(desktop.find(Role::Button, "Expand docs")?, sibling);
+    desktop.click("Collapse src")?;
+    assert!(!desktop.shows("inner.txt"));
+    Ok(())
+}
+
+#[test]
 fn lists_git_changes_and_shows_a_diff() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let project = tempfile::tempdir()?;

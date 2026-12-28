@@ -12,6 +12,10 @@ use super::{App, accented, set};
 use crate::files::{FileRow, Files};
 use crate::present::Chrome;
 
+/// How far each folder level is indented, and the width of a folder's arrow.
+const INDENT: f32 = 14.0;
+const ARROW: f32 = 24.0;
+
 /// State of this view alone. It starts afresh each time the view is opened.
 #[derive(Clone, Copy)]
 struct Local {
@@ -234,43 +238,81 @@ fn row_key(row: &FileRow) -> String {
 fn row(app: App, local: Local, item: Signal<FileRow>) -> impl View {
     let ui = app.ui;
     let Local { filter, panes, .. } = local;
-    vstack(
-        button(bind(move |rt| {
-            item.with(rt, |row| match row.git {
-                "" => row.name.clone(),
-                git => format!("{} · {git}", row.name),
+    let toggle = app.clone();
+    // Files line up with the names of folders, past their arrows.
+    let indent = vstack(())
+        .w(bind(move |rt| {
+            item.with(rt, |row| {
+                let arrow = if row.directory { 0.0 } else { ARROW + 4.0 };
+                row.depth as f32 * INDENT + arrow
             })
         }))
-        .justify_start()
-        .bg(bind(move |rt| {
-            let palette = theme::palette(ui.scheme.get(rt));
-            let path = item.with(rt, |row| row.path.clone());
-            let open = ui
+        .shrink(0.0);
+    let arrow = button(bind(move |rt| {
+        item.with(rt, |row| if row.expanded { "▾" } else { "▸" }.to_owned())
+    }))
+    .label(bind(move |rt| {
+        item.with(rt, |row| {
+            let verb = if row.expanded { "Collapse" } else { "Expand" };
+            format!("{verb} {}", row.path)
+        })
+    }))
+    .w(ARROW)
+    .shrink(0.0)
+    .bg(tone(ui.scheme, |p| p.window))
+    .on_click(move |cx, _| {
+        let path = item.with_untracked(cx, |row| row.path.clone());
+        act(&toggle, cx, |files| files.toggle(&path));
+    })
+    .hidden(bind(move |rt| !item.with(rt, |row| row.directory)));
+    let name = button(bind(move |rt| {
+        item.with(rt, |row| {
+            let mut label = row.name.clone();
+            for detail in [row.git, &row.note] {
+                if !detail.is_empty() {
+                    label.push_str(" · ");
+                    label.push_str(detail);
+                }
+            }
+            label
+        })
+    }))
+    .justify_start()
+    .flex_1()
+    .min_w(0.0)
+    .bg(bind(move |rt| {
+        let palette = theme::palette(ui.scheme.get(rt));
+        if item.with(rt, |row| row.selected) {
+            palette.raised
+        } else {
+            palette.window
+        }
+    }))
+    .on_click(move |cx, _| {
+        let (path, directory) = item.with_untracked(cx, |row| (row.path.clone(), row.directory));
+        if directory {
+            filter.set(cx, String::new());
+            act(&app, cx, |files| files.enter(&path));
+            return;
+        }
+        // Going back to the open file from a narrow tree is not a reload.
+        let back = panes.with_untracked(cx, |p| p.narrow())
+            && ui
                 .chrome
-                .with(rt, |c| c.files.path.as_deref() == Some(path.as_str()));
-            if open { palette.raised } else { palette.window }
-        }))
-        .on_click(move |cx, _| {
-            let (path, directory) =
-                item.with_untracked(cx, |row| (row.path.clone(), row.directory));
-            if directory {
-                filter.set(cx, String::new());
-                act(&app, cx, |files| files.enter(&path));
-                return;
+                .with_untracked(cx, |c| c.files.path.as_deref() == Some(path.as_str()));
+        panes.update(cx, Panes::picked);
+        act(&app, cx, |files| {
+            if back {
+                files.mark(&path);
+            } else {
+                files.select(&path);
             }
-            // Going back to the open file from a narrow tree is not a reload.
-            let back = panes.with_untracked(cx, |p| p.narrow())
-                && ui
-                    .chrome
-                    .with_untracked(cx, |c| c.files.path.as_deref() == Some(path.as_str()));
-            panes.update(cx, Panes::picked);
-            if !back {
-                act(&app, cx, |files| files.select(&path));
-            }
-        }),
-    )
-    .items_stretch()
-    .pb(2.0)
+        });
+    });
+
+    vstack(hstack((indent, arrow, name)).items_center().gap(4.0))
+        .items_stretch()
+        .pb(2.0)
 }
 
 fn editor(app: App, local: Local) -> impl View {
