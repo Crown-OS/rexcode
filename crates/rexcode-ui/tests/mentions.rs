@@ -146,3 +146,33 @@ fn only_a_well_formed_list_is_read_back() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn invalid_transfers_leave_both_drafts_available() -> anyhow::Result<()> {
+    let (mut model, [here, other, third]) = chats()?;
+    model.attach(here, other);
+    model.set_draft("moved");
+    model.move_draft();
+    model.open(other);
+    model.set_draft("keep");
+    model.move_draft();
+    assert!(model.has_lifted_draft());
+    assert_eq!(model.conversation(other).context("chat")?.draft(), "keep");
+    model.open(third);
+    let refs = (4..12)
+        .map(|n| {
+            Ok(Reference {
+                id: id(n)?,
+                title: n.to_string(),
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    model.restore_draft(&compose_message("full", &refs));
+    model.move_draft();
+    assert!(model.has_lifted_draft());
+    assert_eq!(attached(&model, third)?.len(), 8);
+    model.open(here);
+    model.move_draft();
+    assert_eq!(attached(&model, here)?, [other]);
+    Ok(())
+}

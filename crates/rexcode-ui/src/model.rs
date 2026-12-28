@@ -139,6 +139,7 @@ pub fn split_message(text: &str) -> (&str, Vec<Reference>) {
         .rsplit_once("\n\nChats attached:\n")
         .or_else(|| Some(("", text.strip_prefix(REFERENCES_HEADER)?)));
     if let Some((body, list)) = parts
+        && list.lines().take(MAX_REFERENCES + 1).count() <= MAX_REFERENCES
         && let Some(attached) = list.split('\n').map(Reference::parse).collect()
     {
         return (body, attached);
@@ -219,6 +220,22 @@ impl Conversation {
     /// The chats that go with the selected chat's next message.
     pub fn attached(&self) -> &[Reference] {
         &self.attached
+    }
+
+    fn accepts(&self, target: ConversationId, incoming: &[Reference]) -> bool {
+        let mut count = self.attached.len();
+        for r in incoming {
+            if r.id == target {
+                return false;
+            }
+            if !self.attached.iter().any(|a| a.id == r.id) {
+                count += 1;
+                if count > MAX_REFERENCES {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     /// Adds those not already attached.
@@ -574,10 +591,15 @@ impl Model {
     /// Puts an unsent message back into an empty selected draft, with the
     /// chats it named attached again.
     pub fn restore_draft(&mut self, text: &str) {
-        if let Some(chat) = self.selected_mut()
+        if let Some(id) = self.selected
+            && let Some(chat) = self.selected_mut()
             && chat.draft.is_empty()
         {
             let (body, attached) = split_message(text);
+            if !chat.accepts(id, &attached) {
+                chat.draft = text.to_owned();
+                return;
+            }
             chat.draft = body.to_owned();
             chat.merge(attached);
         }
@@ -599,8 +621,23 @@ impl Model {
         self.lifted.is_some()
     }
 
+    /// Check before committing either the transfer file or the in-memory slot.
+    pub(crate) fn can_insert(&self) -> bool {
+        let Some(text) = self.lifted.as_deref() else {
+            return true;
+        };
+        let Some(id) = self.selected else {
+            return false;
+        };
+        self.conversation(id)
+            .is_some_and(|chat| chat.accepts(id, &split_message(text).1))
+    }
+
     /// One transfer slot per window. Never replace an undelivered draft.
     pub fn move_draft(&mut self) {
+        if !self.can_insert() {
+            return;
+        }
         let Some(chat) = self.selected.and_then(|id| self.conversations.get_mut(&id)) else {
             return;
         };

@@ -343,6 +343,10 @@ impl Controller {
         if chat.is_sending() {
             return;
         }
+        if !self.model.can_insert() {
+            self.error = Some("Cannot insert a self-reference or more than eight chats. Your draft is still available.".into());
+            return;
+        }
         let new = if self.model.lifted.is_some() {
             None
         } else if chat.draft().trim().is_empty() && chat.attached().is_empty() {
