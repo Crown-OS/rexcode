@@ -3,8 +3,9 @@
 //! Replies are untrusted. Everything is shown as plain text: nothing here is
 //! clickable or fetched, and HTML and inline markers appear as written. The one
 //! exception is email addresses, which [`super::private`] hides until asked.
-//! Links to project files are listed separately by [`super::file_links`].
 //! Display math, in `$$` or a `math` fence, is typeset by [`super::math`].
+//! Links to project files are listed separately by [`super::file_links`], and
+//! links to web pages by [`super::web_links`].
 //!
 //! A reply streams in, so [`Document`] keeps the blocks which later text cannot
 //! change and reparses only the tail. Long code, paragraphs and tables are

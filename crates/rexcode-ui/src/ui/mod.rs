@@ -25,6 +25,7 @@ mod terminal;
 mod terminal_dock;
 mod theme;
 pub mod toasts;
+mod web_links;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};

@@ -5,15 +5,18 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, ensure};
 use crownui::ext::Ui;
+use crownui::ext::{Key, Keybind, Modifiers, NamedKey};
 use crownui::prelude::Size;
 use rexcode_protocol::*;
 use rexcode_ui::Controller;
 use rexcode_ui::index::Index;
 use rexcode_ui::worker::Transport;
 use semantics::{Role, SemanticId, UiAction};
-use view::{TaskExecutor, TaskFuture, TaskId};
+use view::{ClipboardRequest, TaskExecutor, TaskFuture, TaskId};
 
-const REPLY: &str = "See [the parser](src/parse.rs:2) and [a secret](../secret.rs).";
+const REPLY: &str = "See [the parser](src/parse.rs:2) and [a secret](../secret.rs). \
+    Read [the docs](https://example.com/a.rs), not [a script](javascript:alert(1)).";
+const WEB_LINK: &str = "the docs · https://example.com/a.rs";
 
 /// Accepts every command and answers a message with [`REPLY`].
 #[derive(Default)]
@@ -149,8 +152,8 @@ impl Desktop {
     }
 }
 
-#[test]
-fn a_reply_link_opens_the_project_file() -> anyhow::Result<()> {
+/// A desktop showing a chat answered with [`REPLY`], and its project directory.
+fn replied() -> anyhow::Result<(Desktop, tempfile::TempDir)> {
     let directory = tempfile::tempdir()?;
     let project = directory.path().join("project");
     std::fs::create_dir_all(project.join("src"))?;
@@ -177,6 +180,47 @@ fn a_reply_link_opens_the_project_file() -> anyhow::Result<()> {
     desktop.type_into("Message", "where is it?")?;
     desktop.click(Role::Button, "Send")?;
     desktop.wait_for("the parser · src/parse.rs:2")?;
+    Ok((desktop, directory))
+}
+
+#[test]
+fn a_web_link_menu_copies_the_address() -> anyhow::Result<()> {
+    let (mut desktop, _directory) = replied()?;
+    desktop.wait_for(WEB_LINK)?;
+    assert!(
+        !desktop
+            .nodes()
+            .iter()
+            .any(|(_, role, name)| *role == Role::Link && name.contains("script"))
+    );
+    let link = desktop
+        .nodes()
+        .into_iter()
+        .find(|(_, role, name)| *role == Role::Link && name == WEB_LINK)
+        .map(|(id, _, _)| id)
+        .context("no web link")?;
+    let keybind = Keybind {
+        key: Key::Named(NamedKey::F(10)),
+        modifiers: Modifiers {
+            shift_key: true,
+            ..Modifiers::NONE
+        },
+    };
+    desktop.ui.perform(link, &UiAction::Focus)?;
+    desktop.ui.perform(link, &UiAction::PressKey { keybind })?;
+    desktop.ui.take_clipboard_requests();
+    desktop.click(Role::MenuItem, "Copy link")?;
+    assert!(matches!(
+        desktop.ui.take_clipboard_requests().as_slice(),
+        [ClipboardRequest::Copy(url)] if url == "https://example.com/a.rs"
+    ));
+    desktop.wait_for("Link copied.")?;
+    Ok(())
+}
+
+#[test]
+fn a_reply_link_opens_the_project_file() -> anyhow::Result<()> {
+    let (mut desktop, _directory) = replied()?;
     assert!(
         !desktop
             .nodes()

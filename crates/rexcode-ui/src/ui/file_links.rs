@@ -250,7 +250,7 @@ fn destination(text: &str) -> Option<(&str, usize)> {
 
 /// Calls `found` with the label and destination of each link in one paragraph.
 /// Code spans and images are not links.
-fn scan<'a>(
+pub(super) fn scan<'a>(
     text: &'a str,
     budget: &mut usize,
     found: &mut impl FnMut(&'a str, &'a str) -> bool,
@@ -306,7 +306,7 @@ fn scan<'a>(
 }
 
 /// Calls `paragraph` with each run of lines outside code fences.
-fn prose<'a>(source: &'a str, mut paragraph: impl FnMut(&'a str) -> bool) {
+pub(super) fn prose<'a>(source: &'a str, mut paragraph: impl FnMut(&'a str) -> bool) {
     let mut fence = None;
     let (mut start, mut at) = (0, 0);
     for line in source.split_inclusive('\n') {
@@ -400,7 +400,7 @@ fn open(controller: &mut Controller, path: &str) {
     }
 }
 
-/// The buttons for the files an assistant reply links to.
+/// The buttons for the files, then the web pages, an assistant reply links to.
 pub(super) fn view(cx: &mut Cx, app: App, item: Signal<Entry>) -> impl View + use<> {
     let scheme = app.ui.scheme;
     let shown = cx.signal(Vec::new());
@@ -420,7 +420,8 @@ pub(super) fn view(cx: &mut Cx, app: App, item: Signal<Entry>) -> impl View + us
         });
         set(runtime, shown, found);
     });
-    for_each(shown, Link::clone, move |cx, link| {
+    let web = super::web_links::view(cx, scheme, item);
+    let files = for_each(shown, Link::clone, move |cx, link| {
         let link = link.with_untracked(cx, Link::clone);
         let app = app.clone();
         let path = link.target.path;
@@ -436,7 +437,8 @@ pub(super) fn view(cx: &mut Cx, app: App, item: Signal<Entry>) -> impl View + us
         .pt(4.0)
     })
     .flex_col()
-    .items_stretch()
+    .items_stretch();
+    vstack((files, web)).items_stretch()
 }
 
 #[cfg(test)]

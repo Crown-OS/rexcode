@@ -177,7 +177,7 @@ apps/zgx/ui/tests/language.test.luau,ceb3d2f0d894f3bb9e34f37cb95aab11293cdfbd,pe
 apps/zgx/ui/tests/launch_keys.test.luau,aac3dfae1ee46357eea817474d6fb30b1bc9b406,pending,,
 apps/zgx/ui/tests/lazy_markdown.test.luau,bb0ebc17fc6fddbe380ffddc51eea55a4750c318,pending,,
 apps/zgx/ui/tests/lightbox.test.luau,2f0748a7912d87e54783d2964a74dcce44c59f2e,pending,,
-apps/zgx/ui/tests/link_menus.test.luau,888db272a534b8e7e5230896651f68d598d5123d,pending,,
+apps/zgx/ui/tests/link_menus.test.luau,888db272a534b8e7e5230896651f68d598d5123d,mapped,web link menu,tests/file_links.rs a_web_link_menu_copies_the_address. File reveal and internal browser pending.
 apps/zgx/ui/tests/markdown_edit.test.luau,99f8f1d4f6198dc1bfd1758f899c655d2c91e2fa,pending,,
 apps/zgx/ui/tests/markdown_pictures.test.luau,86a46e216a0ffc3e9b1d37b03720710d5e3bde01,pending,,
 apps/zgx/ui/tests/markdown_streaming.test.luau,b80bfe819acd58d3a59e423e7dce24403f81d06a,mapped,lines 19 and 23,streaming_matches_reading_the_whole_reply and settled_blocks_are_kept_and_replaced_text_is_reread. Math remains literal.
@@ -200,7 +200,7 @@ apps/zgx/ui/tests/new_chat_remembers.test.luau,2be056b6d5625c51f585b2ffd99cda222
 apps/zgx/ui/tests/new_project.test.luau,e67a3222c779affb3fc25a11d9ffebb9b85818c0,pending,,
 apps/zgx/ui/tests/new_project_cloud.test.luau,282797366c2a145851e61d190fd1418d539f3279,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/onboarding_order.test.luau,0477f69e94e6a3dea161919f1757bca031011896,pending,,
-apps/zgx/ui/tests/open_links.test.luau,ab80be78b71be9413a5b36a7e0681bacecb21c73,pending,,
+apps/zgx/ui/tests/open_links.test.luau,ab80be78b71be9413a5b36a7e0681bacecb21c73,mapped,desktop opener,ui/web_links.rs accepts_only_plain_web_addresses and opening_reports_why_it_failed. Live opener verification pending.
 apps/zgx/ui/tests/pane_floor.test.luau,cdf92b0c76f495bfd3f6fbe73903aa5a30476589,pending,,
 apps/zgx/ui/tests/panel_context.test.luau,14eb36d72b15ba7ea6f4f0e46ae0395c1b9f6799,pending,,
 apps/zgx/ui/tests/panel_corner.test.luau,14a48c9cc635ff2db754857253c47bd57c104573,pending,,
