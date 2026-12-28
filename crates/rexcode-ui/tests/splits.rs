@@ -751,6 +751,260 @@ fn dividers_resize_panes_down_to_a_floor_and_reset() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Where a semantic node was laid out: left, top, right and bottom.
+type Bounds = [f32; 4];
+
+impl LaidOut {
+    fn frame(&mut self) {
+        if let Ok(id) = self.timers.try_recv() {
+            self.ui.complete_task(id, Box::new(()));
+        }
+        self.ui.update(self.start.elapsed());
+        self.ui.layout(&mut self.layout, &mut self.text);
+        let _ = self.ui.take_frame();
+        self.text.finish_frame();
+    }
+
+    /// Acts on a node and draws one frame, without waiting for the daemon.
+    fn act(&mut self, role: Role, name: &str, action: &UiAction) -> anyhow::Result<()> {
+        let id = self
+            .find(Some(role), name)
+            .with_context(|| format!("no {name}"))?;
+        self.ui.perform(id, action)?;
+        self.frame();
+        Ok(())
+    }
+
+    /// Every named node that lies wholly within a window of `size`.
+    fn on_screen(&mut self, size: Size) -> Vec<(Role, String, Bounds)> {
+        let tree = self.ui.semantic_tree();
+        let mut stack: Vec<SemanticId> = tree.root().into_iter().collect();
+        let mut found = Vec::new();
+        while let Some(id) = stack.pop() {
+            let Some(node) = tree.get(id) else {
+                continue;
+            };
+            stack.extend(node.children.iter().copied());
+            let b = node.bounds;
+            if let Some(name) = &node.name
+                && b.size.width > 0.0
+                && b.size.height > 0.0
+                && b.min_x() >= 0.0
+                && b.min_y() >= 0.0
+                && b.max_x() <= size.width
+                && b.max_y() <= size.height
+            {
+                let bounds = [b.min_x(), b.min_y(), b.max_x(), b.max_y()];
+                found.push((node.role, name.trim_end().to_owned(), bounds));
+            }
+        }
+        found
+    }
+
+    fn wait_frames(
+        &mut self,
+        what: &str,
+        mut done: impl FnMut(&mut Self) -> bool,
+    ) -> anyhow::Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            self.frame();
+            if done(self) {
+                return Ok(());
+            }
+            ensure!(Instant::now() < deadline, "never {what}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+const SIX_WINDOW: Size = Size::new(1920.0, 1200.0);
+
+/// The composer of each of the six panes, in chat order, if all are on screen.
+/// The last chat is the selected one, whose controls carry no title.
+fn composers(nodes: &[(Role, String, Bounds)]) -> Option<Vec<Bounds>> {
+    (0..6)
+        .map(|i| {
+            let label = if i == 5 {
+                "Message".to_owned()
+            } else {
+                format!("Message Pane {i}")
+            };
+            nodes
+                .iter()
+                .find(|(role, name, _)| *role == Role::TextField && *name == label)
+                .map(|(_, _, bounds)| *bounds)
+        })
+        .collect()
+}
+
+/// The panes showing a text that `matches`: those whose composer is the first
+/// one below it in its column. Text outside every pane is ignored.
+fn panes_showing(
+    nodes: &[(Role, String, Bounds)],
+    composers: &[Bounds],
+    matches: impl Fn(&str) -> bool,
+) -> Vec<usize> {
+    let mut panes: Vec<usize> = nodes
+        .iter()
+        .filter(|(role, name, _)| *role != Role::TextField && matches(name))
+        .filter_map(|(_, _, [left, top, right, bottom])| {
+            let (x, y) = ((left + right) / 2.0, (top + bottom) / 2.0);
+            composers
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c[0] <= x && x <= c[2] && y < c[1])
+                .min_by(|a, b| a.1[1].total_cmp(&b.1[1]))
+                .map(|(pane, _)| pane)
+        })
+        .collect();
+    panes.sort_unstable();
+    panes.dedup();
+    panes
+}
+
+/// Whether each pane shows its own whole reply, and nothing else of that stream
+/// is shown in any pane.
+fn replies_are_isolated(window: &mut LaidOut, replies: &[String]) -> bool {
+    let nodes = window.on_screen(SIX_WINDOW);
+    let Some(composers) = composers(&nodes) else {
+        return false;
+    };
+    replies.iter().enumerate().all(|(i, reply)| {
+        let stream = format!("stream{i}:");
+        panes_showing(&nodes, &composers, |name| name == reply) == [i]
+            && panes_showing(&nodes, &composers, |name| {
+                name.starts_with(&stream) && name != reply
+            })
+            .is_empty()
+    })
+}
+
+#[test]
+fn six_panes_stream_at_once_and_one_is_cancelled_alone() -> anyhow::Result<()> {
+    const CANCELLED: usize = 2;
+    let directory = tempfile::tempdir()?;
+    let index = Index::new(directory.path().join("list.json"));
+    let ids: Vec<_> = (0..6).map(chat).collect();
+    index.save(&ids)?;
+    let daemon = Daemon::default();
+    {
+        let mut histories = daemon.0.lock().map_err(|_| anyhow!("poisoned"))?;
+        for (i, &id) in ids.iter().enumerate() {
+            let title = format!("Pane {i}");
+            let events = histories.entry(id).or_default();
+            append(events, id, Event::ConversationCreated { title });
+        }
+    }
+    let transport = daemon.clone();
+    let mut ui = Ui::new(rexcode_ui::ui::root_with_preferences(
+        move || {
+            let mut controller = Controller::new(transport, index, None)?;
+            for i in 0..5 {
+                controller.open_beside(chat(i));
+            }
+            Ok(controller)
+        },
+        rexcode_ui::ui::Store::in_memory(),
+    ));
+    let (sender, timers) = mpsc::channel();
+    ui.set_task_executor(Box::new(Timers(sender)));
+    ui.set_viewport(SIX_WINDOW);
+    let mut window = LaidOut {
+        ui,
+        timers,
+        layout: view::LayoutState::new(taffy_layout::TaffyEngine::new()),
+        text: view::TextCache::new(graphics::RecordingTextSystem),
+        start: Instant::now(),
+    };
+    window.wait_frames("mounted six loaded panes", |window| {
+        composers(&window.on_screen(SIX_WINDOW)).is_some()
+            && (0..5).all(|i| window.offers(&format!("Send to Pane {i}")))
+    })?;
+
+    for i in 0..6 {
+        let (field, send) = if i == 5 {
+            ("Message".to_owned(), "Send".to_owned())
+        } else {
+            (format!("Message Pane {i}"), format!("Send to Pane {i}"))
+        };
+        let typed = UiAction::TypeText {
+            text: format!("question {i}"),
+        };
+        window.act(Role::TextField, &field, &typed)?;
+        window.act(Role::Button, &send, &UiAction::Click)?;
+    }
+    window.wait_frames("showed six questions", |window| {
+        let nodes = window.on_screen(SIX_WINDOW);
+        composers(&nodes).is_some_and(|composers| {
+            (0..6).all(|i| {
+                let question = format!("question {i}");
+                panes_showing(&nodes, &composers, |name| name == question) == [i]
+            })
+        })
+    })?;
+    for i in 0..6 {
+        assert_eq!(
+            daemon.sent(&format!("Pane {i}"))?,
+            [format!("question {i}")]
+        );
+    }
+
+    let mut replies: Vec<String> = (0..6).map(|i| format!("stream{i}:")).collect();
+    for (i, reply) in replies.iter().enumerate() {
+        daemon.reply(&format!("Pane {i}"), reply)?;
+    }
+    window.wait_frames("started six replies", |window| {
+        replies_are_isolated(window, &replies)
+    })?;
+    for round in 0..3 {
+        for (i, reply) in replies.iter_mut().enumerate() {
+            let delta = format!(" p{i}r{round}");
+            daemon.reply(&format!("Pane {i}"), &delta)?;
+            reply.push_str(&delta);
+        }
+        window.wait_frames("grew six replies", |window| {
+            replies_are_isolated(window, &replies)
+        })?;
+    }
+    for i in 0..6 {
+        assert!(
+            !daemon.interrupted(&format!("Pane {i}"))?,
+            "still in flight"
+        );
+    }
+
+    window.act(
+        Role::Button,
+        &format!("Interrupt pane Pane {CANCELLED}"),
+        &UiAction::Click,
+    )?;
+    let only_one_interrupted = |window: &mut LaidOut| {
+        let nodes = window.on_screen(SIX_WINDOW);
+        composers(&nodes).is_some_and(|composers| {
+            panes_showing(&nodes, &composers, |name| name == "Interrupted") == [CANCELLED]
+        })
+    };
+    window.wait_frames("showed one interruption", only_one_interrupted)?;
+    for round in 3..6 {
+        for (i, reply) in replies.iter_mut().enumerate() {
+            if i != CANCELLED {
+                let delta = format!(" p{i}r{round}");
+                daemon.reply(&format!("Pane {i}"), &delta)?;
+                reply.push_str(&delta);
+            }
+        }
+        window.wait_frames("kept the other replies growing", |window| {
+            replies_are_isolated(window, &replies)
+        })?;
+    }
+    assert!(only_one_interrupted(&mut window));
+    for i in 0..6 {
+        assert_eq!(daemon.interrupted(&format!("Pane {i}"))?, i == CANCELLED);
+    }
+    Ok(())
+}
+
 #[test]
 fn six_visible_panes_follow_ten_thousand_messages_each() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
