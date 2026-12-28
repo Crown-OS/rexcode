@@ -77,3 +77,13 @@ The example executable is `/tmp/rex-editor-reference/editor_menu`. Some
 fixtures need additional mock host state. A successful build or a single
 window capture does not establish a passing comparison. Do not redistribute
 the reference bundle or include it in Rexcode packages.
+
+## Index individual test declarations
+
+Run `python3 scripts/reference-cases.py > /tmp/rexcode-cases.csv` with the pinned
+checkout beside Rexcode. The index records each included test declaration by
+source path, Git blob and line number. It lists the associated Rust test from
+`check-behavior.py` where one exists. Duplicate or ambiguous pairings fail the
+export. A template can generate multiple runtime cases. Inspect those cases
+separately. The index records associations only. Use the behavior runner and
+paired capture reviews for results.
