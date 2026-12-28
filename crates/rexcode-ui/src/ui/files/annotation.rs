@@ -11,6 +11,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use crownui::ext::{Key, NamedKey};
 use crownui::prelude::*;
 
 use super::super::theme::tone;
@@ -22,6 +23,8 @@ use crate::files::Files;
 /// Notes kept for one project.
 const MAX_NOTES: usize = 100;
 const MAX_NOTE_CHARS: usize = 1000;
+/// Notes staged into a draft at once.
+const MAX_STAGED: usize = 24;
 /// Staging never grows a draft beyond this many bytes.
 const MAX_DRAFT_BYTES: usize = 64 * 1024;
 /// Lines of context compared on each side.
@@ -150,6 +153,8 @@ struct Notes {
     notes: Vec<Note>,
     next: u64,
     open: bool,
+    /// The text file last seen in the editor, which the form belongs to.
+    file: String,
     /// The unfinished note in the form.
     line: String,
     body: String,
@@ -167,6 +172,22 @@ impl Notes {
         for note in self.notes.iter_mut().filter(|note| note.path == path) {
             note.seen = lines.locate(&note.anchor);
         }
+    }
+
+    /// Another file ends an edit, and a line number typed for the last one.
+    /// The words of a new note are kept.
+    fn follow(&mut self, path: &str) {
+        if self.file == path {
+            return;
+        }
+        if !self.file.is_empty() {
+            if self.editing.is_some() {
+                self.clear_form();
+            } else {
+                self.line.clear();
+            }
+        }
+        path.clone_into(&mut self.file);
     }
 
     fn clear_form(&mut self) {
@@ -284,8 +305,10 @@ impl Notes {
     fn rows(&self) -> Vec<Row> {
         self.notes
             .iter()
-            .map(|note| Row {
+            .zip(1..)
+            .map(|(note, number)| Row {
                 id: note.id,
+                number,
                 cite: note.cite(),
                 stale: note.seen.is_none(),
                 selected: note.selected,
@@ -301,6 +324,8 @@ pub(in crate::ui) struct Projects(Rc<RefCell<BTreeMap<PathBuf, Notes>>>);
 #[derive(Clone, PartialEq)]
 struct Row {
     id: u64,
+    /// Its place in the list, which closes up when a note is removed.
+    number: usize,
     cite: String,
     stale: bool,
     selected: bool,
@@ -339,6 +364,7 @@ impl Panel {
     fn with<R>(&self, rt: &mut Runtime, action: impl FnOnce(&mut Notes, &Files) -> R) -> Option<R> {
         self.update(rt, |_, notes, files| {
             if let Some((path, text)) = editor_text(files) {
+                notes.follow(path);
                 notes.sync(path, text);
             }
             action(notes, files)
@@ -386,6 +412,19 @@ impl Panel {
         Some(result)
     }
 
+    /// Empties the form, leaving the keyboard where it is. Says whether there
+    /// was anything to drop.
+    fn cancel(&self, cx: &mut Cx) -> bool {
+        let dropped = self.with(cx, |notes, _| {
+            let filled =
+                notes.editing.is_some() || !notes.line.is_empty() || !notes.body.is_empty();
+            notes.clear_form();
+            filled
+        });
+        set(cx, self.shown.status, String::new());
+        dropped == Some(true)
+    }
+
     fn submit(&self, cx: &mut Cx) {
         let result = self.with(cx, |notes, files| notes.submit(editor_text(files)));
         if let Some(result) = result {
@@ -429,6 +468,9 @@ impl Panel {
                 }
             });
             let block = block.ok_or("Select notes to stage.")?;
+            if notes.notes.iter().filter(|note| note.selected).count() > MAX_STAGED {
+                return Err("Stage at most 24 notes at a time.");
+            }
             let draft = if draft.is_empty() {
                 block
             } else {
@@ -491,6 +533,7 @@ pub(super) fn view(app: App) -> impl View {
             let typed = ui.file_text;
             watching.update(rt, |rt, notes, files| {
                 if let Some((path, _)) = editor_text(files) {
+                    notes.follow(path);
                     typed.with_untracked(rt, |text| notes.sync(path, text));
                 }
             });
@@ -505,6 +548,8 @@ pub(super) fn view(app: App) -> impl View {
         let cancel = panel.clone();
         let stage = panel.clone();
         let each = panel.clone();
+        let line_escape = panel.clone();
+        let body_escape = panel.clone();
 
         let form = hstack((
             text_field(shown.line, "Line")
@@ -515,7 +560,12 @@ pub(super) fn view(app: App) -> impl View {
                     let line = shown.line.get(cx);
                     line_input.form(|notes| notes.line = line);
                 })
-                .on_submit(move |cx, _| line_submit.submit(cx)),
+                .on_submit(move |cx, _| line_submit.submit(cx))
+                .on_key_down(move |cx, event| {
+                    if event.key == Key::Named(NamedKey::Escape) && line_escape.cancel(cx) {
+                        event.prevent_default();
+                    }
+                }),
             text_field(shown.body, "Note on this line")
                 .label("Note text")
                 .flex_1()
@@ -524,7 +574,12 @@ pub(super) fn view(app: App) -> impl View {
                     let body = shown.body.get(cx);
                     body_input.form(|notes| notes.body = body);
                 })
-                .on_submit(move |cx, _| body_submit.submit(cx)),
+                .on_submit(move |cx, _| body_submit.submit(cx))
+                .on_key_down(move |cx, event| {
+                    if event.key == Key::Named(NamedKey::Escape) && body_escape.cancel(cx) {
+                        event.prevent_default();
+                    }
+                }),
             button(bind(move |rt| {
                 if shown.editing.get(rt) {
                     "Save note".to_owned()
@@ -538,7 +593,7 @@ pub(super) fn view(app: App) -> impl View {
                 .bg(tone(ui.scheme, |p| p.raised))
                 .hidden(bind(move |rt| !shown.editing.get(rt)))
                 .on_click(move |cx, _| {
-                    cancel.with(cx, |notes, _| notes.clear_form());
+                    cancel.cancel(cx);
                 }),
         ))
         .gap(8.0);
@@ -618,7 +673,7 @@ fn row(panel: Panel, item: Signal<Row>) -> impl View {
         text(bind(move |rt| {
             item.with(rt, |row| {
                 let stale = if row.stale { " (stale)" } else { "" };
-                format!("{}{stale} · {}", row.cite, row.body)
+                format!("{} · {}{stale} · {}", row.number, row.cite, row.body)
             })
         }))
         .flex_1()
