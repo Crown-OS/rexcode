@@ -23,6 +23,16 @@ CHECKS = [
     ("a hunk's header says the code", "numbers_hunk_lines_and_separates_the_context"),
     ("Back goes more than 100 places back", "back_reaches_the_start_after_more_than_a_hundred_moves"),
     ("the Running tray stays folded", "lists_working_chats_jumps_and_interrupts_in_place"),
+    ("a chat scrolled up comes back to the same message", "restoring_corrects_to_the_same_place_in_the_same_message"),
+    ("a match far up a long reply is found", "a_match_after_many_short_paragraphs_is_placed_in_its_own_block"),
+    ("a control pressed does its own thing", "ctrl_l_and_blank_room_focus_the_composer_but_its_buttons_do_not"),
+    ("a relaunch opens the session viewed last", "tab_order_and_active_chat_survive_restarts"),
+    ("a side chat opens as a tab with its transcript", "two_panes_stream_send_and_interrupt_independently"),
+    ("Appearance: text is thin until Heavier text is on", "choices_apply_at_once_and_survive_a_relaunch"),
+    ("chart: grouped bars keep their height", "hovering_names_the_values_without_moving_the_plot"),
+    ("table: short columns keep to one line", "columns_follow_their_widest_cell_within_limits"),
+    ("the search narrows the rows, and says when nothing matches", "filters_by_title_and_clears"),
+    ("resizing across the width keeps the file", "resizing_restores_the_wide_choice_and_closes_the_narrow_tree"),
 ]
 
 
