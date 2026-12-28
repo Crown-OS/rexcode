@@ -18,7 +18,7 @@ const MAX_HEIGHT: f32 = 216.0;
 /// One working chat.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct RunningChat {
-    id: ConversationId,
+    pub(super) id: ConversationId,
     title: String,
     can_interrupt: bool,
     /// A command for this chat has no receipt. Opening it offers a retry.

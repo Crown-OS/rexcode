@@ -36,7 +36,7 @@ pub(super) struct SidebarLayout {
     collapsed: Signal<bool>,
     compact: Signal<bool>,
     /// The window's width, zero until the first layout.
-    window: Signal<f32>,
+    pub(super) window: Signal<f32>,
     /// The width the screen asks to keep beside the sidebar.
     need: Signal<f32>,
     /// The window width and need at which the user showed the sidebar despite
@@ -84,12 +84,20 @@ impl SidebarLayout {
     }
 
     /// Builds `shell`, which fills the window, and follows its width.
-    pub(super) fn measure(self, shell: impl View) -> impl View {
+    pub(super) fn measure(self, shell: impl View, composer_limit: Signal<f32>) -> impl View {
         component(move |cx| {
             let node = cx.build(shell);
             let size = cx.observe_size(node);
             cx.effect(move |runtime| {
-                let width = size.get(runtime).width;
+                let measured = size.get(runtime);
+                // A multiline draft needs additional room for attachments and
+                // actions. Keep at least half of a tall window for the chat.
+                set(
+                    runtime,
+                    composer_limit,
+                    (measured.height * 0.46).clamp(240.0, 420.0),
+                );
+                let width = measured.width;
                 // Zero until the first layout.
                 if width > 0.0 {
                     set(runtime, self.compact, is_compact(width));

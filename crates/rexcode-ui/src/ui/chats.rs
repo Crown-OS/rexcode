@@ -274,7 +274,7 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
             .items_stretch()
             .shrink(0.0),
         )
-        .max_h(240.0)
+        .max_h(bind(move |rt| ui.composer_limit.get(rt)))
         .min_h(0.0),
         pictures.lightbox(),
     ))

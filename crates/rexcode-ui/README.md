@@ -65,6 +65,33 @@ The sidebar shows elapsed time for changes observed locally. Unknown
 times stay blank. Background turn notifications can be dismissed or
 disabled for this window.
 
+## Local bots
+
+Choose **+** beside **Bots**, enter a name, and choose the provider and
+optional model. The daemon must support that provider. Use **SOUL.md** for
+standing instructions and **MEMORY.md** for context you want to reuse.
+**Create bot** opens the home chat. Inspect the draft before pressing Send.
+The two documents become visible draft text in every new bot chat. Leave
+secrets out of both.
+
+Click a bot to return to its home chat. In a wide single chat with the
+terminal panel closed, the inspector offers three tabs.
+
+- **Home** returns to the original conversation.
+- **Chats** starts or opens another conversation for the same bot.
+- **Files** shows the saved instructions and memory. Choose **Edit profile**
+  to change them for future chats.
+
+The sidebar menu beside a bot also opens its editor. Pausing prevents new
+chats. Existing chats can still be used. Deleting a profile requires
+confirmation and leaves its conversations in the regular chat list.
+Click **Bots** to switch back to that list.
+
+Profiles are local to this desktop account. The two Markdown documents are
+fields in the private `ui-conversations.bots` file beside the conversation
+index. They are not standalone project files. There is no automatic memory
+extraction, scheduling or unattended execution.
+
 ## Keyboard
 
 | Shortcut | Action |

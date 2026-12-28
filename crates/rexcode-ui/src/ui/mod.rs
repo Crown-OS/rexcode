@@ -2,6 +2,7 @@
 //! [`Controller`].
 
 pub mod ages;
+mod bots;
 mod chart;
 mod chat_filter;
 mod chats;
@@ -65,6 +66,12 @@ struct Signals {
     chrome: Signal<Chrome>,
     elapsed: Signal<Option<u64>>,
     chats: Signal<Vec<ChatItem>>,
+    bots: Signal<Vec<crate::bots::Bot>>,
+    bot_editor: Signal<Option<u64>>,
+    bot_status: Signal<String>,
+    bot_list: Signal<bool>,
+    bots_revision: Signal<u64>,
+    composer_limit: Signal<f32>,
     archived: Signal<BTreeSet<ConversationId>>,
     ages: Signal<BTreeMap<ConversationId, ages::Age>>,
     entries: Signal<Vec<Entry>>,
@@ -140,6 +147,15 @@ impl App {
             set(cx, self.ui.close_prompt, false);
         }
         if let Some(controller) = self.controller.borrow().as_ref() {
+            // Never compare document bodies or chat lists on a transcript tick.
+            if self.ui.bots_revision.with_untracked(cx, |v| *v) != controller.bots_revision {
+                let was_empty = self.ui.bots.with_untracked(cx, Vec::is_empty);
+                self.ui.bots_revision.set(cx, controller.bots_revision);
+                self.ui.bots.set(cx, controller.bots().to_vec());
+                if was_empty || controller.bots().is_empty() {
+                    set(cx, self.ui.bot_list, !controller.bots().is_empty());
+                }
+            }
             self.update_elapsed(cx, controller);
             self.ages.update(cx, self.ui.ages, controller);
             if self
@@ -248,6 +264,12 @@ where
                 ..Chrome::default()
             }),
             chats: cx.signal(Vec::new()),
+            bots: cx.signal(Vec::new()),
+            bot_editor: cx.signal(None),
+            bot_status: cx.signal(String::new()),
+            bot_list: cx.signal(false),
+            bots_revision: cx.signal(0),
+            composer_limit: cx.signal(240.0),
             archived: cx.signal(BTreeSet::new()),
             ages: cx.signal(BTreeMap::new()),
             entries: cx.signal(Vec::new()),
@@ -439,6 +461,8 @@ fn window(app: App, settings: Settings) -> impl View {
             .modifier(layout.wrapping()),
             layout.screens(app.clone()),
             banner(ui, |chrome| chrome.error.clone()),
+            bots::status(ui),
+            bots::editor::view(app.clone()),
             running::panel(app.clone()),
             terminal_dock::beside(
                 app.clone(),
@@ -448,7 +472,7 @@ fn window(app: App, settings: Settings) -> impl View {
                         let app = app.clone();
                         move |_, screen| match screen {
                             Screen::Dashboard => dashboard::view(app.clone()).boxed(),
-                            Screen::Chats => splits::view(app.clone()).boxed(),
+                            Screen::Chats => bots::workspace(app.clone(), layout).boxed(),
                             Screen::Files => files::view(app.clone()).boxed(),
                             Screen::Terminal => terminal::view(app.clone(), true).boxed(),
                             Screen::Mcp => mcp::view(app.clone()).boxed(),
@@ -473,7 +497,7 @@ fn window(app: App, settings: Settings) -> impl View {
             .modifier(typography::interface_font(""))
             // Inherited by all text that does not set its own size.
             .text_size(sized(crownui::ext::TextStyle::default().font_size));
-        layout.measure(sidebar_activity::listen(keys, shell))
+        layout.measure(sidebar_activity::listen(keys, shell), ui.composer_limit)
     })
 }
 
@@ -522,28 +546,40 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
             nav(app.clone(), "Chats", Screen::Chats),
             nav(app.clone(), "Files", Screen::Files),
             nav(app.clone(), "Terminal", Screen::Terminal),
-            nav(app, "MCP", Screen::Mcp),
+            nav(app.clone(), "MCP", Screen::Mcp),
             divider(),
-            ui.folds.name_field(
-                text_field(ui.new_title, "New chat title")
-                    .label("New chat title")
-                    .w_full()
-                    .on_submit(move |cx, _| submit(cx)),
-            ),
-            accented(button("New chat"), ui.scheme)
-                .disabled(bind(move |rt| {
-                    ui.new_title.with(rt, |title| title.trim().is_empty())
-                }))
-                .on_click(move |cx, _| create(cx)),
-            chat_filter::controls(query, archive_view, shown, ui.scheme),
-            sorting,
-            empty_toggle,
-            list,
-            empty_overlays,
+            bots::header(ui),
+            bots::list(app),
+            vstack((
+                ui.folds.name_field(
+                    text_field(ui.new_title, "New chat title")
+                        .label("New chat title")
+                        .w_full()
+                        .on_submit(move |cx, _| submit(cx)),
+                ),
+                accented(button("New chat"), ui.scheme)
+                    .disabled(bind(move |rt| {
+                        ui.new_title.with(rt, |title| title.trim().is_empty())
+                    }))
+                    .on_click(move |cx, _| create(cx)),
+                chat_filter::controls(query, archive_view, shown, ui.scheme),
+                sorting,
+                empty_toggle,
+                list,
+                empty_overlays,
+            ))
+            .items_stretch()
+            .gap(8.0)
+            .flex_1()
+            .min_h(0.0)
+            .grow(bind(move |rt| if ui.bot_list.get(rt) { 0.0 } else { 1.0 }))
+            .overflow_hidden()
+            .hidden(bind(move |rt| ui.bot_list.get(rt))),
             notifications,
             controls::panel(settings, search),
         ))
         .items_stretch()
+        .h_full()
         .w(bind(move |rt| layout.width(rt)))
         .shrink(0.0)
         .p(12.0)
