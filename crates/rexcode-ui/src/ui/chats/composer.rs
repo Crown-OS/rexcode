@@ -17,6 +17,7 @@ use rexcode_protocol::ConversationId;
 
 use super::super::theme::tone;
 use super::super::{App, accented};
+use super::file_mentions::{self, Completion};
 use super::{elapsed, mentions};
 use crate::Controller;
 
@@ -121,17 +122,31 @@ pub(super) fn composer(
             composer_place(metrics.get(rt), width.get(rt), expanded.get(rt))
         };
 
-        // Built ahead of its containers, which need the node to focus it.
-        let field = cx.build(
-            draft(app.clone(), follow)
-                .flex_1()
-                .h(bind(move |rt| place(rt).0))
-                .min_w(bind(move |rt| place(rt).1)),
-        );
-        shown.update(cx, |shown| *shown = Some(field));
-        cx.request_focus(field);
+        let completion = Completion::new(cx, &app, id);
+        // Built again only when a completion has to move the caret to the end.
+        // Its node is in `shown`, for whatever hands the keyboard back.
+        let editor = app.clone();
+        let field = keyed(
+            move |rt| completion.generation.get(rt),
+            move |cx, _| {
+                let text = completion
+                    .watch(draft(editor.clone(), follow, completion))
+                    .w_full()
+                    .h(bind(move |rt| place(rt).0));
+                let node = cx.build(text);
+                shown.update(cx, |shown| *shown = Some(node));
+                cx.request_focus(node);
+                Built(node)
+            },
+        )
+        .flex_col()
+        .items_stretch()
+        .flex_1()
+        .h(bind(move |rt| place(rt).0))
+        .min_w(bind(move |rt| place(rt).1));
+        // Built ahead of its containers, to observe its width.
         let row = cx.build(
-            hstack((Built(field), send_button(app.clone(), follow)))
+            hstack((field, send_button(app.clone(), follow)))
                 .flex_wrap()
                 .items_end()
                 .justify_end()
@@ -147,9 +162,10 @@ pub(super) fn composer(
         });
 
         vstack((
-            mentions::chips(app.clone(), id, field),
+            mentions::chips(app.clone(), id, shown),
+            file_mentions::menu(app.clone(), completion),
             Built(row),
-            mentions::picker(app.clone(), id, field),
+            mentions::picker(app.clone(), id, shown),
             actions(app, metrics),
         ))
         .role(Role::Group)
@@ -163,7 +179,7 @@ pub(super) fn composer(
         // Not a Tab stop: the click and shortcut only hand on to the draft.
         .focusable(false)
         .shortcut(FOCUS)
-        .on_click(move |cx, _| cx.request_focus(field))
+        .on_click(move |cx, _| focus(cx, shown))
     })
 }
 
@@ -188,7 +204,18 @@ fn send(cx: &mut Cx, app: &App, follow: Signal<bool>) {
     }
 }
 
-fn draft(app: App, follow: Signal<bool>) -> Element<impl crownui::ext::Kind> {
+/// Gives the keyboard to the draft whose node is in `shown`.
+pub(super) fn focus(cx: &mut Cx, shown: Store<Option<NodeId>>) {
+    if let Some(node) = shown.with(cx, |node| *node) {
+        cx.request_focus(node);
+    }
+}
+
+fn draft(
+    app: App,
+    follow: Signal<bool>,
+    completion: Completion,
+) -> Element<impl crownui::ext::Kind> {
     let ui = app.ui;
     let edit = app.clone();
     let enter_sends = enter_sends();
@@ -214,7 +241,10 @@ fn draft(app: App, follow: Signal<bool>) -> Element<impl crownui::ext::Kind> {
         })
         .on_submit(move |cx, _| send(cx, &app, follow))
         // A press in the text has focused it already, without a focus ring.
-        .on_click(|_, event| event.stop_propagation())
+        .on_click(move |cx, event| {
+            event.stop_propagation();
+            completion.clicked(cx);
+        })
 }
 
 /// Each button keeps its click to itself, so that using it does not also move

@@ -1,5 +1,6 @@
 //! Drives the composer without a window, through the semantic tree.
 
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -123,16 +124,15 @@ impl Desktop {
     }
 }
 
-#[test]
-fn the_count_follows_the_draft_and_expanding_keeps_the_keyboard() -> anyhow::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let index = Index::new(directory.path().join("list.json"));
+/// A desktop on `project` showing a new, empty chat.
+fn new_chat(directory: &Path, project: PathBuf) -> anyhow::Result<Desktop> {
+    let index = Index::new(directory.join("list.json"));
     let daemon = Daemon {
         events: Default::default(),
     };
     let store = rexcode_ui::ui::Store::in_memory();
     let mut ui = Ui::new(rexcode_ui::ui::root_with_preferences(
-        move || Controller::new(daemon, index, None),
+        move || Ok(Controller::new(daemon, index, None)?.with_project(project)),
         store,
     ));
     let (sender, timers) = mpsc::channel();
@@ -151,6 +151,69 @@ fn the_count_follows_the_draft_and_expanding_keeps_the_keyboard() -> anyhow::Res
         std::thread::sleep(Duration::from_millis(5));
         desktop.tick()?;
     }
+    Ok(desktop)
+}
+
+fn wait_for(desktop: &mut Desktop, text: &str) -> anyhow::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !desktop.shows(text) {
+        ensure!(Instant::now() < deadline, "{text} never appeared");
+        std::thread::sleep(Duration::from_millis(5));
+        desktop.tick()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_file_mention_is_completed_as_a_link_without_sending() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let project = directory.path().join("project");
+    std::fs::create_dir_all(project.join("src"))?;
+    std::fs::write(project.join("src/lib.rs"), "secret contents")?;
+    let mut desktop = new_chat(directory.path(), project)?;
+
+    desktop.type_into("Message", "see @li")?;
+    wait_for(&mut desktop, "Mention src/lib.rs")?;
+    desktop.press("Enter")?;
+    // "see [@lib.rs](src/lib.rs) "
+    assert!(desktop.shows("26 characters"));
+    assert!(desktop.shows("No messages yet."));
+    assert!(!desktop.shows("Dismiss file list"));
+    assert!(!desktop.shows("secret contents"));
+    assert!(desktop.focused()?);
+
+    // The caret is at the end, so the next `@` there opens the list.
+    desktop.type_into("Message", "@")?;
+    wait_for(&mut desktop, "Mention src/lib.rs")?;
+    Ok(())
+}
+
+#[test]
+fn escape_keeps_the_file_list_away_until_another_mention() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = new_chat(directory.path(), directory.path().to_owned())?;
+
+    desktop.type_into("Message", "@")?;
+    assert!(desktop.shows("Dismiss file list"));
+    desktop.press("Escape")?;
+    assert!(!desktop.shows("Dismiss file list"));
+    desktop.type_into("Message", "li")?;
+    assert!(!desktop.shows("Dismiss file list"));
+    desktop.type_into("Message", " @")?;
+    assert!(desktop.shows("Dismiss file list"));
+
+    // The same place opens again once its `@` was deleted.
+    desktop.press("Ctrl+A")?;
+    desktop.press("Backspace")?;
+    desktop.type_into("Message", "@")?;
+    assert!(desktop.shows("Dismiss file list"));
+    Ok(())
+}
+
+#[test]
+fn the_count_follows_the_draft_and_expanding_keeps_the_keyboard() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = new_chat(directory.path(), directory.path().to_owned())?;
     assert!(!desktop.shows("character"));
 
     desktop.type_into("Message", "héllo")?;

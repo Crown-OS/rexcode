@@ -1,6 +1,7 @@
 //! The transcript and composer of the selected chat.
 
 mod composer;
+pub(super) mod file_mentions;
 mod find;
 mod mentions;
 pub(super) mod scroll;

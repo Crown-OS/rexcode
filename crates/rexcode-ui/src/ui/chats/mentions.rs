@@ -7,6 +7,7 @@ use rexcode_protocol::ConversationId;
 
 use super::super::theme::tone;
 use super::super::{App, Signals};
+use super::composer::focus;
 use crate::model::{Reference, compose_message};
 
 /// Add stable identities to otherwise indistinguishable choices. These
@@ -58,8 +59,8 @@ pub(super) fn cards(app: App, references: Vec<Reference>) -> impl View {
 }
 
 /// The chips of the draft of `target`, with the text they add to the message.
-/// `field` gets the keyboard back after a change.
-pub(super) fn chips(app: App, target: ConversationId, field: NodeId) -> impl View {
+/// The draft in `field` gets the keyboard back after a change.
+pub(super) fn chips(app: App, target: ConversationId, field: Store<Option<NodeId>>) -> impl View {
     let ui = app.ui;
     keyed(
         move |rt| ui.chrome.with(rt, |c| c.attached.clone()),
@@ -83,7 +84,7 @@ pub(super) fn chips(app: App, target: ConversationId, field: NodeId) -> impl Vie
                             .on_click(move |cx, event| {
                                 event.stop_propagation();
                                 remove.act(cx, |controller| controller.detach(target, id));
-                                cx.request_focus(field);
+                                focus(cx, field);
                             }),
                     ))
                     .gap(2.0)
@@ -108,7 +109,7 @@ pub(super) fn chips(app: App, target: ConversationId, field: NodeId) -> impl Vie
 }
 
 /// A button that lists the other chats, to attach one to `target`.
-pub(super) fn picker(app: App, target: ConversationId, field: NodeId) -> impl View {
+pub(super) fn picker(app: App, target: ConversationId, field: Store<Option<NodeId>>) -> impl View {
     component(move |cx| {
         let ui = app.ui;
         // What is on offer while the list is open.
@@ -162,7 +163,7 @@ pub(super) fn picker(app: App, target: ConversationId, field: NodeId) -> impl Vi
                                         event.stop_propagation();
                                         app.act(cx, |controller| controller.attach(target, id));
                                         offered.set(cx, None);
-                                        cx.request_focus(field);
+                                        focus(cx, field);
                                     })
                             })
                             .collect();

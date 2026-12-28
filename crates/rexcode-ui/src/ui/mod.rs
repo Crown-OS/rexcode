@@ -85,6 +85,8 @@ struct App {
     toasts: toasts::Hook,
     /// When each chat was last seen to change.
     ages: ages::Tracker,
+    /// The file lists put away, by chat.
+    mentions: chats::file_mentions::Memory,
 }
 
 fn set<T: PartialEq + 'static>(runtime: &mut Runtime, signal: Signal<T>, value: T) {
@@ -241,6 +243,7 @@ where
             saved_tabs: Default::default(),
             toasts: toasts::Hook::new(cx),
             ages: Default::default(),
+            mentions: Default::default(),
         };
         let closing = app.clone();
         cx.on_close_requested(move |cx, event| {
