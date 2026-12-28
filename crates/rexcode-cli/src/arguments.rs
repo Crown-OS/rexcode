@@ -4,7 +4,7 @@ use anyhow::{Context, bail, ensure};
 use rexcode_protocol::{CommandId, ConversationId, Sequence};
 
 pub const USAGE: &str = "usage:
-  rexcode-cli create [--command-id ID] TITLE
+  rexcode-cli create [--command-id ID] [--provider NAME [--model ID]] TITLE
   rexcode-cli send [--command-id ID] CONVERSATION TEXT
   rexcode-cli replay CONVERSATION [AFTER]
 
@@ -16,6 +16,7 @@ pub enum Invocation {
     Create {
         command_id: Option<CommandId>,
         title: String,
+        binding: Option<rexcode_protocol::ModelBinding>,
     },
     Send {
         command_id: Option<CommandId>,
@@ -33,10 +34,37 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> anyhow::Result<Invo
     let mut arguments = arguments.into_iter();
     let action = arguments.next().context(USAGE)?;
     let mut command_id = None;
+    let mut provider = None;
+    let mut model = None;
     let mut positionals = Vec::new();
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--" => positionals.extend(arguments.by_ref()),
+            "--provider" if action == "create" => {
+                ensure!(provider.is_none(), "--provider given twice");
+                let name = arguments.next().context("--provider needs a value")?;
+                ensure!(
+                    matches!(name.as_str(), "claude" | "codex" | "mock" | "acp"),
+                    "unknown provider"
+                );
+                provider = Some(name);
+            }
+            "--model" if action == "create" => {
+                ensure!(model.is_none(), "--model given twice");
+                let name = arguments.next().context("--model needs a value")?;
+                ensure!(
+                    name.len() <= 128
+                        && name
+                            .as_bytes()
+                            .first()
+                            .is_some_and(u8::is_ascii_alphanumeric)
+                        && name
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b)),
+                    "invalid model name"
+                );
+                model = Some(name);
+            }
             "--command-id" => {
                 ensure!(command_id.is_none(), "--command-id given twice");
                 let value = arguments.next().context("--command-id needs a value")?;
@@ -52,8 +80,16 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> anyhow::Result<Invo
     let second = positionals.next();
     ensure!(positionals.next().is_none(), "too many arguments\n{USAGE}");
 
+    ensure!(
+        model.is_none() || matches!(provider.as_deref(), Some("claude" | "codex")),
+        "--model needs --provider claude or codex"
+    );
     match (action.as_str(), first, second) {
-        ("create", Some(title), None) => Ok(Invocation::Create { command_id, title }),
+        ("create", Some(title), None) => Ok(Invocation::Create {
+            command_id,
+            title,
+            binding: provider.map(|provider| rexcode_protocol::ModelBinding { provider, model }),
+        }),
         ("send", Some(conversation), Some(text)) => Ok(Invocation::Send {
             command_id,
             conversation: parse_conversation(&conversation)?,
@@ -126,9 +162,41 @@ mod tests {
             parse_words(&["create", "--", "--title"])?,
             Invocation::Create {
                 command_id: None,
+                binding: None,
                 title: "--title".into()
             }
         );
+        Ok(())
+    }
+
+    #[test]
+    fn provider_and_model_are_only_valid_at_creation() -> anyhow::Result<()> {
+        let parsed = parse_words(&[
+            "create",
+            "--provider",
+            "claude",
+            "--model",
+            "sonnet",
+            "example",
+        ])?;
+        assert!(
+            matches!(parsed, Invocation::Create{binding:Some(binding),..} if binding.provider=="claude" && binding.model.as_deref()==Some("sonnet"))
+        );
+        for args in [
+            &["create", "--model", "id", "title"][..],
+            &["create", "--provider", "mock", "--model", "id", "title"],
+            &[
+                "create",
+                "--provider",
+                "claude",
+                "--model",
+                "--help",
+                "title",
+            ],
+            &["send", ID, "--provider", "codex", "text"],
+        ] {
+            assert!(parse_words(args).is_err());
+        }
         Ok(())
     }
 

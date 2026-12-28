@@ -37,11 +37,18 @@ fn run() -> anyhow::Result<ExitCode> {
 /// IDs are reported before sending so that a failed attempt can be retried.
 fn build(invocation: Invocation) -> anyhow::Result<Request> {
     match invocation {
-        Invocation::Create { command_id, title } => {
+        Invocation::Create {
+            command_id,
+            title,
+            binding,
+        } => {
             let command = command_id.map_or_else(request::new_command_id, Ok)?;
             let conversation = request::created_conversation(command)?;
             eprintln!("command_id={command} conversation_id={conversation}");
-            request::create_conversation(command, title)
+            match binding {
+                Some(binding) => request::create_bound_conversation(command, title, binding),
+                None => request::create_conversation(command, title),
+            }
         }
         Invocation::Send {
             command_id,
