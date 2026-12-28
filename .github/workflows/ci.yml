@@ -19,3 +19,33 @@ jobs:
           python3 -m unittest discover -s packaging/tests -v
           python3 packaging/package.py headless --debug
           python3 packaging/smoke.py target/packages/rexcode-headless-*-debug.tar.gz
+
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CROWN_CONFIG_DIR: /tmp/rexcode-desktop-ci
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: rexcode
+          persist-credentials: false
+      - run: rexcode/scripts/toolkit.sh --desktop
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config cmake nasm libclang-dev libwayland-dev wayland-protocols \
+            libxkbcommon-dev libvulkan-dev libegl1-mesa-dev libgbm-dev libfontconfig-dev \
+            libfreetype-dev libdbus-1-dev libbluetooth-dev libxcb1-dev libx11-dev libpipewire-0.3-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rexcode/crates/rexcode-ui/target
+          key: desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rexcode/crates/rexcode-ui/Cargo.lock', 'rexcode/rust-toolchain.toml', 'rexcode/scripts/toolkit.sh', 'rexcode/crownui.lock') }}
+      - name: Build and test CrownUI desktop
+        working-directory: rexcode
+        run: scripts/check-desktop.sh
