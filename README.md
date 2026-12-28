@@ -64,13 +64,11 @@ See the [capture comparison guide](crates/rexcode-test/README.md) for visual and
 ## Workbench and peers
 
 The desktop **Files** view opens the current project and checks for edits on
-disk before saving. Use [rexcode-workspace](crates/rexcode-workspace/README.md)
+disk before saving. You can opt in to autosave. The Changes view compares tracked files with local or remote-tracking branch tips. Use [rexcode-workspace](crates/rexcode-workspace/README.md)
 for watches, search and previews. `rexcode-git status` shows repository state.
 Use `rexcode-git diff staged` to inspect a proposed commit.
 
 [Terminal sessions](crates/rexcode-terminal/README.md) use a separate local
-socket. The [optional network service](crates/rexcode-network/README.md)
+socket. Run `rexcode-terminal serve` in your session to use the desktop Terminal page. The [optional network service](crates/rexcode-network/README.md)
 requires explicit certificates and project grants. Validation so far used
 loopback. Remote access covers chat creation, prompts and replay only.
-
-In Appearance, **Hide reply emails** masks recognized email addresses in assistant replies. Select a switch to reveal an address. This display preference leaves stored content, search and provider traffic unchanged. Partial addresses may appear during streaming.

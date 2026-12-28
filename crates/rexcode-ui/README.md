@@ -20,21 +20,40 @@ Use **New chat** to start a conversation. Filter the sidebar by title or
 choose **Show archived** to restore a chat. Archiving only hides a chat
 locally. It leaves the conversation and any running turn on the daemon.
 Use **Move draft** in one chat and **Insert draft** in another to append
-after the destination text.
+after the destination text. Use **Attach chat** to append a title and ID
+without sending the other transcript. In the main composer, type `@` and
+part of a filename to insert a link. The picker scans project filenames
+on a worker, skips symlinks, and can include files ignored by Git.
+Selecting a file sends nothing. Check the path in your draft before sending.
+
+Draft text and attached chat references are saved locally as plain text
+in `ui-conversations.drafts` with mode 0600. The writer batches edits for
+500 ms of quiet time or two seconds of continuous typing. A crash can
+lose recent edits. Failed sends keep the draft. Opening the same chat in
+two windows can cause a later save to replace the other window’s text.
 
 Choose **Split** beside another chat to add it to the workspace. The grid
 holds up to six chats. Each pane has its own input, send and interrupt
-actions. **Main** exchanges it with the primary pane. Use **Running** to
+actions. Drag dividers to adjust sizes or focus a divider and press the
+arrow keys. Home restores even sizing. **Jump to latest** returns to the
+bottom of one chat. **Main** exchanges it with the primary pane. Use **Running** to
 find a working chat or interrupt its turn without switching chats.
 
-The desktop remembers open chat tabs and the active chat. It still starts
+The desktop remembers open tabs, the active chat and its split layout. It still starts
 on Dashboard. **Appearance** stores theme, accent and text weight for the
-next launch. These files live alongside the conversation list.
+next launch. **Hide reply emails** masks recognized email addresses in
+assistant replies only. Partial addresses may appear while streaming.
+Search, stored content and provider traffic remain unchanged.
+
+The sidebar shows elapsed time for changes observed locally. Unknown
+times stay blank. Background turn notifications can be dismissed or
+disabled for this window.
 
 ## Keyboard
 
 | Shortcut | Action |
 | --- | --- |
+| Ctrl+1 through Ctrl+9 | Open the corresponding sidebar chat after filtering and folding |
 | Ctrl+B | Hide or show the sidebar |
 | Ctrl+K | Search screens and chat titles |
 | Ctrl+F | Find text in the main transcript |
@@ -54,6 +73,10 @@ Ctrl+Enter works in both modes. The file editor always uses Enter for new lines.
 
 Unsaved edits are kept while you switch views, and closing the window prompts you to save or discard them.
 
+**Autosave** starts off. When enabled, it waits for a second of quiet
+after editing, uses the manual save revision check and stops on conflict.
+**Hide Dotfiles** filters the listing.
+
 The files worker checks the open file and directory every 400 ms. It
 reloads clean text and keeps local edits on conflict. If the file changes
 again after a conflict, **Overwrite** checks the revision again.
@@ -61,17 +84,31 @@ again after a conflict, **Overwrite** checks the revision again.
 Choose **Show Changes** to inspect staged, unstaged and untracked files in
 a Git project. **Refresh changes** rereads the status and selected diff.
 The unified preview shows at most 512 KiB, 5,000 lines and 1,000 characters
-per line. **Show Files** returns to the editor.
+per line. **Show Branches** lists local and remote-tracking branches.
+Select one to compare its commit with tracked files under the project
+directory. Use **Refresh comparison** after editing. **Show Files** returns to the editor.
 
 ## Rich replies
 
 Assistant replies support Markdown headings, lists, fenced code and
-scrollable tables. HTML stays literal. A fenced block named `chart` can
+scrollable tables. Project file links appear below the reply and open the
+editor without selecting a line. Navigation scans up to 128 KiB and
+1,024 candidate markers and offers up to 32 links. HTML stays literal. A fenced block named `chart` can
 display a JSON line or bar chart. Invalid chart data stays visible as code.
 
 ```chart
 {"type":"bar","x":["Jan","Feb"],"series":[{"name":"Build","values":[42,38]}]}
 ```
+
+## Terminal
+
+Start `rexcode-terminal serve` as your user. Opening **Terminal** alone
+starts no program. **Start shell** uses the desktop working directory.
+**Find sessions** lists sessions for reconnection. Ctrl+] detaches and
+leaves the process running. **End session** removes the session. Use
+Shift+PageUp or Shift+PageDown for scrollback and Ctrl+Shift+V to paste.
+The desktop displays plain text. It omits terminal colors, mouse reporting,
+selection and IME composition. Desktop shortcuts take precedence.
 
 ## Run file
 
@@ -92,7 +129,7 @@ Ctrl+Enter sends. **Retry** resends a command that got no receipt, unchanged. A 
 
 ## Limits
 
-- An unacknowledged submission is retried only within the running app. The draft transfer slot survives restart. Save file edits before exiting. Ordinary unsent chat drafts are temporary.
+- An unacknowledged submission is retried only within the running app. The draft transfer slot survives restart. Save file edits before exiting.
 - A turn that fails after its message was added has no retry button.
 - Failure notices are built from events, so those folded into a snapshot are not shown.
 - One thread serves all requests. A stalled request delays the others for up to 30 seconds.
