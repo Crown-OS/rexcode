@@ -84,6 +84,22 @@ Run `python3 scripts/reference-cases.py > /tmp/rexcode-cases.csv` with the pinne
 checkout beside Rexcode. The index records each included test declaration by
 source path, Git blob and line number. It lists the associated Rust test from
 `check-behavior.py` where one exists. Duplicate or ambiguous pairings fail the
-export. A template can generate multiple runtime cases. Inspect those cases
-separately. The index records associations only. Use the behavior runner and
-paired capture reviews for results.
+export.
+
+For one row per case, run
+`python3 scripts/reference-cases.py --expand > /tmp/rexcode-expanded.csv`.
+The eight templates at this revision produce 24 cases. Together with the
+1,283 literal names, that gives 1,307 cases. The extra columns record loop
+values and branch conditions as JSON. Expansion uses a reviewed table keyed
+by the file, Git blob and line. A changed or unknown template stops the
+export. When updating the pin, check the loop values against the new source
+and run `python3 scripts/tests/test_reference_cases.py`.
+
+The index records associations only. Use the behavior runner and paired
+capture reviews for results.
+
+The zgx test filter uses substrings. For example, the hand-scrolled
+transcript case ending in “a reply landed” also selects the longer case
+ending in “a reply landed and it opens with its newest rows first”. Count
+those as two distinct cases even when the longer one runs twice. The
+single-case behavior runner rejects a filter that matches both.
