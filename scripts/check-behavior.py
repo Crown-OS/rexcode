@@ -14,6 +14,7 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("the tabs hold what they say, with their counts, and the search finds by name", "search_narrows_by_name_and_deleting_asks_first"),
     ("Notifications says when this computer's banner settings can't be read, and holds its switches", "switches_persist_across_launches"),
     ("long dropdown: a long list builds only", "saved_model_keys_wrap_to_the_last_of_thousands_and_choose_it"),
     ("long dropdown: the keys round", "saved_model_keys_wrap_to_the_last_of_thousands_and_choose_it"),

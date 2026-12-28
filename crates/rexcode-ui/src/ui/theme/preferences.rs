@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context;
 use rexcode_cli::paths;
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
 
 const FILE_NAME: &str = "ui-appearance.json";
 
@@ -143,6 +144,9 @@ pub struct Preferences {
     pub sounds_off: bool,
     #[serde(default)]
     pub completion_sound_off: bool,
+    /// Named themes, oldest first.
+    #[serde(default, deserialize_with = "saved_themes")]
+    pub themes: Vec<SavedTheme>,
 }
 
 /// The notification choices within [`Preferences`].
@@ -167,6 +171,29 @@ impl Alerts {
         preferences.sounds_off = !self.sounds;
         preferences.completion_sound_off = !self.completion_sound;
     }
+}
+
+/// The most themes the library keeps.
+pub(super) const MAX_SAVED_THEMES: usize = 32;
+
+/// The appearance values of a theme, under the name the user gave it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedTheme {
+    pub name: String,
+    pub appearance: Appearance,
+    pub accent: Option<Accent>,
+    pub text_weight: TextWeight,
+}
+
+fn saved_themes<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<SavedTheme>, D::Error> {
+    let themes = Vec::<SavedTheme>::deserialize(deserializer)?;
+    let named = |theme: &SavedTheme| {
+        super::templates::checked_name(&theme.name).is_ok_and(|name| name == theme.name)
+    };
+    if themes.len() > MAX_SAVED_THEMES || !themes.iter().all(named) {
+        return Err(D::Error::custom("invalid theme library"));
+    }
+    Ok(themes)
 }
 
 /// Where preferences are kept, and whether "System" reads the desktop's setting.

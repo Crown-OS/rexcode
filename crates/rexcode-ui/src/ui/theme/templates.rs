@@ -1,6 +1,8 @@
 //! Theme templates: a few appearance values in a small local JSON file that
 //! can be exported, previewed, applied and undone. A template is only data.
 
+mod library;
+
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -71,7 +73,7 @@ pub(super) struct Undo {
 }
 
 /// A trimmed name that is short and cannot disguise the text around it.
-fn checked_name(name: &str) -> anyhow::Result<&str> {
+pub(super) fn checked_name(name: &str) -> anyhow::Result<&str> {
     let name = name.trim();
     let hidden = |c: char| {
         c.is_control()
@@ -172,6 +174,23 @@ fn swatches(look: Look, values: Values, scheme: ColorScheme) -> impl View {
     ))
 }
 
+/// Wears `values`, remembering what they replaced, and says what happened.
+fn apply(cx: &mut Cx, settings: &Settings, name: &str, values: Values) -> String {
+    let before = settings.current(cx, Values::of);
+    if before == values {
+        return format!("{name} is already in use");
+    }
+    settings.change(cx, |p| values.write(p));
+    settings.undo.set(
+        cx,
+        Some(Undo {
+            before,
+            after: values,
+        }),
+    );
+    format!("Applied {name}")
+}
+
 /// The values "Apply template" will use, drawn from the held [`Theme`] rather
 /// than the file, which may have changed since it was read.
 fn preview(
@@ -203,20 +222,7 @@ fn preview(
         );
         let name = theme.name.clone();
         let apply = move |cx: &mut Cx| {
-            let before = settings.current(cx, Values::of);
-            let message = if before == values {
-                format!("{name} is already in use")
-            } else {
-                settings.change(cx, |p| values.write(p));
-                settings.undo.set(
-                    cx,
-                    Some(Undo {
-                        before,
-                        after: values,
-                    }),
-                );
-                format!("Applied {name}")
-            };
+            let message = apply(cx, &settings, &name, values);
             notice.set(cx, message);
             staged.set(cx, None);
         };
@@ -299,6 +305,7 @@ pub(super) fn section(settings: &Settings) -> impl View + use<> {
             }
         };
 
+        let library = library::section(&settings, name, notice);
         let shown = keyed(
             move |rt| staged.get(rt),
             move |_, theme| match theme {
@@ -333,6 +340,7 @@ pub(super) fn section(settings: &Settings) -> impl View + use<> {
             text(bind(move |rt| notice.get(rt)))
                 .text_size(11.0)
                 .text_color(tone(look, |p| p.muted)),
+            library,
         ))
         .items_stretch()
         .gap(4.0)

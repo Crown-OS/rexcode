@@ -273,7 +273,7 @@ apps/zgx/ui/tests/streaming_veil.test.luau,814fdf92c45d643d30c67b40e5d947bf44c16
 apps/zgx/ui/tests/templates_consent.test.luau,74180abad0db4772ce4418e0c30147e32a71ad8d,pending,,
 apps/zgx/ui/tests/templates_in_place.test.luau,8bbd2f5439e845c00576dc63c996972af320895f,pending,,
 apps/zgx/ui/tests/templates_previews.test.luau,487ddef26e5c44e4d1178b16d26762d69c126892,mapped,swatch preview,the_previewed_values_are_applied_and_can_be_undone checks applying local data after preview. Palette comparison pending.
-apps/zgx/ui/tests/themes_in_place.test.luau,af3e6183b13013e20f8bd4d4fa9176fd6e426eb6,pending,,
+apps/zgx/ui/tests/themes_in_place.test.luau,af3e6183b13013e20f8bd4d4fa9176fd6e426eb6,mapped,local theme library,"search_narrows_by_name_and_deleting_asks_first and relaunch tests cover search, applying, undo and removal. Scheme-specific overrides, VS Code imports and visual comparison remain."
 apps/zgx/ui/tests/thought_fold_motion.test.luau,b45875e3d3be2d926a710e95765db50a7a0a32c6,pending,,
 apps/zgx/ui/tests/time_ago.test.luau,58359079593e9c67fcd39c09ec3d1efb5d6554e2,mapped,sidebar activity times,"tests/ages.rs tests observed times, units and restart. Unknown history is undated."
 apps/zgx/ui/tests/toasts.test.luau,96d507182bb710477cc8cf02f7db035b9ce898f3,mapped,picture clipboard feedback,"opens_moves_copies_and_closes_the_gallery covers thumbnail keyboard copy, lightbox, dismissal and timeout. Pointer and overlay geometry still need paired verification."
