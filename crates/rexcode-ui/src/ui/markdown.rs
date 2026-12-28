@@ -101,6 +101,8 @@ pub(super) struct Document {
     source: String,
     /// Where the last line of `source` begins.
     line_start: usize,
+    /// Cache the delimiter scan so a streamed paragraph need only inspect new bytes.
+    line_has_math: bool,
     blocks: Vec<Parsed>,
     /// Grouped tables by the index of their first row, with their row count.
     /// An unchanged table is handed out again instead of copying its cells.
@@ -144,8 +146,9 @@ impl Document {
     pub(super) fn update(&mut self, text: &str) -> bool {
         let Some(added) = text.strip_prefix(self.source.as_str()) else {
             self.source.clear();
-            self.source.push_str(text);
-            self.line_start = text.rfind('\n').map_or(0, |end| end + 1);
+            self.line_start = 0;
+            self.line_has_math = false;
+            self.push_source(text);
             self.blocks.clear();
             self.tables.clear();
             parse(&self.source, 0, State::Normal, &mut self.blocks);
@@ -195,6 +198,10 @@ impl Document {
     fn push_source(&mut self, added: &str) {
         if let Some(end) = added.rfind('\n') {
             self.line_start = self.source.len() + end + 1;
+            self.line_has_math = added[end + 1..].contains("$$");
+        } else if !self.line_has_math {
+            self.line_has_math =
+                (self.source.ends_with('$') && added.starts_with('$')) || added.contains("$$");
         }
         self.source.push_str(added);
     }
@@ -225,7 +232,7 @@ impl Document {
             // Dollars can split a line around display math, and what follows
             // the formula is then read on its own.
             Block::Paragraph { .. } => {
-                !added.contains(['|', '$']) && settled(line) && !line.contains("$$")
+                !added.contains(['|', '$']) && settled(line) && !self.line_has_math
             }
             Block::Code { .. } => {
                 let fence = match last.state {
@@ -1377,6 +1384,24 @@ mod tests {
             let elapsed = began.elapsed();
             println!("{name}: {} bytes in {elapsed:?}", source.len());
             assert_eq!(held.len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_math_delimiter_split_across_updates_only_affects_its_line() {
+        let mut doc = Document::default();
+        for (input, expected) in [
+            ("text $", false),
+            ("text $$", true),
+            ("text $$x$$ tail", true),
+            ("text $$x$$ tail\nplain", false),
+            ("text $$x$$ tail\nplain\n$$a$$", true),
+            ("replacement", false),
+            ("$$new$$", true),
+            ("", false),
+        ] {
+            doc.update(input);
+            assert_eq!(doc.line_has_math, expected, "{input:?}");
         }
     }
 
