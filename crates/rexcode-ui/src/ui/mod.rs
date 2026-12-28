@@ -19,6 +19,7 @@ mod private;
 pub mod projects;
 mod queue;
 mod running;
+mod shortcuts;
 mod sidebar_activity;
 mod sidebar_layout;
 mod sidebar_sort;
@@ -75,6 +76,8 @@ struct Signals {
     panes: splits::Panes,
     /// The sidebar chats that have a Ctrl+digit.
     jumps: sidebar_activity::Jumps,
+    /// What the navigation shortcuts move through.
+    keys: shortcuts::Keys,
     /// The terminal panel beside the chats.
     dock: terminal_dock::Dock,
     /// The order of the sidebar chats.
@@ -248,6 +251,7 @@ where
             running_open: cx.signal(false),
             panes: splits::Panes::new(cx),
             jumps: sidebar_activity::Jumps::new(cx),
+            keys: shortcuts::Keys::new(cx),
             dock: terminal_dock::Dock::new(cx, dock_path),
             sort: cx.signal(Default::default()),
             draft: cx.signal(String::new()),
@@ -404,6 +408,7 @@ fn window(app: App, settings: Settings) -> impl View {
                 palette::view(app.clone()),
                 running::toggle(ui),
                 terminal_dock::toggle(app.clone()),
+                shortcuts::view(app.clone()),
                 window_controls(),
             ))
             .items_center()
@@ -417,18 +422,21 @@ fn window(app: App, settings: Settings) -> impl View {
             running::panel(app.clone()),
             terminal_dock::beside(
                 app.clone(),
-                keyed(move |rt| ui.chrome.with(rt, |c| c.screen), {
-                    let app = app.clone();
-                    move |_, screen| match screen {
-                        Screen::Dashboard => dashboard::view(app.clone()).boxed(),
-                        Screen::Chats => splits::view(app.clone()).boxed(),
-                        Screen::Files => files::view(app.clone()).boxed(),
-                        Screen::Terminal => terminal::view(app.clone(), true).boxed(),
-                        Screen::Mcp => mcp::view(app.clone()).boxed(),
-                    }
-                })
-                .flex_1()
-                .min_h(0.0),
+                shortcuts::page(
+                    app.clone(),
+                    keyed(move |rt| ui.chrome.with(rt, |c| c.screen), {
+                        let app = app.clone();
+                        move |_, screen| match screen {
+                            Screen::Dashboard => dashboard::view(app.clone()).boxed(),
+                            Screen::Chats => splits::view(app.clone()).boxed(),
+                            Screen::Files => files::view(app.clone()).boxed(),
+                            Screen::Terminal => terminal::view(app.clone(), true).boxed(),
+                            Screen::Mcp => mcp::view(app.clone()).boxed(),
+                        }
+                    })
+                    .flex_1()
+                    .min_h(0.0),
+                ),
             ),
             notices,
         ))
@@ -471,6 +479,7 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
         };
         let submit = create.clone();
         let sorted = sidebar_sort::sorted(cx, &app, shown);
+        ui.keys.follow(cx, sorted);
         let list = sidebar_activity::list(cx, app.clone(), sorted, query);
         let sorting = sidebar_sort::controls(&app);
 

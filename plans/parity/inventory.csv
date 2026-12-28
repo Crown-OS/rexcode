@@ -171,7 +171,7 @@ apps/zgx/ui/tests/glass_tint.test.luau,0379b40155e07ae2fa8e2099f7ad41520dca3528,
 apps/zgx/ui/tests/hover_lane.test.luau,6499997e368e02280a9cbf7ad7cf9b2e2839bee3,pending,,
 apps/zgx/ui/tests/invite_in_place.test.luau,ced8b9cfc114a40f6dd2e5a95b543d22f2562554,pending,,
 apps/zgx/ui/tests/keep_running.test.luau,94542f06c511ea6d020468ddc8e4f767c15bc2b7,pending,,
-apps/zgx/ui/tests/keys.test.luau,346fd49f98f1abb11e716c861b9625292d4131bd,pending,,
+apps/zgx/ui/tests/keys.test.luau,346fd49f98f1abb11e716c861b9625292d4131bd,mapped,keyboard reference,ui/shortcuts.rs f1_shows_and_hides_the_cheat_sheet. Custom binding support pending.
 apps/zgx/ui/tests/lanes_in_place.test.luau,626fafc91d2db7fcca55e9eaf4a0c11d927149fc,mapped,side chat transcript and input,two_panes_stream_send_and_interrupt_independently covers switch and retained drafts. Subagent lanes pending.
 apps/zgx/ui/tests/language.test.luau,ceb3d2f0d894f3bb9e34f37cb95aab11293cdfbd,pending,,
 apps/zgx/ui/tests/launch_keys.test.luau,aac3dfae1ee46357eea817474d6fb30b1bc9b406,pending,,
@@ -241,7 +241,7 @@ apps/zgx/ui/tests/settings_devices_projects.test.luau,070e25f33a237c47e35d65ec12
 apps/zgx/ui/tests/settings_in_place.test.luau,8da5717c627c5577f8c0e6351e89b237c0023b25,pending,,
 apps/zgx/ui/tests/settings_mcp.test.luau,fd38d1c15a9bcf1905b40ddfc7fed6ecd06991f3,mapped,add and disable servers,tests/mcp.rs the_page_adds_disables_and_removes_a_server and discovery_requires_enabled_server_and_never_calls_tools. Agent integration pending.
 apps/zgx/ui/tests/shell_in_place.test.luau,565df5fcd059e773d86826a5789056d378671b8c,pending,,
-apps/zgx/ui/tests/shell_keyboard.test.luau,fa529b5fd888f188551cf0c0680ead4ea83380b4,pending,,
+apps/zgx/ui/tests/shell_keyboard.test.luau,fa529b5fd888f188551cf0c0680ead4ea83380b4,mapped,screen focus,alt_digits_open_screens_and_leave_the_keyboard_in_the_page. Full shell traversal pending.
 apps/zgx/ui/tests/shell_relaunch.test.luau,028fa79736d88fad5a8adc147305746afcd7a802,mapped,restore active chat,tab_order_and_active_chat_survive_restarts restores local tabs. The Dashboard remains the default start screen.
 apps/zgx/ui/tests/shell_reload.test.luau,197520d6ad3a9e8c4b115514fac667891f708474,pending,,
 apps/zgx/ui/tests/shell_route_history.test.luau,1736c9ce54a1f383450e0951fcdfb2312d788495,mapped,line 4,back_reaches_the_start_after_more_than_a_hundred_moves covers 120 moves. Paired input checks pending.
