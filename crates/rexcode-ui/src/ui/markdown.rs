@@ -19,6 +19,7 @@ use crownui::ext::{Kind, NodeId};
 use crownui::prelude::*;
 
 use super::theme::tone;
+use super::theme::typography::{code_font, sized};
 use crate::present::Entry;
 
 /// The most lines one code or paragraph block holds.
@@ -831,12 +832,12 @@ fn block_view(
         }
         Shape::Heading(level) => vstack(mounted(
             text(content(row, body))
-                .text_size(match level {
+                .text_size(sized(match level {
                     1 => 22.0,
                     2 => 19.0,
                     3 => 17.0,
                     _ => 15.0,
-                })
+                }))
                 .font_bold(),
             hooked(0),
         ))
@@ -867,7 +868,7 @@ fn block_view(
                     Block::Code { language, .. } => Some(language),
                     _ => None,
                 }))
-                .text_size(11.0)
+                .text_size(sized(11.0))
                 .text_color(tone(scheme, |p| p.muted));
                 mounted(label, hooked(LANGUAGE))
             });
@@ -875,8 +876,8 @@ fn block_view(
                 label,
                 mounted(
                     text(content(row, body))
-                        .font_family("monospace")
-                        .text_size(13.0),
+                        .modifier(code_font())
+                        .text_size(sized(13.0)),
                     hooked(0),
                 ),
             ))

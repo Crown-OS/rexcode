@@ -6,6 +6,7 @@ use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
 use super::super::theme::tone;
+use super::super::theme::typography::sized;
 use super::super::{App, Signals};
 use super::composer::focus;
 use crate::model::{Reference, compose_message};
@@ -34,7 +35,7 @@ fn link(app: App, reference: &Reference, action: &str) -> impl View + use<> {
     let id = reference.id;
     button(reference.title.clone())
         .label(format!("{action} {}", reference.title))
-        .text_size(12.0)
+        .text_size(sized(12.0))
         .bg(tone(ui.scheme, |p| p.raised))
         .disabled(bind(move |rt| !listed(ui, rt, id)))
         .when_disabled(|style| style.opacity(0.45))
@@ -77,7 +78,7 @@ pub(super) fn chips(app: App, target: ConversationId, field: Store<Option<NodeId
                         link(app.clone(), reference, "Open attached chat"),
                         button("×")
                             .label(format!("Remove attached chat {}", reference.title))
-                            .text_size(12.0)
+                            .text_size(sized(12.0))
                             .bg(tone(ui.scheme, |p| p.raised))
                             .disabled(bind(move |rt| ui.chrome.with(rt, |c| c.sending)))
                             .when_disabled(|style| style.opacity(0.45))
@@ -97,7 +98,7 @@ pub(super) fn chips(app: App, target: ConversationId, field: Store<Option<NodeId
             vstack((
                 hstack(chips).flex_row().flex_wrap().gap(6.0),
                 text(preview)
-                    .text_size(11.0)
+                    .text_size(sized(11.0))
                     .text_color(tone(ui.scheme, |p| p.muted)),
             ))
             .items_stretch()
@@ -209,7 +210,7 @@ pub(super) fn picker(app: App, target: ConversationId, field: Store<Option<NodeI
             panel,
             button("Attach chat")
                 .self_start()
-                .text_size(12.0)
+                .text_size(sized(12.0))
                 .bg(tone(ui.scheme, |p| p.raised))
                 .disabled(bind(move |rt| ui.chrome.with(rt, |c| c.sending)))
                 .when_disabled(|style| style.opacity(0.45))

@@ -7,6 +7,7 @@ mod panes;
 use crownui::prelude::*;
 
 use self::panes::{GAP, Measured, Panes, TREE_WIDTH};
+use super::theme::typography::sized;
 use super::theme::{self, tone};
 use super::{App, accented, set};
 use crate::files::{FileRow, Files};
@@ -198,7 +199,7 @@ fn browser(app: App, local: Local) -> impl View {
         text(bind(move |rt| {
             ui.chrome.with(rt, |c| format!("./{}", c.files.directory))
         }))
-        .text_size(12.0)
+        .text_size(sized(12.0))
         .truncate(),
         text(bind(move |rt| {
             let unmatched = rows.with(rt, Vec::is_empty) && !ui.files.with(rt, Vec::is_empty);
@@ -210,7 +211,7 @@ fn browser(app: App, local: Local) -> impl View {
                 ui.chrome.with(rt, |c| c.files.listing_note.clone())
             }
         }))
-        .text_size(12.0)
+        .text_size(sized(12.0))
         .text_color(tone(ui.scheme, |p| p.muted)),
         list,
     ))
@@ -355,7 +356,7 @@ fn editor(app: App, local: Local) -> impl View {
                 }
             })
         }))
-        .text_size(12.0),
+        .text_size(sized(12.0)),
         close_question(app.clone()),
         confirmation(app.clone()),
         conflict(app.clone()),
@@ -445,6 +446,7 @@ fn contents(app: App, autosave: Signal<bool>) -> impl View {
             vstack((
                 text_area(ui.file_text, "Empty file")
                     .label("File contents")
+                    .text_size(sized(14.0))
                     .w_full()
                     .flex_1()
                     .min_h(0.0)
@@ -474,7 +476,7 @@ fn contents(app: App, autosave: Signal<bool>) -> impl View {
                     .on_submit(move |cx, _| act(&submit, cx, Files::save)),
                 hstack((
                     text("Ctrl+Enter saves")
-                        .text_size(12.0)
+                        .text_size(sized(12.0))
                         .text_color(tone(ui.scheme, |p| p.muted))
                         .truncate()
                         .min_w(0.0),

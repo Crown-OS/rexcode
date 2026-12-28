@@ -4,6 +4,7 @@
 //! Rows have one height, so that only those in view are mounted and a hunk can
 //! be scrolled to exactly. One horizontal offset applies to every mounted row.
 
+use crate::ui::theme::typography::{code_font, sized};
 use std::sync::Arc;
 
 use crownui::prelude::*;
@@ -277,10 +278,10 @@ pub(super) fn view(app: App, local: Local) -> impl View {
             ))
             .gap(8.0),
             text(bind(move |rt| summary(rt, local, pane)))
-                .text_size(12.0)
+                .text_size(sized(12.0))
                 .truncate(),
             text(bind(move |rt| local.diff_note.get(rt)))
-                .text_size(12.0)
+                .text_size(sized(12.0))
                 .text_color(tone(ui.scheme, |p| p.muted)),
             list,
         ))
@@ -363,8 +364,8 @@ fn hunk_button(scheme: Signal<Look>, pane: Pane, label: &'static str, forward: b
 
 fn code(scheme: Signal<Look>, content: Arc<str>) -> impl View {
     text(content.to_string())
-        .font_family("monospace")
-        .text_size(12.0)
+        .modifier(code_font())
+        .text_size(sized(12.0))
         .text_color(tone(scheme, |p| p.text))
         .truncate()
         .min_w(0.0)
@@ -372,8 +373,8 @@ fn code(scheme: Signal<Look>, content: Arc<str>) -> impl View {
 
 fn number(scheme: Signal<Look>, shown: String) -> impl View {
     text(shown)
-        .font_family("monospace")
-        .text_size(12.0)
+        .modifier(code_font())
+        .text_size(sized(12.0))
         .text_color(tone(scheme, |p| p.muted))
         .shrink(0.0)
 }
@@ -389,8 +390,8 @@ fn full_row(scheme: Signal<Look>, line: Line) -> impl View {
         number(scheme, numbers),
         code(scheme, line.text),
         text(line.context.to_string())
-            .font_family("monospace")
-            .text_size(12.0)
+            .modifier(code_font())
+            .text_size(sized(12.0))
             .text_color(tone(scheme, |p| p.muted))
             .truncate()
             .min_w(0.0),

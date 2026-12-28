@@ -7,6 +7,7 @@ use crownui::kit::dialog;
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
+use super::theme::typography::{self, Motion, sized};
 use super::theme::{self, tone};
 use super::{App, set};
 use crate::model::Screen;
@@ -54,6 +55,7 @@ pub(super) fn view(app: App) -> impl View {
         let open = cx.signal(false);
         let scheme = app.ui.scheme;
         let jumps = app.ui.jumps;
+        let motion = Motion::of(cx);
         hstack((
             button("Search  Ctrl+K")
                 .label("Search")
@@ -62,7 +64,7 @@ pub(super) fn view(app: App) -> impl View {
                 .on_click(move |cx, _| {
                     // The dialog takes the release of Ctrl.
                     jumps.release(cx);
-                    open.set(cx, true);
+                    motion.apply(cx, |cx| open.set(cx, true));
                 }),
             dialog(open, move || body(app.clone(), open)),
         ))
@@ -74,6 +76,7 @@ pub(super) fn view(app: App) -> impl View {
 fn body(app: App, open: Signal<bool>) -> impl View {
     component(move |cx| {
         let ui = app.ui;
+        let still = Motion::of(cx).reduced(cx);
         let query = cx.signal(String::new());
         let all = cx.signal(Vec::new());
         let results = cx.signal(Vec::<Destination>::new());
@@ -123,7 +126,7 @@ fn body(app: App, open: Signal<bool>) -> impl View {
         .scroll_handle(handle)
         .h(LIST_HEIGHT);
 
-        vstack((
+        let panel = vstack((
             text_field(query, "Search chats and screens")
                 .label("Search chats and screens")
                 .w_full()
@@ -141,7 +144,7 @@ fn body(app: App, open: Signal<bool>) -> impl View {
                     0 => "No results".to_owned(),
                     count => format!("{} of {count}", active.get(rt) + 1),
                 }))
-                .text_size(12.0)
+                .text_size(sized(12.0))
                 .text_color(tone(ui.scheme, |p| p.muted)),
                 spacer(),
                 button("Close")
@@ -171,6 +174,15 @@ fn body(app: App, open: Signal<bool>) -> impl View {
             set(cx, active, index);
             handle.ensure_visible(cx, index);
         })
+        // The dialog's card names its own font and size.
+        .modifier(typography::interface_font("Inter Variable"))
+        .text_size(sized(14.0));
+        // What is inside would otherwise inherit the card's spring.
+        if still {
+            panel.transition(Curve::linear(0))
+        } else {
+            panel
+        }
     })
 }
 

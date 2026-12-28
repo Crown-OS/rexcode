@@ -12,6 +12,7 @@ use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
 use super::theme::tone;
+use super::theme::typography::sized;
 use super::{App, chat_row, set};
 use crate::present::{ChatItem, WORKING};
 
@@ -231,7 +232,7 @@ fn fold_button(app: App, row: Signal<Row>, fold: Signal<bool>) -> impl View {
     vstack(
         button(bind(move |rt| row.with(rt, label)))
             .justify_start()
-            .text_size(12.0)
+            .text_size(sized(12.0))
             .bg(tone(scheme, |p| p.sidebar))
             .text_color(tone(scheme, |p| p.muted))
             .on_click(move |cx, _| fold.update(cx, |fold| *fold = !*fold)),

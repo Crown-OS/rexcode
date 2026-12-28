@@ -3,6 +3,7 @@
 use crownui::prelude::*;
 
 use super::theme::tone;
+use super::theme::typography::sized;
 use super::{App, accented};
 use crate::Controller;
 use crate::present::TaskCard;
@@ -72,7 +73,7 @@ fn card(app: App, item: Signal<TaskCard>) -> impl View {
                     .flex_1()
                     .min_w(0.0),
                 text(bind(move |rt| item.with(rt, |task| task.status.to_owned())))
-                    .text_size(12.0)
+                    .text_size(sized(12.0))
                     .px(8.0)
                     .py(2.0)
                     .rounded(10.0)
@@ -81,7 +82,7 @@ fn card(app: App, item: Signal<TaskCard>) -> impl View {
             .items_center()
             .gap(8.0),
             text(bind(move |rt| item.with(rt, |task| task.id.clone())))
-                .text_size(11.0)
+                .text_size(sized(11.0))
                 .text_color(tone(ui.scheme, |p| p.muted)),
             text(bind(move |rt| item.with(rt, |task| task.details.clone()))).leading(1.4),
             open,

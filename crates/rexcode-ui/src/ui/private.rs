@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 use crownui::prelude::*;
 
+use super::theme::typography::sized;
 use super::theme::{Look, tone};
 
 /// The most switches one reply has. Later addresses stay hidden.
@@ -115,7 +116,7 @@ pub(super) fn switches(
         });
         let switch = button(label)
             .role(Role::Switch)
-            .text_size(11.0)
+            .text_size(sized(11.0))
             .bg(tone(scheme, |p| p.raised))
             .on_click(move |cx, _| {
                 revealed.update(cx, |revealed| {

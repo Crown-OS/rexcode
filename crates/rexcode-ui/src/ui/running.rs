@@ -5,6 +5,7 @@ use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
 use super::theme::tone;
+use super::theme::typography::sized;
 use super::{App, Signals};
 
 use crate::model::Model;
@@ -127,7 +128,7 @@ fn row(app: App, item: Signal<RunningChat>) -> impl View {
                 .to_owned()
             })
         }))
-        .text_size(11.0)
+        .text_size(sized(11.0))
         .text_color(tone(ui.scheme, |p| p.muted))
         .shrink(0.0),
         button("Interrupt")

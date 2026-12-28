@@ -13,6 +13,7 @@ use std::rc::Rc;
 use crownui::prelude::*;
 
 use super::theme::tone;
+use super::theme::typography::sized;
 use super::{App, markdown, set};
 use crate::Controller;
 use crate::model::Screen;
@@ -427,7 +428,7 @@ pub(super) fn view(cx: &mut Cx, app: App, item: Signal<Entry>) -> impl View + us
             button(link.title)
                 .role(Role::Link)
                 .self_start()
-                .text_size(12.0)
+                .text_size(sized(12.0))
                 .bg(tone(scheme, |p| p.raised))
                 .on_click(move |cx, _| app.act(cx, |controller| open(controller, &path))),
         )

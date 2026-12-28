@@ -13,6 +13,8 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("an interface font picked from this computer", "installed_fonts_are_searched_applied_and_kept"),
+    ("a font chosen but no longer installed", "a_font_that_is_no_longer_installed_is_still_named"),
     ("side by side pairs what was taken out", "pairs_removed_with_added_lines_side_by_side"),
     ("Show source and Show diagram swap", "source_and_diagram_swap"),
     ("a fence being written is told from one that has closed", "a_mermaid_fence_is_code_until_it_closes"),

@@ -21,6 +21,7 @@ use rexcode_workspace::{EntryKind, Workspace};
 
 use super::super::App;
 use super::super::theme::tone;
+use super::super::theme::typography::sized;
 
 /// Matches listed at once. Typing more reaches the others.
 const SHOWN: usize = 8;
@@ -422,7 +423,7 @@ fn key(named: NamedKey) -> Keybind {
 /// A button of the list. A press leaves the keyboard with the draft.
 fn choice(app: &App, label: String) -> Element<impl crownui::ext::Kind + use<>> {
     button(label)
-        .text_size(12.0)
+        .text_size(sized(12.0))
         .bg(tone(app.ui.scheme, |p| p.surface))
         .on_pointer_down(|_, event| event.prevent_default())
 }
@@ -506,7 +507,7 @@ fn panel(
             })
             .to_owned()
     }))
-    .text_size(11.0)
+    .text_size(sized(11.0))
     .text_color(tone(ui.scheme, |p| p.muted));
     let dismiss = choice(&app, "Dismiss (Esc)".into())
         .label("Dismiss file list")

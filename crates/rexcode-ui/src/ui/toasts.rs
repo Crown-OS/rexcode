@@ -12,6 +12,7 @@ use crownui::prelude::*;
 use rexcode_protocol::{CommandId, ConversationId, Outcome};
 
 use super::theme::tone;
+use super::theme::typography::sized;
 use super::{App, set};
 use crate::Controller;
 use crate::model::{Conversation, Model, Screen};
@@ -276,7 +277,7 @@ fn card(app: App, item: Signal<Toast>) -> impl View {
                 .font_semibold()
                 .truncate(),
             text(bind(move |rt| item.with(rt, |t| t.detail.clone())))
-                .text_size(11.0)
+                .text_size(sized(11.0))
                 .line_clamp(3),
         ))
         .items_stretch()

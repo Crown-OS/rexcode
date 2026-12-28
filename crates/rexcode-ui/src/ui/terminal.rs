@@ -10,6 +10,7 @@ use crownui::prelude::*;
 use rexcode_terminal::Size as Cells;
 
 use super::theme::tone;
+use super::theme::typography::{code_font, sized};
 use super::{App, accented, set};
 use crate::terminal::{Action, Terminal};
 
@@ -146,8 +147,8 @@ pub(super) fn view(app: App, grab: bool) -> impl View {
         let probe = cx.build(
             hstack(
                 text(vec![probe_line; usize::from(PROBE_ROWS)].join("\n"))
-                    .font_family("monospace")
-                    .text_size(TEXT_SIZE),
+                    .modifier(code_font())
+                    .text_size(sized(TEXT_SIZE)),
             )
             .shrink(0.0),
         );
@@ -158,8 +159,8 @@ pub(super) fn view(app: App, grab: bool) -> impl View {
         let output = cx.build(
             vstack(
                 text(bind(move |rt| shown.get(rt)))
-                    .font_family("monospace")
-                    .text_size(TEXT_SIZE),
+                    .modifier(code_font())
+                    .text_size(sized(TEXT_SIZE)),
             )
             .p(PADDING)
             .flex_1()
@@ -258,7 +259,7 @@ pub(super) fn view(app: App, grab: bool) -> impl View {
         vstack((
             hstack((start, refresh, detach, end)).gap(8.0).flex_wrap(),
             text(bind(move |rt| status.get(rt)))
-                .text_size(12.0)
+                .text_size(sized(12.0))
                 .text_color(tone(scheme, |p| p.muted)),
             sessions.shrink(0.0),
             Built(output),

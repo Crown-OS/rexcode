@@ -18,6 +18,7 @@ use std::time::Duration;
 use crownui::prelude::*;
 use rexcode_git::{Change, DiffKind, Entry, EntryKind, Repository};
 
+use super::super::theme::typography::{code_font, sized};
 use super::super::theme::{self, tone};
 use super::super::{App, set};
 
@@ -543,7 +544,7 @@ fn list(app: App, local: Local) -> impl View {
                     .update(cx, |count| *count = count.wrapping_add(1));
             }),
         text(bind(move |rt| local.list_note.get(rt)))
-            .text_size(12.0)
+            .text_size(sized(12.0))
             .text_color(tone(ui.scheme, |p| p.muted)),
         rows,
     ))
@@ -602,17 +603,17 @@ fn line_row(scheme: Signal<crate::ui::theme::Look>, line: Signal<Line>) -> impl 
         text(bind(move |rt| {
             line.with(rt, |l| format!("{:>5} {:>5}", number(l.old), number(l.new)))
         }))
-        .font_family("monospace")
-        .text_size(12.0)
+        .modifier(code_font())
+        .text_size(sized(12.0))
         .text_color(tone(scheme, |p| p.muted))
         .shrink(0.0),
         text(bind(move |rt| line.with(rt, |l| l.text.to_string())))
-            .font_family("monospace")
-            .text_size(12.0)
+            .modifier(code_font())
+            .text_size(sized(12.0))
             .min_w(0.0),
         text(bind(move |rt| line.with(rt, |l| l.context.to_string())))
-            .font_family("monospace")
-            .text_size(12.0)
+            .modifier(code_font())
+            .text_size(sized(12.0))
             .text_color(tone(scheme, |p| p.muted))
             .min_w(0.0),
     ))

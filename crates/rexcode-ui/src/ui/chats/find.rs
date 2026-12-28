@@ -15,6 +15,7 @@ use crownui::ext::{Key, Keybind, Modifiers, NamedKey, NodeId};
 use crownui::prelude::*;
 
 use super::super::markdown::{Document, Segment, TextHook, mounted};
+use super::super::theme::typography::sized;
 use super::super::theme::{self, tone};
 use crate::present::{Entry, EntryKey, Speaker};
 
@@ -519,7 +520,7 @@ impl Find {
                 }
             })
         }))
-        .text_size(12.0)
+        .text_size(sized(12.0))
         .text_color(tone(scheme, |p| p.muted));
         let arrow = move |label: &'static str, forward: bool| {
             button(label)

@@ -11,6 +11,7 @@ use std::time::Duration;
 use crownui::prelude::*;
 use rexcode_git::{Branch, Repository};
 
+use super::super::super::theme::typography::{code_font, sized};
 use super::super::super::theme::{self, tone};
 use super::super::super::{App, set};
 use super::{background, stopped};
@@ -89,7 +90,7 @@ pub(super) fn view(app: App, root: PathBuf) -> impl View {
                             },
                         );
                         vstack((
-                            text(bind(move |rt| note.get(rt))).text_size(12.0),
+                            text(bind(move |rt| note.get(rt))).text_size(sized(12.0)),
                             variable_list(lines, super::line_index, 20.0, move |_, line| {
                                 super::line_row(ui.scheme, line)
                             })
@@ -119,7 +120,7 @@ pub(super) fn view(app: App, root: PathBuf) -> impl View {
         .min_h(0.0);
         vstack((
             text(bind(move |rt| state.note.get(rt)))
-                .text_size(12.0)
+                .text_size(sized(12.0))
                 .text_color(tone(ui.scheme, |p| p.muted)),
             rows,
             text(bind(move |rt| {
@@ -130,8 +131,8 @@ pub(super) fn view(app: App, root: PathBuf) -> impl View {
                         .map_or_else(String::new, |row| row.detail.to_string())
                 })
             }))
-            .font_family("monospace")
-            .text_size(12.0),
+            .modifier(code_font())
+            .text_size(sized(12.0)),
             preview,
         ))
         .items_stretch()

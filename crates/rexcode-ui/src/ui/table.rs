@@ -12,6 +12,7 @@ use crownui::ext::WheelDelta;
 use crownui::prelude::*;
 
 use super::markdown::{TextHook, mounted as hook_text};
+use super::theme::typography::sized;
 use super::theme::{Look, tone};
 
 /// Body rows and the header. Later rows are counted but not shown.
@@ -239,7 +240,7 @@ pub(super) fn table(
                 text(bind(move |rt| {
                     format!("{} more rows not shown", hidden.get(rt))
                 }))
-                .text_size(11.0)
+                .text_size(sized(11.0))
                 .text_color(tone(scheme, |p| p.muted))
             },
             || vstack(()).display_none(),

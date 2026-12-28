@@ -16,6 +16,7 @@ use crownui::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::theme::typography::{code_font, sized};
 use super::theme::{Look, Palette, palette, tone};
 
 const MAX_SOURCE: usize = 32 * 1024;
@@ -480,7 +481,7 @@ fn view(cx: &mut Cx, spec: Rc<Spec>, look: Signal<Look>) -> AnyView {
             let color = bind(move |runtime| series_color(&palette(look.get(runtime)), number));
             hstack((
                 vstack(()).size(8.0).rounded(2.0).bg(color),
-                text(name).text_size(11.0).text_color(muted()),
+                text(name).text_size(sized(11.0)).text_color(muted()),
             ))
             .items_center()
             .gap(4.0)
@@ -493,7 +494,7 @@ fn view(cx: &mut Cx, spec: Rc<Spec>, look: Signal<Look>) -> AnyView {
         .map(|tick| {
             text(spec.tick_label(tick))
                 .h(2.0 * PAD)
-                .text_size(11.0)
+                .text_size(sized(11.0))
                 .text_right()
                 .truncate()
                 .text_color(muted())
@@ -532,7 +533,7 @@ fn view(cx: &mut Cx, spec: Rc<Spec>, look: Signal<Look>) -> AnyView {
                 hover.map_or_else(String::new, |hover| readout.readout(hover.index))
             })
         }))
-        .text_size(12.0),
+        .text_size(sized(12.0)),
     )
     .items_stretch()
     .absolute()
@@ -556,7 +557,7 @@ fn view(cx: &mut Cx, spec: Rc<Spec>, look: Signal<Look>) -> AnyView {
         .step_by(every)
         .map(|index| {
             let label = text(spec.x[index].clone())
-                .text_size(11.0)
+                .text_size(sized(11.0))
                 .truncate()
                 .text_color(muted());
             let label = if every == 1 {
@@ -600,8 +601,8 @@ pub(super) fn chart(source: Signal<String>, scheme: Signal<super::theme::Look>) 
             Some(spec) => view(cx, spec, scheme),
             None => vstack(
                 text(bind(move |runtime| source.get(runtime)))
-                    .font_family("monospace")
-                    .text_size(13.0),
+                    .modifier(code_font())
+                    .text_size(sized(13.0)),
             )
             .items_stretch()
             .px(10.0)

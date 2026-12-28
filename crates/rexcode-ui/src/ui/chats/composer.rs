@@ -16,6 +16,7 @@ use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
 use super::super::theme::tone;
+use super::super::theme::typography::sized;
 use super::super::{App, accented, queue};
 use super::file_mentions::{self, Completion};
 use super::{elapsed, mentions};
@@ -228,6 +229,7 @@ fn draft(
     text_area(ui.draft, "Message the assistant")
         .configure(move |kind| kind.submit_on_enter(enter_sends))
         .label("Message")
+        .text_size(sized(14.0))
         .bg(tone(ui.scheme, |p| p.surface))
         .border(1.0)
         .border_color(tone(ui.scheme, |p| p.border))
@@ -299,13 +301,13 @@ fn actions(app: App, metrics: Memo<Metrics>) -> impl View {
                 }
             })
         }))
-        .text_size(12.0)
+        .text_size(sized(12.0))
         .text_color(tone(ui.scheme, |p| p.muted))
         .truncate()
         .min_w(0.0),
         spacer(),
         text(bind(move |rt| composer_count(metrics.get(rt))))
-            .text_size(12.0)
+            .text_size(sized(12.0))
             .text_color(tone(ui.scheme, |p| p.muted))
             .shrink(0.0),
         keyed(

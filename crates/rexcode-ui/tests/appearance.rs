@@ -3,7 +3,9 @@
 use anyhow::{Context, bail};
 use crownui::ext::Ui;
 use crownui::prelude::{Color, ColorScheme, Size, rgb};
-use rexcode_ui::ui::{Accent, Appearance, Preferences, Store, TextWeight, root_with_preferences};
+use rexcode_ui::ui::{
+    Accent, Appearance, Preferences, Store, TextSize, TextWeight, root_with_preferences,
+};
 use semantics::{Role, SemanticId, UiAction};
 use view::{TaskExecutor, TaskFuture, TaskId};
 
@@ -126,6 +128,7 @@ fn choices_apply_at_once_and_survive_a_relaunch() -> anyhow::Result<()> {
             accent: Accent::parse("#123456"),
             text_weight: TextWeight::Heavier,
             hide_emails: true,
+            ..Preferences::default()
         }
     );
 
@@ -138,6 +141,141 @@ fn choices_apply_at_once_and_survive_a_relaunch() -> anyhow::Result<()> {
     click(&mut again, "Default")?;
     assert_eq!(Store::at(&path).load()?.accent, None);
     assert!(!painted(&mut again, custom).1);
+    Ok(())
+}
+
+/// The least of an OpenType file that names a family.
+fn font(family: &str, monospace: bool) -> anyhow::Result<Vec<u8>> {
+    let name: Vec<u8> = family.encode_utf16().flat_map(u16::to_be_bytes).collect();
+    let length = u16::try_from(name.len())?;
+    let mut names = Vec::new();
+    // Version, one record, strings after it; Windows, Unicode, US English, family.
+    for field in [0, 1, 18, 3, 1, 0x409, 1, length, 0] {
+        names.extend(u16::to_be_bytes(field));
+    }
+    names.extend(name);
+    let mut post = [0; 16];
+    post[15] = u8::from(monospace);
+
+    let mut bytes = vec![0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0];
+    let start = 12 + 2 * 16;
+    for (tag, offset, length) in [
+        (b"name", start, names.len()),
+        (b"post", start + names.len(), post.len()),
+    ] {
+        bytes.extend(tag);
+        bytes.extend([0; 4]);
+        bytes.extend(u32::try_from(offset)?.to_be_bytes());
+        bytes.extend(u32::try_from(length)?.to_be_bytes());
+    }
+    bytes.extend(names);
+    bytes.extend(post);
+    Ok(bytes)
+}
+
+/// The font sizes and families that nodes set.
+fn typography(ui: &mut Ui) -> (Vec<f32>, Vec<String>) {
+    let tree = ui.cx().tree();
+    let mut stack: Vec<_> = tree.root().into_iter().collect();
+    let (mut sizes, mut families) = (Vec::new(), Vec::new());
+    while let Some(id) = stack.pop() {
+        if let Some(node) = tree.get(id) {
+            let text = &node.style().text;
+            sizes.extend(text.font_size);
+            families.extend(text.font_family.clone());
+            stack.extend(node.children().iter().copied());
+        }
+    }
+    (sizes, families)
+}
+
+fn has_size(ui: &mut Ui, wanted: f32) -> bool {
+    typography(ui)
+        .0
+        .iter()
+        .any(|size| (size - wanted).abs() < 0.01)
+}
+
+#[test]
+fn installed_fonts_are_searched_applied_and_kept() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let fonts = directory.path().join("fonts");
+    std::fs::create_dir_all(fonts.join("nested"))?;
+    std::fs::write(fonts.join("sans.ttf"), font("Test Sans", false)?)?;
+    std::fs::write(fonts.join("nested/mono.OTF"), font("Test Mono", true)?)?;
+    std::fs::write(fonts.join("damaged.ttf"), b"not a font")?;
+    let path = directory.path().join("appearance.json");
+    let store = || Store::at(&path).with_font_directories(vec![fonts.clone()]);
+
+    let mut ui = open(store());
+    click(&mut ui, "Appearance")?;
+    click(&mut ui, "Interface font: Default")?;
+    find(&mut ui, Role::Button, "Use Test Mono as interface font")?;
+    let search = find(&mut ui, Role::TextField, "Search fonts")?;
+    ui.perform(
+        search,
+        &UiAction::TypeText {
+            text: "SANS".into(),
+        },
+    )?;
+    assert!(find(&mut ui, Role::Button, "Use Test Mono as interface font").is_err());
+    click(&mut ui, "Use Test Sans as interface font")?;
+    find(&mut ui, Role::Button, "Interface font: Test Sans")?;
+    assert!(typography(&mut ui).1.contains(&"Test Sans".to_owned()));
+    click(&mut ui, "Interface font: Test Sans")?;
+
+    // Code is offered monospaced families only.
+    click(&mut ui, "Code font: Default")?;
+    assert!(find(&mut ui, Role::Button, "Use Test Sans as code font").is_err());
+    click(&mut ui, "Use Test Mono as code font")?;
+    let saved = Store::at(&path).load()?;
+    assert_eq!(saved.interface_font.as_deref(), Some("Test Sans"));
+    assert_eq!(saved.code_font.as_deref(), Some("Test Mono"));
+
+    let mut again = open(store());
+    assert!(typography(&mut again).1.contains(&"Test Sans".to_owned()));
+    click(&mut again, "Appearance")?;
+    find(&mut again, Role::Button, "Code font: Test Mono")?;
+    click(&mut again, "Interface font: Test Sans")?;
+    click(&mut again, "Use Default as interface font")?;
+    assert!(!typography(&mut again).1.contains(&"Test Sans".to_owned()));
+    assert_eq!(Store::at(&path).load()?.interface_font, None);
+    Ok(())
+}
+
+#[test]
+fn a_font_that_is_no_longer_installed_is_still_named() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("appearance.json");
+    std::fs::write(&path, r#"{"code_font":"Gone Mono"}"#)?;
+    let mut ui = open(Store::at(&path));
+    click(&mut ui, "Appearance")?;
+    find(&mut ui, Role::Button, "Code font: Gone Mono")?;
+    Ok(())
+}
+
+#[test]
+fn text_size_and_reduced_motion_apply_and_are_kept() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("appearance.json");
+
+    let mut ui = open(Store::at(&path));
+    assert!(has_size(&mut ui, 20.0));
+    click(&mut ui, "Appearance")?;
+    click(&mut ui, "130%")?;
+    assert!(has_size(&mut ui, 26.0));
+    assert!(!has_size(&mut ui, 20.0));
+    click(&mut ui, "Reduce motion")?;
+    let saved = Store::at(&path).load()?;
+    assert_eq!(saved.text_size, TextSize::Larger);
+    assert!(saved.reduce_motion);
+
+    let mut again = open(Store::at(&path));
+    assert!(has_size(&mut again, 26.0));
+    click(&mut again, "Appearance")?;
+    find(&mut again, Role::Button, "130%, selected")?;
+    click(&mut again, "Reduce motion, selected")?;
+    assert!(!Store::at(&path).load()?.reduce_motion);
     Ok(())
 }
 

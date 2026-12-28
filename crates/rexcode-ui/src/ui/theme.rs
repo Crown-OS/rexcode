@@ -1,7 +1,10 @@
 //! Colors and text weight. Views bind to the window's [`Look`].
 
 pub(super) mod controls;
+mod fonts;
+mod pickers;
 pub(super) mod preferences;
+pub(super) mod typography;
 
 use crownui::prelude::*;
 

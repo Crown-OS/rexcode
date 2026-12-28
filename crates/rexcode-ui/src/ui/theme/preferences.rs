@@ -40,6 +40,28 @@ impl TextWeight {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TextSize {
+    Small,
+    #[default]
+    Regular,
+    Large,
+    Larger,
+}
+
+impl TextSize {
+    /// What every designed font size is multiplied by.
+    pub fn scale(self) -> f32 {
+        match self {
+            Self::Small => 0.9,
+            Self::Regular => 1.0,
+            Self::Large => 1.15,
+            Self::Larger => 1.3,
+        }
+    }
+}
+
 /// An sRGB color, written as `#rrggbb`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -94,7 +116,7 @@ impl From<Accent> for String {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
     pub appearance: Appearance,
@@ -102,6 +124,12 @@ pub struct Preferences {
     pub accent: Option<Accent>,
     pub text_weight: TextWeight,
     pub hide_emails: bool,
+    pub text_size: TextSize,
+    /// An installed family. `None` uses the default.
+    pub interface_font: Option<String>,
+    /// As `interface_font`, for code and the terminal.
+    pub code_font: Option<String>,
+    pub reduce_motion: bool,
 }
 
 /// Where preferences are kept, and whether "System" reads the desktop's setting.
@@ -109,6 +137,8 @@ pub struct Preferences {
 pub struct Store {
     path: Option<PathBuf>,
     pub(super) follows_desktop: bool,
+    /// Where the fonts on offer are installed.
+    pub(super) font_directories: Vec<PathBuf>,
 }
 
 impl Store {
@@ -119,15 +149,23 @@ impl Store {
                 .ok()
                 .map(|directory| directory.join(FILE_NAME)),
             follows_desktop: true,
+            font_directories: super::fonts::system_directories(),
         }
     }
 
-    /// A given file. "System" follows only the window's color scheme.
+    /// A given file. "System" follows only the window's color scheme, and no
+    /// fonts are offered unless [`Store::with_font_directories`] says where.
     pub fn at(path: impl Into<PathBuf>) -> Self {
         Self {
             path: Some(path.into()),
             follows_desktop: false,
+            font_directories: Vec::new(),
         }
+    }
+
+    pub fn with_font_directories(mut self, directories: Vec<PathBuf>) -> Self {
+        self.font_directories = directories;
+        self
     }
 
     /// Keeps nothing.
@@ -135,6 +173,7 @@ impl Store {
         Self {
             path: None,
             follows_desktop: false,
+            font_directories: Vec::new(),
         }
     }
 

@@ -11,6 +11,7 @@ use crownui::prelude::*;
 use rexcode_protocol::{ConversationId, Message};
 
 use super::chats::{Place, ROW_ESTIMATE};
+use super::theme::typography::sized;
 use super::theme::{self, tone};
 use super::{App, accented, chats, set};
 use crate::Controller;
@@ -719,7 +720,7 @@ fn row(
     vstack(
         vstack((
             text(name)
-                .text_size(11.0)
+                .text_size(sized(11.0))
                 .font_semibold()
                 .text_color(tone(ui.scheme, |p| p.muted)),
             body,
@@ -837,6 +838,7 @@ fn composer(
         .label(named(chrome, |title| format!("Message {title}")))
         .w_full()
         .h(64.0)
+        .text_size(sized(14.0))
         .bg(tone(ui.scheme, |p| p.surface))
         .border(1.0)
         .border_color(tone(ui.scheme, |p| p.border))
@@ -867,7 +869,7 @@ fn composer(
         },
         hstack((
             text(bind(move |rt| chrome.with(rt, |c| c.activity.to_owned())))
-                .text_size(12.0)
+                .text_size(sized(12.0))
                 .text_color(tone(ui.scheme, |p| p.muted)),
             spacer(),
             button("Interrupt")

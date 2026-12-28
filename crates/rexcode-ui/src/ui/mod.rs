@@ -36,7 +36,8 @@ use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
 use self::theme::controls::{self, Settings};
-pub use self::theme::preferences::{Accent, Appearance, Preferences, Store, TextWeight};
+pub use self::theme::preferences::{Accent, Appearance, Preferences, Store, TextSize, TextWeight};
+use self::theme::typography::{self, sized};
 use self::theme::{Look, tone};
 use crate::Controller;
 use crate::files::FileRow;
@@ -382,7 +383,7 @@ fn window(app: App, settings: Settings) -> impl View {
                 layout.toggle(&app),
                 history::bar(app.clone()),
                 text(bind(move |rt| ui.chrome.with(rt, |c| c.heading.clone())))
-                    .text_size(16.0)
+                    .text_size(sized(16.0))
                     .font_semibold()
                     .truncate()
                     .min_w(0.0),
@@ -426,7 +427,10 @@ fn window(app: App, settings: Settings) -> impl View {
             .items_stretch()
             .bg(tone(ui.scheme, |p| p.window))
             .text_color(tone(ui.scheme, |p| p.text))
-            .modifier(controls::text_weight(ui.scheme));
+            .modifier(controls::text_weight(ui.scheme))
+            .modifier(typography::interface_font(""))
+            // Inherited by all text that does not set its own size.
+            .text_size(sized(crownui::ext::TextStyle::default().font_size));
         layout.measure(sidebar_activity::listen(keys, shell))
     })
 }
@@ -457,7 +461,7 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
         let notifications = toasts::switch(app.clone());
 
         vstack((
-            text("Rexcode").text_size(20.0).font_bold().p(8.0),
+            text("Rexcode").text_size(sized(20.0)).font_bold().p(8.0),
             nav(app.clone(), "Dashboard", Screen::Dashboard),
             nav(app.clone(), "Chats", Screen::Chats),
             nav(app.clone(), "Files", Screen::Files),
@@ -510,7 +514,7 @@ fn chat_row(app: App, item: Signal<ChatItem>) -> impl View {
         .label(bind(move |rt| {
             item.with(rt, |i| format!("Open {} alongside", i.title))
         }))
-        .text_size(11.0)
+        .text_size(sized(11.0))
         .shrink(0.0)
         .bg(tone(ui.scheme, |p| p.sidebar))
         .text_color(tone(ui.scheme, |p| p.muted))
@@ -543,7 +547,7 @@ fn chat_row(app: App, item: Signal<ChatItem>) -> impl View {
         };
         item.with(rt, |i| format!("{action} {}", i.title))
     }))
-    .text_size(11.0)
+    .text_size(sized(11.0))
     .shrink(0.0)
     .bg(tone(ui.scheme, |p| p.sidebar))
     .text_color(tone(ui.scheme, |p| p.muted))
@@ -557,7 +561,7 @@ fn chat_row(app: App, item: Signal<ChatItem>) -> impl View {
             vstack((
                 text(bind(move |rt| item.with(rt, |i| i.title.clone()))).truncate(),
                 text(bind(move |rt| item.with(rt, |i| i.status.to_owned())))
-                    .text_size(11.0)
+                    .text_size(sized(11.0))
                     .text_color(tone(ui.scheme, |p| p.muted)),
             ))
             .items_stretch()
@@ -588,7 +592,7 @@ fn chat_row(app: App, item: Signal<ChatItem>) -> impl View {
                     })
                 })
             }))
-            .text_size(11.0)
+            .text_size(sized(11.0))
             .text_color(tone(ui.scheme, |p| p.muted))
             .shrink(0.0),
             split,

@@ -14,6 +14,7 @@ use self::composer::composer;
 use self::find::Find;
 use self::scroll::{Positions, Session, Tracker};
 use super::markdown::mounted;
+use super::theme::typography::sized;
 use super::theme::{self, Look, tone};
 use super::{App, accented, banner, set};
 use crate::Controller;
@@ -283,7 +284,7 @@ fn entry(cx: &mut Cx, app: App, item: Signal<Entry>, find: Find) -> impl View + 
     vstack(
         vstack((
             text(name)
-                .text_size(11.0)
+                .text_size(sized(11.0))
                 .font_semibold()
                 .text_color(tone(ui.scheme, |p| p.muted)),
             if speaker == Speaker::Assistant {

@@ -8,7 +8,10 @@ use crownui::ext::{Modifier, StyleProp, TextStyle};
 use crownui::kit::provide_configured_theme;
 use crownui::prelude::*;
 
-use super::preferences::{Accent, Appearance, Preferences, Store, TextWeight};
+use super::fonts::{self, Family};
+use super::pickers::{self, Slot};
+use super::preferences::{Accent, Appearance, Preferences, Store, TextSize, TextWeight};
+use super::typography::{Typography, sized};
 use super::{Look, palette, tone};
 use crate::ui::accented;
 
@@ -28,7 +31,9 @@ const ACCENTS: [[(&str, Option<Accent>); 3]; 2] = [
 #[derive(Clone)]
 pub(in crate::ui) struct Settings {
     pub look: Signal<Look>,
-    preferences: Signal<Preferences>,
+    pub(super) preferences: Signal<Preferences>,
+    /// The installed families, once a font list has been opened.
+    families: Signal<Option<Rc<[Family]>>>,
     /// The scheme "System" stands for.
     system: Signal<ColorScheme>,
     /// Set once the event loop runs and the desktop's setting may be watched.
@@ -53,13 +58,15 @@ pub(in crate::ui) fn install(cx: &mut Cx, store: Store) -> Settings {
     let window = cx.color_scheme();
     let opening = window.with_untracked(cx, |scheme| *scheme);
     let system = cx.signal(opening);
-    let preferences = cx.signal(initial);
     let look = cx.signal(Look {
         hide_emails: initial.hide_emails,
         scheme: opening,
         accent: initial.accent.map(|a| (a, a.takes_dark_text())),
         weight: initial.text_weight,
     });
+    // Provided here, so that every view below the root follows it.
+    let typography = cx.provide(Typography::from(&initial));
+    let preferences = cx.signal(initial);
 
     // The window's scheme is both what the platform reports and what widgets
     // draw with. Remember our own writes to tell the two apart.
@@ -81,6 +88,7 @@ pub(in crate::ui) fn install(cx: &mut Cx, store: Store) -> Settings {
             Appearance::Dark => ColorScheme::Dark,
         };
         written.set(scheme);
+        crate::ui::set(runtime, typography, Typography::from(&chosen));
         crate::ui::set(runtime, window, scheme);
         crate::ui::set(
             runtime,
@@ -106,6 +114,7 @@ pub(in crate::ui) fn install(cx: &mut Cx, store: Store) -> Settings {
     Settings {
         look,
         preferences,
+        families: cx.signal(None),
         system,
         watch_desktop,
         message: cx.signal(message),
@@ -125,14 +134,34 @@ pub(in crate::ui) fn text_weight(look: Signal<Look>) -> Modifier {
 }
 
 impl Settings {
-    fn change(&self, cx: &mut Cx, edit: impl FnOnce(&mut Preferences)) {
-        let current = self.preferences.with_untracked(cx, |chosen| *chosen);
-        let mut next = current;
+    pub(super) fn families(&self, cx: &mut Cx) -> Signal<Option<Rc<[Family]>>> {
+        let families = self.families;
+        if families.with_untracked(cx, Option::is_none) {
+            let directories = self.store.font_directories.clone();
+            if self.store.follows_desktop {
+                cx.spawn(
+                    async move {
+                        tokio::task::spawn_blocking(move || fonts::scan(&directories))
+                            .await
+                            .unwrap_or_default()
+                    },
+                    move |cx, found| families.set(cx, Some(found.into())),
+                );
+            } else {
+                families.set(cx, Some(fonts::scan(&directories).into()));
+            }
+        }
+        families
+    }
+
+    pub(super) fn change(&self, cx: &mut Cx, edit: impl FnOnce(&mut Preferences)) {
+        let current = self.preferences.with_untracked(cx, Clone::clone);
+        let mut next = current.clone();
         edit(&mut next);
         if next == current {
             return;
         }
-        self.preferences.set(cx, next);
+        self.preferences.set(cx, next.clone());
         if self.writable {
             let message = match self.store.save(&next) {
                 Ok(()) => String::new(),
@@ -182,7 +211,7 @@ impl Settings {
 
 fn heading(look: Signal<Look>, title: &'static str) -> impl View {
     text(title)
-        .text_size(11.0)
+        .text_size(sized(11.0))
         .text_color(tone(look, |p| p.muted))
 }
 
@@ -209,7 +238,34 @@ fn options(settings: &Settings) -> impl View + use<> {
             move |p| p.text_weight = value,
         )
     };
+    let size = |label: &'static str, value: TextSize| {
+        settings.choice(
+            label,
+            move |p| p.text_size == value,
+            move |p| p.text_size = value,
+        )
+    };
     let message = settings.message;
+    let typography = vstack((
+        heading(look, "Text size"),
+        row((
+            size("90%", TextSize::Small),
+            size("100%", TextSize::Regular),
+            size("115%", TextSize::Large),
+            size("130%", TextSize::Larger),
+        )),
+        heading(look, "Fonts"),
+        pickers::font(settings, Slot::Interface),
+        pickers::font(settings, Slot::Code),
+        heading(look, "Accessibility"),
+        settings.choice(
+            "Reduce motion",
+            |p| p.reduce_motion,
+            |p| p.reduce_motion = !p.reduce_motion,
+        ),
+    ))
+    .items_stretch()
+    .gap(4.0);
     vstack((
         heading(look, "Theme"),
         row((
@@ -227,13 +283,14 @@ fn options(settings: &Settings) -> impl View + use<> {
             weight("Regular", TextWeight::Regular),
             weight("Heavier", TextWeight::Heavier),
         )),
+        typography,
         settings.choice(
             "Hide reply emails",
             |p| p.hide_emails,
             |p| p.hide_emails = !p.hide_emails,
         ),
         text(bind(move |rt| message.get(rt)))
-            .text_size(11.0)
+            .text_size(sized(11.0))
             .text_color(tone(look, |p| p.on_warning)),
     ))
     .items_stretch()
