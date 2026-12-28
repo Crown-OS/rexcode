@@ -259,7 +259,7 @@ apps/zgx/ui/tests/sidebar_empty_projects.test.luau,32fc1cc49d3862e0d01eaf46db833
 apps/zgx/ui/tests/sidebar_filter_name.test.luau,17c9909fb935fe3690aa66fc9b0b5f23321c9150,pending,,
 apps/zgx/ui/tests/sidebar_groups.test.luau,f3f2433983745575b1f36810b6fb55a17b8fc6c9,mapped,show more and less,a_long_list_shows_more_and_less covers five-row fold and expansion. Project and device groups pending.
 apps/zgx/ui/tests/sidebar_in_place.test.luau,488d73dfa7d5b736d988b5d4bbeb34cb2a6cf88d,pending,,
-apps/zgx/ui/tests/sidebar_jump_hints.test.luau,687d5a22a675a697b5c61c6402d14a51e6224431,pending,,
+apps/zgx/ui/tests/sidebar_jump_hints.test.luau,687d5a22a675a697b5c61c6402d14a51e6224431,mapped,numbered sidebar shortcuts,ctrl_digits_open_chats_in_the_listed_order and jumps_follow_the_list_past_folds_and_stop_at_nine. Linux Ctrl binding.
 apps/zgx/ui/tests/sidebar_motion.test.luau,b40f35baa0777ba199ddc9495eabc32f00b9f9a6,pending,,
 apps/zgx/ui/tests/sidebar_panel_parity.test.luau,dbd217612e405385079339777f9540e4e42b1e0a,pending,,
 apps/zgx/ui/tests/sidebar_repository.test.luau,fba63a743dc06fb6b2cab1b9856bd74dbf1067ad,pending,,

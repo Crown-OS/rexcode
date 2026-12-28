@@ -53,12 +53,17 @@ pub(super) fn view(app: App) -> impl View {
     component(move |cx| {
         let open = cx.signal(false);
         let scheme = app.ui.scheme;
+        let jumps = app.ui.jumps;
         hstack((
             button("Search  Ctrl+K")
                 .label("Search")
                 .bg(tone(scheme, |p| p.raised))
                 .shortcut(TOGGLE)
-                .on_click(move |cx, _| open.set(cx, true)),
+                .on_click(move |cx, _| {
+                    // The dialog takes the release of Ctrl.
+                    jumps.release(cx);
+                    open.set(cx, true);
+                }),
             dialog(open, move || body(app.clone(), open)),
         ))
     })

@@ -345,6 +345,54 @@ fn a_long_list_shows_more_and_less() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Presses a window shortcut. The Dashboard button is only where it is sent from.
+fn press(desktop: &mut Desktop, keys: &str) -> anyhow::Result<()> {
+    let id = desktop.find(Role::Button, "Dashboard")?;
+    let keybind = keys.parse().map_err(|error| anyhow!("{error:?}"))?;
+    desktop.ui.perform(id, &UiAction::PressKey { keybind })?;
+    Ok(())
+}
+
+/// The title of the open chat, from its tab.
+fn open_chat(desktop: &mut Desktop) -> Option<String> {
+    let tabs = desktop.nodes();
+    let tree = desktop.ui.semantic_tree();
+    tabs.into_iter()
+        .filter(|(_, role, _)| *role == Role::Tab)
+        .find(|(id, _, _)| {
+            tree.get(*id)
+                .and_then(|node| node.value.as_deref())
+                .is_some_and(|value| value.contains("selected"))
+        })
+        .map(|(_, _, name)| name.replacen("Tab: ", "", 1))
+}
+
+#[test]
+fn ctrl_digits_open_chats_in_the_listed_order() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::start(Index::new(directory.path().join("list.json")))?;
+    for n in 1..=7 {
+        desktop.create(&format!("Chat {n}"))?;
+    }
+    // The list mounts only the rows that fit, and the fold button is clicked.
+    desktop.lay_out(Size::new(1200.0, 2000.0));
+    // Newest first: the third listed is Chat 5.
+    press(&mut desktop, "Ctrl+3")?;
+    assert_eq!(open_chat(&mut desktop).as_deref(), Some("Chat 5"));
+
+    // Chats 2 and 1 are folded away, so there is no sixth jump.
+    press(&mut desktop, "Ctrl+6")?;
+    assert_eq!(open_chat(&mut desktop).as_deref(), Some("Chat 5"));
+    desktop.click("Show 2 more")?;
+    press(&mut desktop, "Ctrl+6")?;
+    assert_eq!(open_chat(&mut desktop).as_deref(), Some("Chat 2"));
+
+    desktop.type_into("Filter chats", "chat 1")?;
+    press(&mut desktop, "Ctrl+1")?;
+    assert_eq!(open_chat(&mut desktop).as_deref(), Some("Chat 1"));
+    Ok(())
+}
+
 #[test]
 fn a_new_chat_clears_the_filter() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;

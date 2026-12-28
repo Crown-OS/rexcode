@@ -61,6 +61,8 @@ struct Signals {
     running_open: Signal<bool>,
     /// The chats shown beside the selected one.
     panes: splits::Panes,
+    /// The sidebar chats that have a Ctrl+digit.
+    jumps: sidebar_activity::Jumps,
     /// The composer text of the selected chat.
     draft: Signal<String>,
     new_title: Signal<String>,
@@ -223,6 +225,7 @@ where
             running: cx.signal(Vec::new()),
             running_open: cx.signal(false),
             panes: splits::Panes::new(cx),
+            jumps: sidebar_activity::Jumps::new(cx),
             draft: cx.signal(String::new()),
             new_title: cx.signal(String::new()),
             files: cx.signal(Vec::new()),
@@ -380,13 +383,13 @@ fn window(app: App, settings: Settings) -> impl View {
         .flex_1()
         .min_w(0.0);
 
-        layout.measure(
-            hstack((layout.column(sidebar(app, settings, layout)), main))
-                .items_stretch()
-                .bg(tone(ui.scheme, |p| p.window))
-                .text_color(tone(ui.scheme, |p| p.text))
-                .modifier(controls::text_weight(ui.scheme)),
-        )
+        let keys = app.clone();
+        let shell = hstack((layout.column(sidebar(app, settings, layout)), main))
+            .items_stretch()
+            .bg(tone(ui.scheme, |p| p.window))
+            .text_color(tone(ui.scheme, |p| p.text))
+            .modifier(controls::text_weight(ui.scheme));
+        layout.measure(sidebar_activity::listen(keys, shell))
     })
 }
 
@@ -539,8 +542,11 @@ fn chat_row(app: App, item: Signal<ChatItem>) -> impl View {
             }),
             text(bind(move |rt| {
                 let id = item.with(rt, |i| i.id);
-                ui.ages.with(rt, |ages| {
-                    ages.get(&id).map(ToString::to_string).unwrap_or_default()
+                // A held Ctrl shows the chat's jump in place of its age.
+                ui.jumps.hint(rt, id).unwrap_or_else(|| {
+                    ui.ages.with(rt, |ages| {
+                        ages.get(&id).map(ToString::to_string).unwrap_or_default()
+                    })
                 })
             }))
             .text_size(11.0)

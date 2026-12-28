@@ -3,7 +3,11 @@
 //!
 //! It only arranges the chats that passed the archive and title filters. The
 //! selected chat stays listed while its group is folded or cut short.
+//!
+//! Ctrl+1 to Ctrl+9 open the first nine chats as they are listed here, and
+//! holding Ctrl shows which is which.
 
+use crownui::ext::{Key, Kind, Modifiers, NamedKey};
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
@@ -83,6 +87,104 @@ fn arrange(chats: &[ChatItem], searching: bool, expanded: bool, open: bool) -> V
     rows
 }
 
+/// How many chats have a jump.
+const JUMPS: usize = 9;
+
+/// The chats that Ctrl+digit opens, and whether their keys are showing.
+#[derive(Clone, Copy)]
+pub(super) struct Jumps {
+    /// In list order. A chat that a fold leaves out has no jump.
+    order: Signal<Vec<ConversationId>>,
+    held: Signal<bool>,
+}
+
+impl Jumps {
+    pub(super) fn new(cx: &mut Cx) -> Self {
+        Self {
+            order: cx.signal(Vec::new()),
+            held: cx.signal(false),
+        }
+    }
+
+    /// The keys that open `id`, while Ctrl is held.
+    pub(super) fn hint(self, runtime: &mut Runtime, id: ConversationId) -> Option<String> {
+        if !self.held.get(runtime) {
+            return None;
+        }
+        self.order.with(runtime, |order| {
+            let at = order.iter().position(|chat| *chat == id)?;
+            Some(format!("Ctrl+{}", at + 1))
+        })
+    }
+
+    /// Hides the keys, for when the release of Ctrl may not reach the window.
+    pub(super) fn release(self, cx: &mut Cx) {
+        set(cx, self.held, false);
+    }
+}
+
+/// What a key press means for the jumps.
+#[derive(Debug, PartialEq, Eq)]
+enum Press {
+    /// Opens the chat at this place in the list.
+    Jump(usize),
+    /// Shows or hides the keys.
+    Hold(bool),
+}
+
+fn pressed(key: Key, modifiers: Modifiers) -> Press {
+    let control = Modifiers {
+        ctrl_key: true,
+        ..Modifiers::NONE
+    };
+    match key {
+        // The press of Ctrl itself may or may not report it as held.
+        Key::Named(NamedKey::Control) => {
+            Press::Hold(modifiers == control || modifiers == Modifiers::NONE)
+        }
+        Key::Character(digit @ '1'..='9') if modifiers == control => {
+            Press::Jump(digit as usize - '1' as usize)
+        }
+        _ => Press::Hold(false),
+    }
+}
+
+/// Takes the jump keys from `shell`, the root of the window, which keys reach
+/// wherever the focus is, but not from inside a dialog.
+pub(super) fn listen<K: Kind>(app: App, shell: Element<K>) -> Element<K> {
+    let jumps = app.ui.jumps;
+    shell
+        .on_key_down(move |cx, event| match pressed(event.key, event.modifiers) {
+            Press::Jump(at) => {
+                event.prevent_default();
+                let id = jumps
+                    .order
+                    .with_untracked(cx, |order| order.get(at).copied());
+                if let Some(id) = id.filter(|_| !event.repeat) {
+                    app.act(cx, |controller| controller.open(id));
+                }
+            }
+            Press::Hold(held) => set(cx, jumps.held, held),
+        })
+        .on_key_up(move |cx, event| {
+            if event.key == Key::Named(NamedKey::Control) || !event.modifiers.ctrl_key {
+                jumps.release(cx);
+            }
+        })
+        .on_pointer_down(move |cx, _| jumps.release(cx))
+}
+
+/// The chats of the first rows, in the order listed.
+fn targets(rows: &[Row]) -> Vec<ConversationId> {
+    rows.iter()
+        .filter_map(|row| match row {
+            Row::Chat(chat) => Some(chat.id),
+            _ => None,
+        })
+        .take(JUMPS)
+        .collect()
+}
+
 /// The list of the `shown` chats. Its folds last as long as the sidebar.
 pub(super) fn list(
     cx: &mut Cx,
@@ -93,11 +195,13 @@ pub(super) fn list(
     let expanded = cx.signal(false);
     let open = cx.signal(false);
     let rows = cx.signal(Vec::new());
+    let jumps = app.ui.jumps;
     cx.effect(move |runtime| {
         let searching = query.with(runtime, |query| !query.trim().is_empty());
         let expanded = expanded.get(runtime);
         let open = open.get(runtime);
         let arranged = shown.with(runtime, |chats| arrange(chats, searching, expanded, open));
+        set(runtime, jumps.order, targets(&arranged));
         set(runtime, rows, arranged);
     });
 
@@ -214,6 +318,48 @@ mod tests {
             names(&arrange(&chats, false, false, true)),
             ["2", "▾ Working 2", "3", "1"]
         );
+    }
+
+    #[test]
+    fn jumps_follow_the_list_past_folds_and_stop_at_nine() {
+        let chats: Vec<_> = (1..=12).map(|n| chat(n, n == 12, false)).collect();
+        let ids = |numbers: &[u128]| -> Vec<_> {
+            numbers.iter().map(|n| chat(*n, false, false).id).collect()
+        };
+        assert_eq!(
+            targets(&arrange(&chats, false, false, false)),
+            ids(&[11, 10, 9, 8, 7])
+        );
+        assert_eq!(
+            targets(&arrange(&chats, false, true, true)),
+            ids(&[11, 10, 9, 8, 7, 6, 5, 4, 3])
+        );
+    }
+
+    #[test]
+    fn only_ctrl_alone_shows_the_keys_and_takes_digits() {
+        let control = Modifiers {
+            ctrl_key: true,
+            ..Modifiers::NONE
+        };
+        let shifted = Modifiers {
+            shift_key: true,
+            ..control
+        };
+        let ctrl = Key::Named(NamedKey::Control);
+        assert_eq!(pressed(ctrl, Modifiers::NONE), Press::Hold(true));
+        assert_eq!(pressed(ctrl, control), Press::Hold(true));
+        assert_eq!(pressed(ctrl, shifted), Press::Hold(false));
+        assert_eq!(pressed(Key::Character('1'), control), Press::Jump(0));
+        assert_eq!(pressed(Key::Character('9'), control), Press::Jump(8));
+        for (key, modifiers) in [
+            ('0', control),
+            ('1', shifted),
+            ('1', Modifiers::NONE),
+            ('k', control),
+        ] {
+            assert_eq!(pressed(Key::Character(key), modifiers), Press::Hold(false));
+        }
     }
 
     #[test]
