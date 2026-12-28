@@ -1,11 +1,14 @@
 //! Groups the sidebar chats by activity: idle chats first, a few at a time,
-//! then the working ones on a shelf that starts folded.
+//! then the working ones on a shelf that starts folded. With Activity off, a
+//! compact list groups them by project instead.
 //!
 //! It only arranges the chats that passed the archive and title filters. The
 //! selected chat stays listed while its group is folded or cut short.
 //!
 //! Ctrl+1 to Ctrl+9 open the first nine chats as they are listed here, and
 //! holding Ctrl shows which is which.
+
+mod grouped;
 
 use crownui::ext::{Key, Kind, Modifiers, NamedKey};
 use crownui::prelude::*;
@@ -68,6 +71,13 @@ enum Row {
     },
     /// The fold of empty projects, or one of them.
     Empty(sidebar_empty::Entry),
+    /// The name of a group in the compact list. `None` is for no project.
+    Heading {
+        project: Option<u64>,
+        name: String,
+    },
+    /// A chat in the compact list, without its agent.
+    Compact(ChatItem),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -77,6 +87,9 @@ enum RowKey {
     Working,
     EmptyFold,
     EmptyProject(u64),
+    Heading(Option<u64>),
+    /// Apart from `Chat`, so that switching lists builds the row anew.
+    Compact(ConversationId),
 }
 
 fn row_key(row: &Row) -> RowKey {
@@ -86,6 +99,8 @@ fn row_key(row: &Row) -> RowKey {
         Row::Working { .. } => RowKey::Working,
         Row::Empty(sidebar_empty::Entry::Fold { .. }) => RowKey::EmptyFold,
         Row::Empty(sidebar_empty::Entry::Project(p)) => RowKey::EmptyProject(p.id),
+        Row::Heading { project, .. } => RowKey::Heading(*project),
+        Row::Compact(chat) => RowKey::Compact(chat.id),
     }
 }
 
@@ -218,7 +233,7 @@ pub(super) fn listen<K: Kind>(app: App, shell: Element<K>) -> Element<K> {
 fn targets(rows: &[Row]) -> Vec<ConversationId> {
     rows.iter()
         .filter_map(|row| match row {
-            Row::Chat(chat) => Some(chat.id),
+            Row::Chat(chat) | Row::Compact(chat) => Some(chat.id),
             _ => None,
         })
         .take(JUMPS)
@@ -238,11 +253,20 @@ pub(super) fn list(
     let jumps = app.ui.jumps;
     let folds = app.ui.folds;
     let empty = folds.rows(cx, &app);
+    let (compact, loaded) = grouped::choice(cx, &app);
+    let groups = grouped::follow(cx, &app, compact);
+    let toggle = grouped::toggle(app.clone(), compact, loaded);
     cx.effect(move |runtime| {
         let searching = query.with(runtime, |query| !query.trim().is_empty());
-        let expanded = expanded.get(runtime);
-        let open = open.get(runtime);
-        let mut arranged = shown.with(runtime, |chats| arrange(chats, searching, expanded, open));
+        let mut arranged = if compact.get(runtime) {
+            runtime.with2(shown, groups, |chats, groups| {
+                grouped::arrange(chats, groups)
+            })
+        } else {
+            let expanded = expanded.get(runtime);
+            let open = open.get(runtime);
+            shown.with(runtime, |chats| arrange(chats, searching, expanded, open))
+        };
         // A search is for chats, so it leaves the projects out.
         if !searching {
             empty.with(runtime, |empty| {
@@ -253,7 +277,8 @@ pub(super) fn list(
         set(runtime, rows, arranged);
     });
 
-    variable_list(rows, row_key, 70.0, move |cx, row: Signal<Row>| {
+    let scheme = app.ui.scheme;
+    let chats = variable_list(rows, row_key, 70.0, move |cx, row: Signal<Row>| {
         match row.with_untracked(cx, Clone::clone) {
             Row::Chat(first) => {
                 // The key keeps this row a chat for as long as it is mounted.
@@ -276,10 +301,33 @@ pub(super) fn list(
                 });
                 sidebar_empty::row(app.clone(), folds, entry).boxed()
             }
+            Row::Heading { .. } => text(bind(move |rt| row.with(rt, label)))
+                .role(Role::Heading)
+                .truncate()
+                .min_w(0.0)
+                .px(4.0)
+                .pb(4.0)
+                .text_size(sized(12.0))
+                .text_color(tone(scheme, |p| p.muted))
+                .boxed(),
+            Row::Compact(first) => {
+                let item = cx.signal(first);
+                cx.effect(move |runtime| {
+                    if let Row::Compact(chat) = row.with(runtime, Clone::clone) {
+                        set(runtime, item, chat);
+                    }
+                });
+                chat_row(app.clone(), item).boxed()
+            }
         }
     })
     .flex_1()
-    .min_h(0.0)
+    .min_h(0.0);
+    vstack((toggle, chats))
+        .items_stretch()
+        .gap(4.0)
+        .flex_1()
+        .min_h(0.0)
 }
 
 /// A full-width row that flips `fold`.
@@ -299,7 +347,8 @@ fn fold_button(app: App, row: Signal<Row>, fold: Signal<bool>) -> impl View {
 
 fn label(row: &Row) -> String {
     match row {
-        Row::Chat(_) | Row::Empty(_) => String::new(),
+        Row::Chat(_) | Row::Compact(_) | Row::Empty(_) => String::new(),
+        Row::Heading { name, .. } => name.clone(),
         Row::More { expanded: true, .. } => "Show less".into(),
         Row::More { hidden, .. } => format!("Show {hidden} more"),
         Row::Working { count, open } => {

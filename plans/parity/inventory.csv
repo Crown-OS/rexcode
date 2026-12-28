@@ -76,7 +76,7 @@ apps/zgx/ui/scroll_torture_fixture.luau,d53790c110391560f9b0a35e110d6cd8393e4133
 apps/zgx/ui/segmented_fixture.luau,8e24f11bb4c6700d39dd6bb23f3b3c076ad7e8f6,pending,,
 apps/zgx/ui/sent_pictures_fixture.luau,705d666b68eca00c6cb2185c1738ce83e994add0,pending,,
 apps/zgx/ui/shell_fixture.luau,5139c2bd8b01f1455b3b8953486fe61ecc09d096,pending,,
-apps/zgx/ui/sidebar_defaults_fixture.luau,b5053ea889ebcf8d63f6481d6fafba43af678244,mapped,saved chat ordering,sidebar_sort.rs the_choice_is_saved_and_a_damaged_file_is_kept. Newest first by default. Compact project grouping pending.
+apps/zgx/ui/sidebar_defaults_fixture.luau,b5053ea889ebcf8d63f6481d6fafba43af678244,mapped,saved chat grouping,sidebar_defaults.rs tests the saved view. grouped.rs groups_follow_the_project_list_with_unassigned_chats_last. Remote device grouping pending.
 apps/zgx/ui/sidebar_fixture.luau,737437713be3bc4724b4b65070b65757bc6d99b6,mapped,activity rows,tests/sidebar.rs and tests/ages.rs. Group layout comparison pending.
 apps/zgx/ui/table_fixture.luau,5f0756aeab810ff8cfeff4bb9fb85b99ad8ce89d,mapped,header and escaped pipes,reads_tables_and_leaves_lone_pipes_alone. Tables use equal columns. Scrolling and sizing comparisons pending.
 apps/zgx/ui/tall_reply_fixture.luau,607cf117b05603d6e171534eb81a106317d6d850,pending,,
@@ -251,7 +251,7 @@ apps/zgx/ui/tests/side_chat_parity.test.luau,313d820f3a893750f8d9d3aaafa44fe15db
 apps/zgx/ui/tests/side_chat_queue.test.luau,3688d6666682917a9303c53f8ea16b60d4ea2b12,mapped,queued follow-ups,tests/queue.rs queued_messages_are_edited_and_removed and follow_ups_go_one_at_a_time_after_success. Mid-turn steering and file chips pending.
 apps/zgx/ui/tests/sidebar_activity.test.luau,16e27de1e440417e3ec882de64d240c14dd1438e,mapped,working shelf,working_chats_fold_but_keep_the_selected_one plus search and list tests. Approval state pending.
 apps/zgx/ui/tests/sidebar_archived.test.luau,d94b4ec3cf1efad33a7462d597bebe5c978d7c60,mapped,reversible archive,tests/sidebar.rs covers draft retention and restart. Open windows reload changes on restart.
-apps/zgx/ui/tests/sidebar_defaults.test.luau,7f5111138185a02e618f1c8d469c428a49cacf52,pending,,
+apps/zgx/ui/tests/sidebar_defaults.test.luau,7f5111138185a02e618f1c8d469c428a49cacf52,mapped,sidebar view choice,sidebar_defaults.rs activity_is_on_by_default_and_the_choice_is_kept and the_compact_list_groups_by_project_name_and_keeps_the_keys_and_archive. Device groups pending.
 apps/zgx/ui/tests/sidebar_delete_children.test.luau,851865c38f29d275f9db8c5e21e06fa089290fb8,pending,,
 apps/zgx/ui/tests/sidebar_delete_refused.test.luau,028b5b9947c8ec5b6eacd92adb5271d5f713fb94,pending,,
 apps/zgx/ui/tests/sidebar_device_new_chat.test.luau,f2574562e84261114f60f265c893077c7107fa84,pending,,
