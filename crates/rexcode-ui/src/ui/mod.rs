@@ -107,6 +107,8 @@ struct App {
     toasts: toasts::Hook,
     /// When each chat was last seen to change.
     ages: ages::Tracker,
+    /// In-memory review notes for each local workspace.
+    notes: files::annotation::Projects,
     /// The file lists put away, by chat.
     mentions: chats::file_mentions::Memory,
     /// The terminal page's session, kept while other screens show.
@@ -275,6 +277,7 @@ where
             saved_tabs: Default::default(),
             toasts: toasts::Hook::new(cx, alert_store),
             ages: Default::default(),
+            notes: Default::default(),
             mentions: Default::default(),
             terminal: Default::default(),
             mcp,

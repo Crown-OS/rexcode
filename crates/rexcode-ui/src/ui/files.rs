@@ -1,5 +1,6 @@
 //! The project's files and an editor for one of them, or its Git changes.
 
+pub(super) mod annotation;
 mod changes;
 mod editor_menu;
 mod filter;
@@ -420,7 +421,8 @@ fn editor(app: App, local: Local) -> impl View {
         close_question(app.clone()),
         confirmation(app.clone()),
         conflict(app.clone()),
-        contents(app, autosave, lightbox),
+        contents(app.clone(), autosave, lightbox),
+        annotation::view(app),
     ))
     .items_stretch()
     .gap(8.0)

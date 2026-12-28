@@ -14,6 +14,7 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("a comment from the files pane is a chip at its line, follows a move, and is sent as the review block", "a_note_follows_its_line_and_is_staged_without_sending"),
     ("Agent places: the sidebar's row and the palette's row carry it", "header_sidebar_and_palette_show_each_chats_own_binding"),
     ("a chat that names no model shows its agent's own, not the last chat's", "labels_come_from_replay_and_keep_unknown_and_default_apart"),
     ("the tabs hold what they say, with their counts, and the search finds by name", "search_narrows_by_name_and_deleting_asks_first"),
