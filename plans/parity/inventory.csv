@@ -69,7 +69,7 @@ apps/zgx/ui/reply_images_fixture.luau,7b1a3382e4d524b8eebefbd9346539898ab52e5d,m
 apps/zgx/ui/reply_pictures_fixture.luau,decf503d1cd645fb0afe9d67bc164718859caf69,mapped,local PNGs,reads_stay_inside_the_project checks project access. Non-PNG formats pending.
 apps/zgx/ui/reply_pictures_gallery_fixture.luau,ac9b73fb397e62d3dc7936071e629eee2ac0b456,mapped,gallery navigation,opens_moves_copies_and_closes_the_gallery checks native gallery controls. Zoom and visual comparisons pending.
 apps/zgx/ui/resets_fixture.luau,5a576eac37b88358e237bc59d69660a0ca42ceb9,pending,,
-apps/zgx/ui/review_fixture.luau,b0fec62353b6cc7ba430e3f073340a443232d4ad,pending,,
+apps/zgx/ui/review_fixture.luau,b0fec62353b6cc7ba430e3f073340a443232d4ad,mapped,inline diff comments,review_in_place.rs a_reloaded_diff_moves_or_outdates_a_comment and a_draft_cannot_land_on_a_changed_line. Local session only. Visual comparison pending.
 apps/zgx/ui/ring_visibility_fixture.luau,3a986a91de0a420408cdc8546df9e9d5091fe335,pending,,
 apps/zgx/ui/running_tray_fixture.luau,1b6cb74a1d2ed1968a616c6aa6e5a73285d54890,mapped,live chat rows,Semantic test in tests/running.rs. Paired captures pending.
 apps/zgx/ui/scroll_torture_fixture.luau,d53790c110391560f9b0a35e110d6cd8393e4133,pending,,
@@ -227,7 +227,7 @@ apps/zgx/ui/tests/queue_attachments.test.luau,df6e5da052bf7a5d982f667c486ea0a853
 apps/zgx/ui/tests/reduce_motion.test.luau,65882ec588044ba334fd32ec8fe50d96b22f0a34,mapped,motion preference,text_size_and_reduced_motion_apply_and_are_kept. Palette opening responds. Other toolkit transitions need verification.
 apps/zgx/ui/tests/reply_images.test.luau,973b488f9f153ae9aeab24c40213dcc355820c22,mapped,local image loading,finds_local_images_outside_code and reads_stay_inside_the_project exercise local image filtering. Reload invalidation pending.
 apps/zgx/ui/tests/reply_pictures.test.luau,c9550851fb044375aee3b1ae0abf26bc8648d045,mapped,picture actions,"opens_moves_copies_and_closes_the_gallery drives copy, open, navigation and close. Tool pictures and inline layout pending."
-apps/zgx/ui/tests/review_in_place.test.luau,bb250974b1c0765a5e65cc3800d01178debf5bdf,pending,,
+apps/zgx/ui/tests/review_in_place.test.luau,bb250974b1c0765a5e65cc3800d01178debf5bdf,mapped,inline review,"review_in_place.rs a_comment_opens_and_lands_in_place checks stable neighboring lines, focus, insertion and removal. Capture checks pending."
 apps/zgx/ui/tests/running_tray.test.luau,8f9893bd4bc6ee3d73b2e2816ac0f2717cdbb99a,mapped,toggle and empty states,lists_working_chats_jumps_and_interrupts_in_place covers running chats. Processes and subagents pending.
 apps/zgx/ui/tests/scrollbars_unfaded.test.luau,397244f9dc3e958c50cf1c1eb5995f30970fb778,pending,,
 apps/zgx/ui/tests/segmented.test.luau,dd8d4ee8a2256380be1d5c99d975896e97011636,pending,,

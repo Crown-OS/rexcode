@@ -15,10 +15,10 @@ use std::sync::Arc;
 use crownui::prelude::*;
 
 use super::super::super::theme::{self, Look, tone};
+use super::comments::{self, ROW_HEIGHT, Shown};
 use super::{Item, Line, LineKind, Local, line_color, request};
 use crate::ui::{App, table};
 
-const ROW_HEIGHT: f32 = 20.0;
 /// The most coloured runs, and so text nodes, in one line of code.
 const MAX_SPANS: usize = 48;
 
@@ -559,8 +559,19 @@ struct Pane {
     count: Signal<usize>,
     revision: Signal<u64>,
     hunks: Signal<Vec<usize>>,
+    /// Where each hunk is in the list, counted in rows, comments included.
+    places: Signal<Vec<usize>>,
+    /// The rows with the comments between them.
+    shown: Signal<Vec<Shown>>,
     jump: Signal<Jump>,
     handle: ScrollHandle,
+}
+
+/// What a row needs to open a comment.
+#[derive(Clone, Copy)]
+struct Commenting {
+    local: Local,
+    state: comments::State,
 }
 
 pub(super) fn view(app: App, local: Local) -> impl View {
@@ -577,8 +588,20 @@ pub(super) fn view(app: App, local: Local) -> impl View {
             count: cx.signal(0),
             revision: cx.signal(0),
             hunks: cx.signal(Vec::new()),
+            places: cx.signal(Vec::new()),
+            shown: cx.signal(Vec::new()),
             jump: cx.signal(None),
             handle: ScrollHandle::new(cx),
+        };
+        let root = app
+            .controller
+            .borrow()
+            .as_ref()
+            .map(|c| c.files().root().to_owned())
+            .unwrap_or_default();
+        let commenting = Commenting {
+            local,
+            state: comments::State::new(cx, root),
         };
         // A new diff or layout starts at the top.
         cx.effect(move |rt| {
@@ -606,32 +629,47 @@ pub(super) fn view(app: App, local: Local) -> impl View {
             pane.jump.set(rt, None);
             pane.handle.offset().set(rt, Vector::ZERO);
         });
-        let list = lazy_list(pane.count, pane.revision, ROW_HEIGHT, move |cx, index| {
-            let known = pane.language.with_untracked(cx, |language| *language);
-            let start = pane
-                .states
-                .with_untracked(cx, |states| states.get(index).copied())
-                .unwrap_or_default();
-            match pane
-                .rows
-                .with_untracked(cx, |rows| rows.get(index).cloned())
-            {
-                Some(Row::Full(line)) => {
-                    let hunk = pane
-                        .hunks
-                        .with_untracked(cx, |hunks| hunks.binary_search(&index).ok());
-                    full_row(ui.scheme, line, hunk, known, start[0]).boxed()
+        // Separate from the rows, which stay mounted as comments come and go.
+        cx.effect(move |rt| {
+            let revision = pane.revision.get(rt);
+            commenting.state.changed.get(rt);
+            let attached = commenting.state.attached(rt, local, revision);
+            let hunks = pane.hunks.with_untracked(rt, Clone::clone);
+            let (shown, places) = pane.rows.with_untracked(rt, |rows| {
+                comments::interleave(rows.iter().map(indices), revision, &attached, &hunks)
+            });
+            pane.places.set(rt, places);
+            pane.shown.set(rt, shown);
+        });
+        let list = variable_list(
+            pane.shown,
+            Shown::key,
+            ROW_HEIGHT,
+            move |cx, item| match item.with_untracked(cx, Clone::clone) {
+                Shown::Row { index, .. } => diff_row(cx, ui.scheme, pane, commenting, index),
+                Shown::Composer { line, .. } => {
+                    let place = pane.shown.with_untracked(cx, |shown| {
+                        let above = shown
+                            .iter()
+                            .take_while(|s| !matches!(s, Shown::Composer { .. }));
+                        above.map(Shown::rows).sum()
+                    });
+                    let stale = line.is_none();
+                    comments::composer(
+                        ui.scheme,
+                        local,
+                        commenting.state,
+                        stale,
+                        place,
+                        pane.handle,
+                    )
+                    .boxed()
                 }
-                Some(Row::Pair(old, new)) => hstack((
-                    half(ui.scheme, old, false, known, start[0]),
-                    half(ui.scheme, new, true, known, start[1]),
-                ))
-                .items_stretch()
-                .gap(2.0)
-                .boxed(),
-                None => vstack(()).boxed(),
-            }
-        })
+                Shown::Comment {
+                    id, title, body, ..
+                } => comments::comment(ui.scheme, commenting.state, id, title, body).boxed(),
+            },
+        )
         .scroll_handle(pane.handle)
         .min_w(bind(move |rt| width.get(rt)))
         .flex_1()
@@ -702,13 +740,11 @@ fn summary(rt: &mut Runtime, local: Local, pane: Pane) -> String {
     let mut parts: Vec<String> = file.into_iter().collect();
     let offset = pane.handle.offset().get(rt).y;
     let jump = pane.jump.get(rt);
-    let hunk = pane.hunks.with(rt, |hunks| {
-        (!hunks.is_empty()).then(|| {
-            let at = current(hunks, jump, offset);
-            (at, hunks.len(), hunks.get(at).copied())
-        })
+    let hunk = pane.places.with(rt, |places| {
+        (!places.is_empty()).then(|| (current(places, jump, offset), places.len()))
     });
-    if let Some((at, total, row)) = hunk {
+    if let Some((at, total)) = hunk {
+        let row = pane.hunks.with(rt, |hunks| hunks.get(at).copied());
         let mut label = format!("Hunk {} of {total}", at + 1);
         pane.rows.with(rt, |rows| {
             if let Some(Row::Full(line)) = row.and_then(|row| rows.get(row))
@@ -755,9 +791,9 @@ fn hunk_button(scheme: Signal<Look>, pane: Pane, label: &'static str, forward: b
     let find = move |rt: &mut Runtime| {
         let offset = pane.handle.offset().get(rt).y;
         let jump = pane.jump.get(rt);
-        pane.hunks.with(rt, |hunks| {
-            target(hunks, jump, offset, forward)
-                .and_then(|hunk| hunks.get(hunk).map(|&row| (hunk, row)))
+        pane.places.with(rt, |places| {
+            target(places, jump, offset, forward)
+                .and_then(|hunk| places.get(hunk).map(|&row| (hunk, row)))
         })
     };
     button(label)
@@ -765,7 +801,8 @@ fn hunk_button(scheme: Signal<Look>, pane: Pane, label: &'static str, forward: b
         .disabled(bind(move |rt| find(rt).is_none()))
         .on_click(move |cx, _| {
             if let Some((hunk, row)) = find(cx) {
-                pane.handle.scroll_to_index(cx, row);
+                let x = pane.handle.offset().with_untracked(cx, |o| o.x);
+                pane.handle.scroll_to_offset(cx, Vector::new(x, top(row)));
                 let at = pane.handle.offset().with_untracked(cx, |o| o.y);
                 pane.jump.set(cx, Some((hunk, at)));
             }
@@ -830,8 +867,87 @@ fn gutter(line: &Line, hunk: Option<usize>) -> String {
     }
 }
 
+/// The [`Line::index`] of what a row shows.
+fn indices(row: &Row) -> [Option<usize>; 2] {
+    let index = |line: &Option<Line>| line.as_ref().map(|l| l.index);
+    match row {
+        Row::Full(line) => [Some(line.index), None],
+        // An unchanged line is on both sides.
+        Row::Pair(old, new) if old == new => [index(new), None],
+        Row::Pair(old, new) => [index(old), index(new)],
+    }
+}
+
+fn diff_row(
+    cx: &mut Cx,
+    scheme: Signal<Look>,
+    pane: Pane,
+    commenting: Commenting,
+    index: usize,
+) -> AnyView {
+    let known = pane.language.with_untracked(cx, |language| *language);
+    let start = pane
+        .states
+        .with_untracked(cx, |states| states.get(index).copied())
+        .unwrap_or_default();
+    match pane
+        .rows
+        .with_untracked(cx, |rows| rows.get(index).cloned())
+    {
+        Some(Row::Full(line)) => {
+            let hunk = pane
+                .hunks
+                .with_untracked(cx, |hunks| hunks.binary_search(&index).ok());
+            full_row(scheme, commenting, line, hunk, known, start[0]).boxed()
+        }
+        Some(Row::Pair(old, new)) => {
+            // An unchanged line is commented on from its new side only.
+            let old_commenting = (old != new).then_some(commenting);
+            hstack((
+                half(scheme, old_commenting, old, false, known, start[0]),
+                half(scheme, Some(commenting), new, true, known, start[1]),
+            ))
+            .items_stretch()
+            .gap(2.0)
+            .h(ROW_HEIGHT)
+            .boxed()
+        }
+        None => vstack(()).h(ROW_HEIGHT).boxed(),
+    }
+}
+
+/// Line numbers, which on a line of code open a comment on it.
+fn line_gutter(
+    scheme: Signal<Look>,
+    commenting: Option<Commenting>,
+    line: Option<&Line>,
+    shown: String,
+) -> AnyView {
+    let target = line.filter(|line| is_code(line)).zip(commenting);
+    let Some((line, Commenting { local, state })) = target else {
+        return number(scheme, shown).boxed();
+    };
+    let label = match (line.new, line.old) {
+        (Some(new), _) => format!("Comment on line {new}"),
+        (None, old) => format!("Comment on old line {}", digits(old)),
+    };
+    let (index, kind) = (line.index, line.kind);
+    button(shown)
+        .label(label)
+        .modifier(code_font())
+        .text_size(code_size())
+        .text_color(tone(scheme, |p| p.muted))
+        .bg(bind(move |rt| line_color(scheme.get(rt), kind)))
+        .h(ROW_HEIGHT)
+        .p(0.0)
+        .shrink(0.0)
+        .on_click(move |cx, _| state.open(cx, local, index))
+        .boxed()
+}
+
 fn full_row(
     scheme: Signal<Look>,
+    commenting: Commenting,
     line: Line,
     hunk: Option<usize>,
     language: Option<&Language>,
@@ -841,7 +957,7 @@ fn full_row(
     let numbers = gutter(&line, hunk);
     let language = language.filter(|_| is_code(&line));
     hstack((
-        number(scheme, numbers),
+        line_gutter(scheme, Some(commenting), Some(&line), numbers),
         code(scheme, line.text, language, state),
         text(line.context.to_string())
             .modifier(code_font())
@@ -853,6 +969,7 @@ fn full_row(
     .items_center()
     .gap(8.0)
     .px(6.0)
+    .h(ROW_HEIGHT)
     .overflow_hidden()
     .bg(bind(move |rt| line_color(scheme.get(rt), kind)))
 }
@@ -860,6 +977,7 @@ fn full_row(
 /// One side of a pair; blank where the other side has no counterpart.
 fn half(
     scheme: Signal<Look>,
+    commenting: Option<Commenting>,
     line: Option<Line>,
     new: bool,
     language: Option<&Language>,
@@ -867,28 +985,29 @@ fn half(
 ) -> impl View {
     let kind = line.as_ref().map(|l| l.kind);
     let language = language.filter(|_| line.as_ref().is_some_and(is_code));
-    let (shown, content) = line.map_or_else(
-        || (None, Arc::from("")),
-        |l| (if new { l.new } else { l.old }, l.text),
+    let shown = line.as_ref().and_then(|l| if new { l.new } else { l.old });
+    let numbers = line_gutter(
+        scheme,
+        commenting,
+        line.as_ref(),
+        format!("{:>5}", digits(shown)),
     );
-    hstack((
-        number(scheme, format!("{:>5}", digits(shown))),
-        code(scheme, content, language, state),
-    ))
-    .items_center()
-    .gap(8.0)
-    .px(6.0)
-    .basis(0.0)
-    .flex_1()
-    .min_w(0.0)
-    .overflow_hidden()
-    .bg(bind(move |rt| {
-        let look = scheme.get(rt);
-        match kind {
-            Some(kind) => line_color(look, kind),
-            None => theme::palette(look).raised,
-        }
-    }))
+    let content = line.map_or_else(|| Arc::from(""), |l| l.text);
+    hstack((numbers, code(scheme, content, language, state)))
+        .items_center()
+        .gap(8.0)
+        .px(6.0)
+        .basis(0.0)
+        .flex_1()
+        .min_w(0.0)
+        .overflow_hidden()
+        .bg(bind(move |rt| {
+            let look = scheme.get(rt);
+            match kind {
+                Some(kind) => line_color(look, kind),
+                None => theme::palette(look).raised,
+            }
+        }))
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@
 //! of the `keyed` view that made it, so a newer one drops the older result.
 
 mod branches;
+mod comments;
 mod diff;
 mod stage;
 
