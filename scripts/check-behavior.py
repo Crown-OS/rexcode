@@ -14,6 +14,9 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("a reply's pictures read once each", "finds_local_images_outside_code"),
+    ("a picture draws at its own shape", "thumbnails_fit_and_the_cache_is_bounded"),
+    ("a picture opens in the lightbox among its tray's", "opens_moves_copies_and_closes_the_gallery"),
     ("a project renames in place", "renames_in_place_with_enter_and_escape"),
     ("a project is removed after a confirm", "removal_asks_first_and_keeps_the_folder"),
     ("the search finds projects by name or folder", "the_search_narrows_the_list_and_says_when_nothing_matches"),

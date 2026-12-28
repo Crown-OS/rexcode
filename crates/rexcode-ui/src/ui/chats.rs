@@ -8,6 +8,7 @@ pub(super) mod file_mentions;
 mod find;
 mod list_break;
 mod mentions;
+mod pictures;
 pub(super) mod scroll;
 
 use crownui::ext::NodeId;
@@ -16,6 +17,7 @@ use rexcode_protocol::ConversationId;
 
 use self::composer::composer;
 use self::find::Find;
+use self::pictures::Pictures;
 use self::scroll::{Positions, Session, Tracker};
 use super::markdown::mounted;
 use super::theme::typography::sized;
@@ -185,12 +187,19 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
         handle,
         follow,
     );
+    let controller = app.controller.clone();
+    let pictures = Pictures::new(cx, ui.scheme, move || {
+        let controller = controller.try_borrow().ok()?;
+        Some(controller.as_ref()?.files().root().to_owned())
+    });
     let list = variable_list(ui.entries, entry_key, ROW_ESTIMATE, {
         let app = app.clone();
         let place = place.clone();
+        let pictures = pictures.clone();
         move |cx, item| {
             let key = item.with_untracked(cx, entry_key);
-            place.row(key, find.measured(key, entry(cx, app.clone(), item, find)))
+            let row = entry(cx, app.clone(), item, find, &pictures);
+            place.row(key, find.measured(key, row))
         }
     })
     .scroll_handle(handle)
@@ -230,6 +239,7 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
         scroll_view(composer(app, id, follow, field, find))
             .max_h(240.0)
             .min_h(0.0),
+        pictures.lightbox(),
     ))
     .items_stretch()
     .gap(4.0)
@@ -251,7 +261,13 @@ fn at_end(runtime: &Runtime, handle: ScrollHandle) -> bool {
     offset + viewport >= content - FOLLOW_SLACK
 }
 
-fn entry(cx: &mut Cx, app: App, item: Signal<Entry>, find: Find) -> impl View + use<> {
+fn entry(
+    cx: &mut Cx,
+    app: App,
+    item: Signal<Entry>,
+    find: Find,
+    pictures: &Pictures,
+) -> impl View + use<> {
     let ui = app.ui;
     // The key and speaker of a row, and whether it has unsent text, never change.
     let (key, speaker, restorable) = item.with_untracked(cx, |entry| {
@@ -295,6 +311,7 @@ fn entry(cx: &mut Cx, app: App, item: Signal<Entry>, find: Find) -> impl View + 
             if speaker == Speaker::Assistant {
                 vstack((
                     super::markdown::reply(cx, item, ui.scheme, find.text_hook(key)),
+                    pictures.reply(cx, key, item),
                     super::file_links::view(cx, app, item),
                 ))
                 .items_stretch()
