@@ -56,10 +56,6 @@ impl Queue {
         self.awaiting
     }
 
-    pub(crate) fn full(&self) -> bool {
-        self.items.len() >= MAX_QUEUED_MESSAGES
-    }
-
     pub(crate) fn push(&mut self, text: String) {
         if self.items.is_empty() {
             self.paused = false;
@@ -85,7 +81,9 @@ impl Queue {
 
     /// Starts editing a message, with `body` as the text to change.
     pub(crate) fn begin_edit(&mut self, id: u64, body: String) {
-        self.editing = Some((id, body));
+        if self.editing.is_none() {
+            self.editing = Some((id, body));
+        }
     }
 
     pub fn set_edit(&mut self, body: impl Into<String>) {

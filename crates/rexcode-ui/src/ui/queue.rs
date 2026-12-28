@@ -51,7 +51,15 @@ pub(super) fn view(
                 if queue.editing == Some(item.id) {
                     editor(cx, app.clone(), id, name).boxed()
                 } else {
-                    row(app.clone(), id, item.id, item.text, name).boxed()
+                    row(
+                        app.clone(),
+                        id,
+                        item.id,
+                        item.text,
+                        name,
+                        queue.editing.is_some(),
+                    )
+                    .boxed()
                 }
             })
             .collect();
@@ -64,7 +72,11 @@ pub(super) fn view(
                 paused,
             ))
             .items_center(),
-            scroll_view(vstack(rows).items_stretch().gap(4.0)).max_h(160.0),
+            scroll_view(vstack(rows).items_stretch().gap(4.0)).max_h(if title.is_empty() {
+                160.0
+            } else {
+                48.0
+            }),
         ))
         .role(Role::Group)
         .label(format!("Message queue{suffix}"))
@@ -77,12 +89,20 @@ pub(super) fn view(
     .shrink(0.0)
 }
 
-fn row(app: App, id: ConversationId, message: u64, body: String, name: String) -> impl View {
+fn row(
+    app: App,
+    id: ConversationId,
+    message: u64,
+    body: String,
+    name: String,
+    editing: bool,
+) -> impl View {
     let ui = app.ui;
     let edit = app.clone();
     hstack((
         text(body).truncate().flex_1().min_w(0.0),
         button("Edit")
+            .disabled(editing)
             .label(format!("Edit {name}"))
             .bg(tone(ui.scheme, |p| p.raised))
             .shrink(0.0)

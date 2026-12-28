@@ -206,3 +206,68 @@ fn queued_messages_are_edited_and_removed() -> anyhow::Result<()> {
     assert_eq!(chat.deliver(command(2))?, "two");
     Ok(())
 }
+
+#[test]
+fn editing_another_message_cannot_release_the_first() -> anyhow::Result<()> {
+    let mut chat = Chat::running()?;
+    assert!(chat.queue("first") && chat.queue("second"));
+    chat.model.edit_queued(chat.id, 1);
+    chat.model
+        .queue_mut(chat.id)
+        .context("queue")?
+        .set_edit("changed");
+    chat.end(command(1), Outcome::Succeeded);
+    chat.model.edit_queued(chat.id, 2);
+    assert_eq!(chat.chat()?.queue().edit_body(), Some("changed"));
+    assert!(chat.model.deliverable().is_empty());
+    chat.model.save_queued(chat.id);
+    assert_eq!(chat.deliver(command(2))?, "changed");
+    Ok(())
+}
+
+#[test]
+fn completion_inside_a_snapshot_releases_or_pauses_follow_ups() -> anyhow::Result<()> {
+    for outcome in [Outcome::Succeeded, Outcome::Cancelled] {
+        let mut chat = Chat::running()?;
+        assert!(chat.queue("queued"));
+        let turn = command(1);
+        let mut state = ConversationState::new(chat.id);
+        for (n, event) in [
+            Event::ConversationCreated { title: "t".into() },
+            Event::CommandAccepted {
+                command_id: turn,
+                command: Command::SendMessage {
+                    message_id: turn.to_string().parse()?,
+                    text: "go".into(),
+                },
+            },
+            Event::OutcomeRecorded {
+                command_id: turn,
+                outcome: outcome.clone(),
+            },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            state.apply(&EventEnvelope {
+                version: PROTOCOL_VERSION,
+                conversation: chat.id,
+                sequence: Sequence(n as u64 + 1),
+                event,
+            })?;
+        }
+        chat.model.apply(Update::Polled {
+            conversation: chat.id,
+            result: Ok(Response::Replay(Replay::Snapshot {
+                snapshot: state.snapshot(),
+                events: Vec::new(),
+            })),
+        });
+        if outcome == Outcome::Succeeded {
+            assert_eq!(chat.deliver(command(2))?, "queued");
+        } else {
+            assert!(chat.chat()?.queue().paused());
+        }
+    }
+    Ok(())
+}

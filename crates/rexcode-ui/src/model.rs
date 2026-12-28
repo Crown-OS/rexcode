@@ -191,6 +191,19 @@ impl Conversation {
     }
 
     /// Follow-ups waiting for the running turn.
+    /// Includes the front item until the daemon confirms ownership.
+    pub(crate) fn unsent_follow_ups(&self) -> impl Iterator<Item = &String> {
+        self.pending
+            .iter()
+            .filter_map(|p| p.queued.as_ref())
+            .chain(self.queue.items())
+            .map(|m| &m.text)
+    }
+
+    pub(crate) fn awaiting_queued_receipt(&self) -> bool {
+        self.pending.as_ref().is_some_and(|p| p.queued.is_some())
+    }
+
     pub fn queue(&self) -> &Queue {
         &self.queue
     }
@@ -314,7 +327,8 @@ impl Conversation {
     pub fn can_queue(&self) -> bool {
         self.title().is_some()
             && self.queues()
-            && !self.queue.full()
+            && self.queue.items().len() + usize::from(self.awaiting_queued_receipt())
+                < crate::queue::MAX_QUEUED_MESSAGES
             && !self.draft.trim().is_empty()
     }
 
@@ -383,19 +397,28 @@ impl Conversation {
             Replay::Events(events) => (events, before),
             Replay::Snapshot { snapshot, events } => {
                 // Commands finished inside the snapshot report no events.
-                let state = &self.state;
-                self.running.retain(|id, _| {
-                    state
-                        .command(*id)
-                        .is_some_and(|record| record.outcome.is_none())
-                });
+                let queue = &mut self.queue;
+                self.running
+                    .retain(|id, _| match snapshot.state.command(*id) {
+                        Some(record) => match &record.outcome {
+                            None => true,
+                            Some(outcome) => {
+                                queue.turn_ended(*id, outcome);
+                                false
+                            }
+                        },
+                        None => {
+                            queue.pause();
+                            false
+                        }
+                    });
                 (events, snapshot.state.messages().len())
             }
         };
         // A snapshot reports no events for what it already covers.
-        if matches!(replay, Replay::Snapshot { .. })
+        if let Replay::Snapshot { snapshot, .. } = &replay
             && let Some(command) = self.queue.awaiting()
-            && let Some(record) = self.state.command(command)
+            && let Some(record) = snapshot.state.command(command)
         {
             let outcome = record.outcome.clone();
             self.queue_turn_started(command);

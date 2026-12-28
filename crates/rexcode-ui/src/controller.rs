@@ -623,7 +623,11 @@ impl Controller {
             // A receipt clears the draft that was sent.
             let submitted = match &update {
                 crate::worker::Update::Submitted { conversation, .. } => Some(*conversation),
-                crate::worker::Update::Polled { .. } => None,
+                crate::worker::Update::Polled { conversation, .. } => self
+                    .model
+                    .conversation(*conversation)
+                    .filter(|chat| chat.awaiting_queued_receipt())
+                    .map(|_| *conversation),
             };
             self.model.apply(update);
             if let Some(id) = submitted {

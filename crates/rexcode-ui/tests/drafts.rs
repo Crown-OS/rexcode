@@ -212,3 +212,50 @@ fn restored_follow_ups_wait_for_explicit_resume() -> anyhow::Result<()> {
     assert_eq!(q.items()[0].text, "revised");
     Ok(())
 }
+
+#[test]
+fn unconfirmed_follow_up_survives_shutdown() -> anyhow::Result<()> {
+    struct Failing;
+    impl Transport for Failing {
+        fn send(&self, request: &Request) -> anyhow::Result<Response> {
+            match request {
+                Request::Submit(_) => anyhow::bail!("no receipt"),
+                _ => Daemon.send(request),
+            }
+        }
+    }
+    let [id, _] = chats()?;
+    let directory = tempfile::tempdir()?;
+    let index = Index::new(directory.path().join("list.json"));
+    index.save(&[id])?;
+    std::fs::write(
+        directory.path().join("list.drafts"),
+        format!(r#"{{"{id}":{{"queued":["unconfirmed","later"]}}}}"#),
+    )?;
+    let mut c = Controller::new(Failing, index.clone(), None)?;
+    until(&mut c, |c| {
+        c.model().conversation(id).is_some_and(|chat| chat.loaded())
+    })?;
+    c.resume_queue(id);
+    until(&mut c, |c| {
+        c.model()
+            .conversation(id)
+            .is_some_and(|chat| chat.submission_error().is_some())
+    })?;
+    c.set_draft("keep this too");
+    assert!(c.flush_drafts());
+    drop(c);
+    let c = open(&index)?;
+    let chat = c.model().conversation(id).context("chat")?;
+    assert!(chat.queue().paused());
+    assert_eq!(
+        chat.queue()
+            .items()
+            .iter()
+            .map(|m| m.text.as_str())
+            .collect::<Vec<_>>(),
+        ["unconfirmed", "later"]
+    );
+    assert_eq!(chat.draft(), "keep this too");
+    Ok(())
+}

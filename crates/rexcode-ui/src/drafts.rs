@@ -97,19 +97,14 @@ impl Drafts {
         let current = model.conversation(id).filter(|chat| {
             !chat.draft().is_empty()
                 || !chat.attached().is_empty()
-                || !chat.queue().items().is_empty()
+                || chat.unsent_follow_ups().next().is_some()
         });
         let unchanged = match (current, self.seen.get(&id)) {
             (None, None) => true,
             (Some(chat), Some(saved)) => {
                 chat.draft() == saved.text
                     && chat.attached() == saved.attached
-                    && chat
-                        .queue()
-                        .items()
-                        .iter()
-                        .map(|m| &m.text)
-                        .eq(saved.queued.iter())
+                    && chat.unsent_follow_ups().eq(saved.queued.iter())
             }
             _ => false,
         };
@@ -119,12 +114,7 @@ impl Drafts {
         let draft = current.map(|chat| Draft {
             text: chat.draft().to_owned(),
             attached: chat.attached().to_vec(),
-            queued: chat
-                .queue()
-                .items()
-                .iter()
-                .map(|m| m.text.clone())
-                .collect(),
+            queued: chat.unsent_follow_ups().cloned().collect(),
         });
         match &draft {
             Some(draft) => self.seen.insert(id, draft.clone()),
