@@ -227,3 +227,142 @@ fn model_search_finds_providers_and_keeps_namesakes_distinct() {
     assert_eq!(search(&rows, "same"), [0, 1]);
     assert!(search(&rows, "missing").is_empty());
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::{Context, ensure};
+    use crownui::ext::Ui;
+    use semantics::{SemanticId, UiAction};
+    use std::time::Duration;
+
+    struct Window {
+        ui: Ui,
+        layout: view::LayoutState<taffy_layout::TaffyEngine>,
+        text: view::TextCache<graphics::RecordingTextSystem>,
+    }
+    impl Window {
+        fn new(count: usize) -> Self {
+            let mut ui = Ui::new(component(move |cx| {
+                let picks = Picks {
+                    agent: cx.signal(Some(0)),
+                    model: cx.signal(String::new()),
+                    loaded: cx.signal(None),
+                };
+                let scheme = cx.signal(Look {
+                    scheme: ColorScheme::Light,
+                    accent: None,
+                    weight: Default::default(),
+                    hide_emails: false,
+                });
+                let picker = Picker {
+                    picks,
+                    scheme,
+                    opened: cx.signal(true),
+                    active: cx.signal(0),
+                    toggle: cx.signal(None),
+                };
+                let rows = catalog((0..count).map(|index| Choice {
+                    agent: Some(Agent::Codex),
+                    model: format!("model-{index:04}"),
+                }));
+                vstack((
+                    menu(cx, picker, rows.into()),
+                    text(bind(move |rt| format!("Pick {}", picks.model.get(rt)))),
+                ))
+                .items_stretch()
+            }));
+            ui.set_viewport(Size::new(420., 320.));
+            Self {
+                ui,
+                layout: view::LayoutState::new(taffy_layout::TaffyEngine::new()),
+                text: view::TextCache::new(graphics::RecordingTextSystem),
+            }
+        }
+        fn render(&mut self) -> Vec<(SemanticId, Role, String, Rect)> {
+            for _ in 0..4 {
+                self.ui.update(Duration::from_millis(16));
+                self.ui.layout(&mut self.layout, &mut self.text);
+                let _ = self.ui.take_frame();
+                self.text.finish_frame();
+            }
+            let tree = self.ui.semantic_tree();
+            let mut stack: Vec<_> = tree.root().into_iter().collect();
+            let mut rows = Vec::new();
+            while let Some(id) = stack.pop() {
+                if let Some(n) = tree.get(id) {
+                    stack.extend(n.children.iter().copied());
+                    if let Some(name) = &n.name {
+                        rows.push((id, n.role, name.clone(), n.bounds));
+                    }
+                }
+            }
+            rows
+        }
+        fn key(&mut self, key: &str) -> anyhow::Result<()> {
+            let id = self.ui.focused_semantic_id().context("no focus")?;
+            self.ui.perform(
+                id,
+                &UiAction::PressKey {
+                    keybind: key.parse().map_err(|e| anyhow::anyhow!("{e:?}"))?,
+                },
+            )?;
+            Ok(())
+        }
+        fn check(&mut self, index: usize, count: usize) -> anyhow::Result<()> {
+            let nodes = self.render();
+            let needle = format!("Codex · model-{index:04}");
+            let (_, _, _, row) = nodes
+                .iter()
+                .find(|(_, role, n, _)| *role == Role::Button && n == &needle)
+                .with_context(|| format!("not mounted: {needle}"))?;
+            let top = nodes
+                .iter()
+                .find(|(_, _, n, _)| n == "Search saved models")
+                .context("no search field")?
+                .3
+                .max_y();
+            let bottom = nodes
+                .iter()
+                .find(|(_, _, n, _)| n == &format!("{} of {count}", index + 1))
+                .context("wrong selection")?
+                .3
+                .min_y();
+            ensure!(
+                row.min_y() >= top && row.max_y() <= bottom && row.size.height > 0.,
+                "{needle} at {row:?} outside {top}..{bottom}"
+            );
+            let held = nodes
+                .iter()
+                .filter(|(_, role, n, _)| *role == Role::Button && n.starts_with("Codex · "))
+                .count();
+            ensure!(held <= 16, "unexpected retained row count {held}");
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn saved_model_keys_wrap_to_the_last_of_thousands_and_choose_it() -> anyhow::Result<()> {
+        let mut view = Window::new(3000);
+        view.check(0, 3000)?;
+        view.key("ArrowUp")?;
+        view.check(2999, 3000)?;
+        view.key("Enter")?;
+        assert!(
+            view.render()
+                .iter()
+                .any(|(_, _, n, _)| n == "Pick model-2999")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn saved_model_keys_keep_each_row_in_view() -> anyhow::Result<()> {
+        let mut view = Window::new(48);
+        for i in 0..48 {
+            view.check(i, 48)?;
+            view.key("ArrowDown")?;
+        }
+        view.check(0, 48)
+    }
+}

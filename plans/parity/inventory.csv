@@ -150,7 +150,7 @@ apps/zgx/ui/tests/composer_motion.test.luau,4500813721c738b070f4a47c65e368b1d3b4
 apps/zgx/ui/tests/composer_place.test.luau,4ac2c2f58422c9546a8fbc46e7d15225350e7ba3,pending,,
 apps/zgx/ui/tests/composer_press.test.luau,cb08102fff2bebfb7878a57af4d45767a76d938e,mapped,blank composer space,Desktop semantic test checks blank press and button behavior. Real pointer input pending.
 apps/zgx/ui/tests/date_picker.test.luau,360e87e42ac1232efac015eb150e1b8feb55f8a2,mapped,calendar keyboard navigation,tests/date_picker.rs the_keyboard_picks_a_day_into_the_draft. Minimum and time control pending.
-apps/zgx/ui/tests/dropdown_long.test.luau,c9a6d136ed8e82da60d09a9fcbef6e0fac96ebaa,pending,,
+apps/zgx/ui/tests/dropdown_long.test.luau,c9a6d136ed8e82da60d09a9fcbef6e0fac96ebaa,mapped,keyboard scrolling through saved models,saved_model_keys_wrap_to_the_last_of_thousands_and_choose_it checks the 3000th choice and mounted row bound. saved_model_keys_keep_each_row_in_view verifies a full traversal. Paired render and pointer checks remain.
 apps/zgx/ui/tests/editor_menu.test.luau,0619f589a56def325332bffc0566daeb0968dcb8,mapped,file editor menu,"editor_menu_selects_copies_and_cuts_the_live_text, only_what_can_be_done_is_enabled and paste_reaches_the_editor exercise native actions. Platform lookup and pointer comparison pending."
 apps/zgx/ui/tests/elapsed_time.test.luau,1472d90b82cfe89a91e1e6f3cb1950c97ebb3f86,mapped,line 1,zgx test ui 'running timer' passed. Desktop creates_a_chat_sends_and_offers_interrupt checks the live label. Time starts on observation after reconnect.
 apps/zgx/ui/tests/engine_update.test.luau,9eb24209f0bac18d654a130ba4040bb9b1f1c5ad,pending,,
