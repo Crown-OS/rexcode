@@ -24,13 +24,27 @@ after the destination text. Use **Attach chat** to append a title and ID
 without sending the other transcript. In the main composer, type `@` and
 part of a filename to insert a link. The picker scans project filenames
 on a worker, skips symlinks, and can include files ignored by Git.
-Selecting a file sends nothing. Check the path in your draft before sending.
+**Attach file** opens the same list. Each chip represents a project link.
+Removing a chip removes the matching links from the text. The file contents
+are not uploaded. Selecting a file sends nothing. Check the path in your draft before sending.
 
-Draft text and attached chat references are saved locally as plain text
+Draft text, queued messages and attached chat references are saved locally as plain text
 in `ui-conversations.drafts` with mode 0600. The writer batches edits for
 500 ms of quiet time or two seconds of continuous typing. A crash can
 lose recent edits. Failed sends keep the draft. Opening the same chat in
 two windows can cause a later save to replace the other window’s text.
+
+Type `/` in an empty main composer to open local commands. Use the arrows
+and Enter to select a command. Escape dismisses the list so the draft can
+be sent as ordinary text. The local commands include `/files`, `/dashboard`,
+`/terminal`, `/mcp`, `/split`, `/clear-search` and `/interrupt`. Interrupt
+requires a second choice.
+
+During a turn, **Queue** keeps up to 16 follow-ups per chat. Each success
+releases one message. A failed or interrupted turn pauses delivery. Restored
+queues always wait for **Resume queue**. After a connection failure check
+the chat for an earlier delivery before resuming. **Insert date** appends
+an ISO date. **Tasks** keeps a local checklist separate from team runs.
 
 Choose **Split** beside another chat to add it to the workspace. The grid
 holds up to six chats. Each pane has its own input, send and interrupt
@@ -39,9 +53,11 @@ arrow keys. Home restores even sizing. **Jump to latest** returns to the
 bottom of one chat. **Main** exchanges it with the primary pane. Use **Running** to
 find a working chat or interrupt its turn without switching chats.
 
-The desktop remembers open tabs, the active chat and its split layout. It still starts
-on Dashboard. **Appearance** stores theme, accent and text weight for the
-next launch. **Hide reply emails** masks recognized email addresses in
+The desktop remembers open tabs, the active chat, split layout and reading positions. It still starts
+on Dashboard. **Appearance** stores theme, accent, fonts, size, weight and reduced
+motion for the next launch. Reduced motion currently applies to the palette.
+Local JSON themes can be previewed and applied with one level of undo.
+They carry appearance, accent and text weight only. **Hide reply emails** masks recognized email addresses in
 assistant replies only. Partial addresses may appear while streaming.
 Search, stored content and provider traffic remain unchanged.
 
@@ -53,6 +69,10 @@ disabled for this window.
 
 | Shortcut | Action |
 | --- | --- |
+| F1 | Toggle shortcut help |
+| Ctrl+Shift+N | Name and create a chat |
+| Alt+1 through Alt+5 | Switch to Dashboard, Chats, Files, Terminal or MCP |
+| Alt+Up / Down | Step through the filtered chat list |
 | Ctrl+1 through Ctrl+9 | Open the corresponding sidebar chat after filtering and folding |
 | Ctrl+B | Hide or show the sidebar |
 | Ctrl+K | Search screens and chat titles |
@@ -69,24 +89,56 @@ Ctrl+Enter works in both modes. The file editor always uses Enter for new lines.
 
 ## Files
 
-**Files** browses the directory `rexcode` was started in and edits UTF-8 text up to 256 KiB and 2,000 lines. Ctrl+Enter saves. A save that finds the file changed or removed keeps your edits and offers to reload or overwrite. Opening or reloading over unsaved edits asks first. Git status is shown when the directory is in a repository; **Refresh** updates it.
+Use **Projects** in **Files** to register a local folder, rename it, choose
+an icon or set a startup default. Removing a project leaves its folder on
+disk. Switching changes the root for Files, Git, GitHub and project links.
+The daemon, providers, builds and terminal keep their working directories.
+Check existing file links when switching. Save or resolve conflicting edits
+first.
+
+Without a default, **Files** opens the launch directory. It edits UTF-8 text up to 256 KiB and 2,000 lines. Ctrl+Enter saves. A save that finds the file changed or removed keeps your edits and offers to reload or overwrite. Opening or reloading over unsaved edits asks first. Git status is shown when the directory is in a repository; **Refresh** updates it.
 
 Unsaved edits are kept while you switch views, and closing the window prompts you to save or discard them.
+
+Markdown files open in preview. **Edit Markdown** shows the original
+source. Switch back to preview to render unsaved edits without changing the
+file. Use the Save button in preview.
 
 **Autosave** starts off. When enabled, it waits for a second of quiet
 after editing, uses the manual save revision check and stops on conflict.
 **Hide Dotfiles** filters the listing.
 
-The files worker checks the open file and directory every 400 ms. It
+Expand directories to load their children. The worker checks the open
+text file and up to 64 expanded directories every 400 ms in rotation. It
 reloads clean text and keeps local edits on conflict. If the file changes
 again after a conflict, **Overwrite** checks the revision again.
 
 Choose **Show Changes** to inspect staged, unstaged and untracked files in
 a Git project. **Refresh changes** rereads the status and selected diff.
-The unified preview shows at most 512 KiB, 5,000 lines and 1,000 characters
+Select a file, then **Stage File…** or **Unstage File…**. Review the
+change and confirm to update the Git index. Git content filters configured
+for the project may run. Staging applies to the entire file even if only a
+prefix fits the preview. The unified preview shows at most 512 KiB, 5,000 lines and 1,000 characters
 per line. **Show Branches** lists local and remote-tracking branches.
 Select one to compare its commit with tracked files under the project
 directory. Use **Refresh comparison** after editing. **Show Files** returns to the editor.
+
+**Split View** pairs additions and deletions. Move between files and hunks
+with the navigation buttons. Shift and the mouse wheel pan long lines.
+**Show GitHub** opens a read-only board. **Refresh GitHub** invokes the
+installed GitHub CLI for this repository using its existing sign-in.
+
+PNG previews accept files up to 4 MiB with sides up to 4,096 pixels and
+at most 8,847,360 pixels total. Use **Fit**, **Actual size** or **Open
+lightbox**. The viewer reads local project files only.
+
+## MCP servers
+
+Use **MCP** to add a trusted local command. Command arguments are stored
+in a private plaintext file. Keep secrets out of command lines. Display
+redaction is best effort. **Run discovery** starts that program with your
+user permissions and requests its tool list. Enabling an entry alone does
+not start it. Discovery makes no tool calls and gives no access to agents.
 
 ## Rich replies
 
@@ -100,6 +152,11 @@ display a JSON line or bar chart. Invalid chart data stays visible as code.
 {"type":"bar","x":["Jan","Feb"],"series":[{"name":"Build","values":[42,38]}]}
 ```
 
+Display math uses double dollar signs or a fenced `math` block. Closed
+`mermaid` flowchart fences offer a source toggle. Unsupported notation
+remains readable as source. Web links offer copy and open actions.
+Opening an HTTP or HTTPS link hands it to the desktop through `xdg-open`.
+
 ## Terminal
 
 Start `rexcode-terminal serve` as your user. Opening **Terminal** alone
@@ -107,6 +164,8 @@ starts no program. **Start shell** uses the desktop working directory.
 **Find sessions** lists sessions for reconnection. Ctrl+] detaches and
 leaves the process running. **End session** removes the session. Use
 Shift+PageUp or Shift+PageDown for scrollback and Ctrl+Shift+V to paste.
+Use Ctrl plus backtick to dock the terminal beside the chats. Drag its
+divider to resize it. Closing the panel leaves the session running.
 The desktop displays plain text. It omits terminal colors, mouse reporting,
 selection and IME composition. Desktop shortcuts take precedence.
 
