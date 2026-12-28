@@ -501,7 +501,8 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
         let empty_toggle = ui.folds.toggle(app.clone());
         let empty_overlays = ui.folds.overlays(app.clone());
 
-        let notifications = toasts::switch(app.clone());
+        let search = controls::search::Search::default();
+        let notifications = toasts::switch(app.clone(), search.clone());
 
         vstack((
             text("Rexcode").text_size(sized(20.0)).font_bold().p(8.0),
@@ -528,7 +529,7 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
             list,
             empty_overlays,
             notifications,
-            controls::panel(settings),
+            controls::panel(settings, search),
         ))
         .items_stretch()
         .w(bind(move |rt| layout.width(rt)))

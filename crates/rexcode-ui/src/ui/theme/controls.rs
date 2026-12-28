@@ -1,5 +1,6 @@
 //! Resolves the preferences into a [`Look`] and draws the controls for them.
 
+pub(in crate::ui) mod search;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -313,7 +314,7 @@ fn width_slider(settings: &Settings) -> impl View + use<> {
     })
 }
 
-fn options(settings: &Settings) -> impl View + use<> {
+fn options(settings: &Settings, search: search::Search) -> impl View + use<> {
     let look = settings.look;
     let appearance = |label: &'static str, value: Appearance| {
         settings.choice(
@@ -340,52 +341,84 @@ fn options(settings: &Settings) -> impl View + use<> {
         )
     };
     let message = settings.message;
+    let theme_modes = row((
+        appearance("System", Appearance::System),
+        appearance("Light", Appearance::Light),
+        appearance("Dark", Appearance::Dark),
+    ));
+    let weights = row((
+        weight("Thin", TextWeight::Thin),
+        weight("Regular", TextWeight::Regular),
+        weight("Heavier", TextWeight::Heavier),
+    ));
+    let sizes = row((
+        size("90%", TextSize::Small),
+        size("100%", TextSize::Regular),
+        size("115%", TextSize::Large),
+        size("130%", TextSize::Larger),
+    ));
     let typography = vstack((
         heading(look, "Text size"),
-        row((
-            size("90%", TextSize::Small),
-            size("100%", TextSize::Regular),
-            size("115%", TextSize::Large),
-            size("130%", TextSize::Larger),
-        )),
+        search.target("Text size", "interface scale 90% 100% 115% 130%", sizes),
         heading(look, "Fonts"),
-        pickers::font(settings, Slot::Interface),
-        pickers::font(settings, Slot::Code),
-        code_size_menu(settings),
-        width_slider(settings),
+        search.target(
+            "Interface font",
+            "family",
+            pickers::font(settings, Slot::Interface),
+        ),
+        search.target(
+            "Code font",
+            "editor family monospace",
+            pickers::font(settings, Slot::Code),
+        ),
+        search.target("Code & diff font size", "editor", code_size_menu(settings)),
+        search.target(
+            "Conversation width",
+            "chat transcript",
+            width_slider(settings),
+        ),
         heading(look, "Accessibility"),
-        settings.choice(
+        search.target(
             "Reduce motion",
-            |p| p.reduce_motion,
-            |p| p.reduce_motion = !p.reduce_motion,
+            "accessibility animation",
+            settings.choice(
+                "Reduce motion",
+                |p| p.reduce_motion,
+                |p| p.reduce_motion = !p.reduce_motion,
+            ),
         ),
     ))
     .items_stretch()
-    .gap(4.0);
+    .gap(4.);
     vstack((
+        search::field(search.clone(), look),
         heading(look, "Theme"),
-        row((
-            appearance("System", Appearance::System),
-            appearance("Light", Appearance::Light),
-            appearance("Dark", Appearance::Dark),
-        )),
+        search.target("Theme", "light dark system mode", theme_modes),
         heading(look, "Accent"),
         row(ACCENTS[0].map(accent).into_iter().collect::<Vec<_>>()),
         row(ACCENTS[1].map(accent).into_iter().collect::<Vec<_>>()),
-        custom_accent(settings),
-        heading(look, "Text weight"),
-        row((
-            weight("Thin", TextWeight::Thin),
-            weight("Regular", TextWeight::Regular),
-            weight("Heavier", TextWeight::Heavier),
-        )),
-        typography,
-        settings.choice(
-            "Hide reply emails",
-            |p| p.hide_emails,
-            |p| p.hide_emails = !p.hide_emails,
+        search.target(
+            "Accent color",
+            "custom blue teal green orange pink",
+            custom_accent(settings),
         ),
-        templates::section(settings),
+        heading(look, "Text weight"),
+        search.target("Text weight", "thin regular heavier bold", weights),
+        typography,
+        search.target(
+            "Hide reply emails",
+            "privacy",
+            settings.choice(
+                "Hide reply emails",
+                |p| p.hide_emails,
+                |p| p.hide_emails = !p.hide_emails,
+            ),
+        ),
+        search.target(
+            "Theme templates",
+            "import export preview path",
+            templates::section(settings),
+        ),
         text(bind(move |rt| message.get(rt)))
             .text_size(sized(11.0))
             .text_color(tone(look, |p| p.on_warning)),
@@ -423,7 +456,7 @@ fn custom_accent(settings: &Settings) -> impl View + use<> {
 }
 
 /// A collapsible panel of the appearance settings.
-pub(in crate::ui) fn panel(settings: Settings) -> impl View {
+pub(in crate::ui) fn panel(settings: Settings, search: search::Search) -> impl View {
     let look = settings.look;
     let system = settings.system;
     let watch_desktop = settings.watch_desktop;
@@ -447,11 +480,14 @@ pub(in crate::ui) fn panel(settings: Settings) -> impl View {
             },
         )
         .display_none();
+        let search = search.clone();
         let body = keyed(
             move |rt| open.get(rt),
             move |_, shown| {
                 if shown {
-                    scroll_view(options(&settings)).max_h(268.0).boxed()
+                    scroll_view(options(&settings, search.clone()))
+                        .max_h(268.0)
+                        .boxed()
                 } else {
                     vstack(()).display_none().boxed()
                 }

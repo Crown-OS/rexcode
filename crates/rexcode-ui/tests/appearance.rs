@@ -328,3 +328,30 @@ fn conversation_width_obeys_home_end_and_survives_restart() -> anyhow::Result<()
     find(&mut restored, Role::Text, "Conversation width · 560")?;
     Ok(())
 }
+
+#[test]
+fn settings_search_focuses_the_matching_control_without_changing_it() -> anyhow::Result<()> {
+    let mut ui = open(Store::in_memory());
+    for (terms, name) in [
+        ("task completed", "Completion sound"),
+        ("reduce motion", "Reduce motion"),
+    ] {
+        click(&mut ui, "Appearance")?;
+        let input = find(&mut ui, Role::TextField, "Search settings")?;
+        ui.perform(input, &UiAction::Focus)?;
+        ui.perform(input, &UiAction::TypeText { text: terms.into() })?;
+        find(&mut ui, Role::Button, &format!("Go to {name}"))?;
+        let keybind = "Enter".parse().map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        ui.perform(input, &UiAction::PressKey { keybind })?;
+        let expected = if terms == "task completed" {
+            "Completion sound: on"
+        } else {
+            name
+        };
+        let target = find(&mut ui, Role::Button, expected)?;
+        assert_eq!(ui.focused_semantic_id(), Some(target));
+        assert!(find(&mut ui, Role::Button, &format!("Go to {name}")).is_err());
+        click(&mut ui, "Appearance")?;
+    }
+    Ok(())
+}

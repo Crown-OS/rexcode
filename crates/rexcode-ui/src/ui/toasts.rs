@@ -324,7 +324,7 @@ impl Hook {
 }
 
 /// The sidebar switches.
-pub(super) fn switch(app: App) -> impl View {
+pub(super) fn switch(app: App, search: super::theme::controls::search::Search) -> impl View {
     let (hook, scheme) = (app.toasts, app.ui.scheme);
     let toggle = |name: &'static str, shown: Signal<bool>, flip: fn(&mut Notifications)| {
         let hook = hook.clone();
@@ -344,15 +344,27 @@ pub(super) fn switch(app: App) -> impl View {
         })
     };
     vstack((
-        toggle("Notifications", hook.enabled, |state| {
-            state.set_enabled(!state.enabled());
-        }),
-        toggle("Sounds", hook.sound, |state| {
-            state.set_sound(!state.sound());
-        }),
-        toggle("Completion sound", hook.completion_sound, |state| {
-            state.set_completion_sound(!state.completion_sound());
-        }),
+        search.target(
+            "Notifications",
+            "alerts",
+            toggle("Notifications", hook.enabled, |state| {
+                state.set_enabled(!state.enabled());
+            }),
+        ),
+        search.target(
+            "Sounds",
+            "notifications chimes",
+            toggle("Sounds", hook.sound, |state| {
+                state.set_sound(!state.sound());
+            }),
+        ),
+        search.target(
+            "Completion sound",
+            "notifications sounds task completed chime",
+            toggle("Completion sound", hook.completion_sound, |state| {
+                state.set_completion_sound(!state.completion_sound());
+            }),
+        ),
     ))
     .items_stretch()
     .gap(4.0)
