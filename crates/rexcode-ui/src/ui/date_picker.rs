@@ -102,8 +102,6 @@ fn picker(
             }
         });
 
-        // The grid comes before the month buttons, so that the dialog gives it
-        // the keyboard.
         vstack((
             text(bind(move |rt| cursor.get(rt).month_title()))
                 .role(Role::Heading)
@@ -133,6 +131,7 @@ fn picker(
         .gap(8.0)
         // A press in the card is not a press on what lies behind it.
         .on_click(|_, event| event.stop_propagation())
+        .focusable(false)
     })
 }
 

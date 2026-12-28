@@ -112,6 +112,14 @@ impl Desktop {
         self.frames ^= 1;
         let size = 800.0 + f32::from(self.frames);
         self.ui.set_viewport(Size::new(size, size));
+        let mut layout = view::LayoutState::new(taffy_layout::TaffyEngine::new());
+        let mut text = view::TextCache::new(graphics::RecordingTextSystem);
+        for _ in 0..3 {
+            self.ui.update(Duration::from_millis(16));
+            self.ui.layout(&mut layout, &mut text);
+            let _ = self.ui.take_frame();
+            text.finish_frame();
+        }
         let tree = self.ui.semantic_tree();
         let mut stack: Vec<SemanticId> = tree.root().into_iter().collect();
         let mut found = Vec::new();
@@ -154,9 +162,11 @@ impl Desktop {
     /// Presses a key with the focus on the grid.
     fn press(&mut self, key: &str) -> anyhow::Result<()> {
         let grid = self.find(Role::Group, "Calendar days")?.id;
+        let focus = self.ui.focused_semantic_id();
+        let role = focus.and_then(|id| self.ui.semantic_tree().get(id).map(|n| n.role));
         ensure!(
-            self.ui.focused_semantic_id() == Some(grid),
-            "the grid does not have the keyboard"
+            focus == Some(grid),
+            "the grid does not have the keyboard, focus role {role:?}"
         );
         let keybind = key.parse().map_err(|error| anyhow!("{error:?}"))?;
         self.ui.perform(grid, &UiAction::PressKey { keybind })?;
