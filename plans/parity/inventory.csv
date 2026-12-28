@@ -174,7 +174,7 @@ apps/zgx/ui/tests/keep_running.test.luau,94542f06c511ea6d020468ddc8e4f767c15bc2b
 apps/zgx/ui/tests/keys.test.luau,346fd49f98f1abb11e716c861b9625292d4131bd,mapped,keyboard reference,ui/shortcuts.rs f1_shows_and_hides_the_cheat_sheet. Custom binding support pending.
 apps/zgx/ui/tests/lanes_in_place.test.luau,626fafc91d2db7fcca55e9eaf4a0c11d927149fc,mapped,side chat transcript and input,two_panes_stream_send_and_interrupt_independently covers switch and retained drafts. Subagent lanes pending.
 apps/zgx/ui/tests/language.test.luau,ceb3d2f0d894f3bb9e34f37cb95aab11293cdfbd,pending,,
-apps/zgx/ui/tests/launch_keys.test.luau,aac3dfae1ee46357eea817474d6fb30b1bc9b406,pending,,
+apps/zgx/ui/tests/launch_keys.test.luau,aac3dfae1ee46357eea817474d6fb30b1bc9b406,mapped,restore chat on restart,launch_keys.rs the_chat_left_on_is_restored_with_the_keys verifies focus and typing after layout. A blank launch still opens Dashboard.
 apps/zgx/ui/tests/lazy_markdown.test.luau,bb0ebc17fc6fddbe380ffddc51eea55a4750c318,mapped,retained blocks,settled_blocks_are_kept_and_replaced_text_is_reread checks shared rows through appends. Long scroll comparisons pending.
 apps/zgx/ui/tests/lightbox.test.luau,2f0748a7912d87e54783d2964a74dcce44c59f2e,mapped,fit and actual size,"Project PNG viewer supports Escape and fit or actual size. Keyboard, focus and thumbnail comparisons pending."
 apps/zgx/ui/tests/link_menus.test.luau,888db272a534b8e7e5230896651f68d598d5123d,mapped,web link menu,tests/file_links.rs a_web_link_menu_copies_the_address. File reveal and internal browser pending.

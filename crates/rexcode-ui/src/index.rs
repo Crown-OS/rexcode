@@ -23,6 +23,10 @@ pub(crate) struct Session {
     /// The side panes in the order shown. Absent from older files.
     #[serde(default)]
     pub beside: Vec<ConversationId>,
+    /// Whether Chats was showing, so the next launch opens there. Absent from
+    /// older files, which open on the Dashboard.
+    #[serde(default)]
+    pub on_chats: bool,
 }
 
 impl Index {

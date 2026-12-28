@@ -4,8 +4,9 @@
 //! Places are recorded from what is published, so every way of getting
 //! somewhere counts, whether it starts here, in the sidebar or elsewhere.
 //!
-//! The tabs, their order, the selected chat and the panes beside it outlive the
-//! window, through [`SavedTabs`]. Back and Forward do not.
+//! The tabs, their order, the selected chat, the panes beside it and whether
+//! Chats was showing outlive the window, through [`SavedTabs`]. Back and
+//! Forward do not.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -107,10 +108,11 @@ struct Saving {
 pub(super) struct SavedTabs(Rc<RefCell<Saving>>);
 
 impl SavedTabs {
-    /// Selects the saved chat and reopens the panes beside it, staying on the
-    /// screen that is showing, and holds the saved tabs for the bar. Chats that
-    /// are gone or archived are left out. Leave damaged state untouched for
-    /// recovery.
+    /// Selects the saved chat, reopens the panes beside it and holds the saved
+    /// tabs for the bar. Shows Chats if the window was left there, unless the
+    /// chat it showed is no longer available; otherwise the screen is kept.
+    /// Chats that are gone or archived are left out. Leave damaged state
+    /// untouched for recovery.
     pub(super) fn restore(&self, controller: &mut Controller) {
         let Some(index) = controller.index().cloned() else {
             return;
@@ -129,16 +131,13 @@ impl SavedTabs {
                     .copied()
                     .filter(|id| model.conversation(*id).is_some() && seen.insert(*id)),
             );
-            match session.active {
-                None => replace(controller, None),
-                // A chat since removed or archived leaves the default selection.
-                Some(id)
-                    if controller.model().conversation(id).is_some()
-                        && !controller.archived().contains(&id) =>
-                {
-                    replace(controller, Some(id));
-                }
-                Some(_) => {}
+            // A chat since removed or archived leaves the default selection.
+            let available = session.active.is_none_or(|id| {
+                controller.model().conversation(id).is_some()
+                    && !controller.archived().contains(&id)
+            });
+            if available {
+                replace(controller, session.active);
             }
             // The model turns down unknown, repeated, selected and excess chats.
             let screen = controller.model().screen;
@@ -147,6 +146,11 @@ impl SavedTabs {
                     controller.open_beside(id);
                 }
             }
+            let screen = if session.on_chats && available {
+                Screen::Chats
+            } else {
+                screen
+            };
             if controller.model().screen != screen {
                 controller.show(screen);
             }
@@ -164,11 +168,11 @@ impl SavedTabs {
 
     /// Records a change of panes, which may redraw nothing the bar would notice.
     pub(super) fn save_panes(&self, active: Option<ConversationId>, beside: &[ConversationId]) {
-        let tabs = match &self.0.borrow().last {
-            Some(last) if last.beside != beside => last.tabs.clone(),
+        let (tabs, on_chats) = match &self.0.borrow().last {
+            Some(last) if last.beside != beside => (last.tabs.clone(), last.on_chats),
             _ => return,
         };
-        self.save(&tabs, active, beside);
+        self.save(&tabs, active, beside, on_chats);
     }
 
     fn save(
@@ -176,13 +180,17 @@ impl SavedTabs {
         tabs: &[ConversationId],
         active: Option<ConversationId>,
         beside: &[ConversationId],
+        on_chats: bool,
     ) {
         let saving = &mut *self.0.borrow_mut();
         let Some(writer) = &saving.writer else {
             return;
         };
         let unchanged = saving.last.as_ref().is_some_and(|last| {
-            last.active == active && last.tabs == tabs && last.beside == beside
+            last.active == active
+                && last.tabs == tabs
+                && last.beside == beside
+                && last.on_chats == on_chats
         });
         if saving.restored.is_some() || unchanged {
             return;
@@ -191,6 +199,7 @@ impl SavedTabs {
             tabs: tabs.to_vec(),
             active,
             beside: beside.to_vec(),
+            on_chats,
         };
         saving.last = Some(session.clone());
         writer.send(Message::Save(session));
@@ -390,7 +399,12 @@ impl Bar {
     /// Puts the tabs from before the restart in place, once.
     fn adopt(&self, runtime: &mut Runtime) {
         if let Some(tabs) = self.app.saved_tabs.take_restored() {
-            self.state.update(runtime, |n| n.tabs = tabs);
+            // What showed before the restore was never a place the user went.
+            self.state.update(runtime, |n| {
+                n.tabs = tabs;
+                n.history.clear();
+                n.cursor = 0;
+            });
         }
     }
 
@@ -408,9 +422,12 @@ impl Bar {
             && let Some(controller) = controller.as_ref()
         {
             let model = controller.model();
-            self.app
-                .saved_tabs
-                .save(&ids, model.selected(), model.beside());
+            self.app.saved_tabs.save(
+                &ids,
+                model.selected(),
+                model.beside(),
+                model.screen == Screen::Chats,
+            );
         }
         let tabs: Vec<TabItem> = ui.chats.with_untracked(runtime, |chats| {
             let by_id: HashMap<_, _> = chats.iter().map(|chat| (chat.id, chat)).collect();
@@ -985,6 +1002,7 @@ mod tests {
             tabs: vec![c, gone, a, b, c],
             active: Some(a),
             beside: Vec::new(),
+            on_chats: false,
         })?;
         let order = ["Tab: Chat 3", "Tab: Chat 1", "Tab: Chat 2"];
 
@@ -1006,6 +1024,7 @@ mod tests {
                 tabs: vec![c, a, b],
                 active: Some(b),
                 beside: Vec::new(),
+                on_chats: true,
             })
         );
 
@@ -1026,6 +1045,7 @@ mod tests {
             tabs: vec![a],
             active: Some(a),
             beside: vec![c, gone, a, c, b],
+            on_chats: false,
         })?;
 
         // Launching and closing keeps the panes for the next window.
@@ -1055,6 +1075,7 @@ mod tests {
                 tabs: vec![a],
                 active: Some(a),
                 beside: Vec::new(),
+                on_chats: false,
             })
         );
         Ok(())
@@ -1072,6 +1093,7 @@ mod tests {
                 tabs: vec![a, b],
                 active: Some(if i % 2 == 0 { a } else { b }),
                 beside: Vec::new(),
+                on_chats: false,
             }));
         }
         writer.flush();
