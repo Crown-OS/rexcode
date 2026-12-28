@@ -11,6 +11,27 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+/// Kept by the worker even when the page which launched it disappears.
+struct Discovery(Arc<AtomicBool>);
+
+impl Discovery {
+    fn acquire(active: &Arc<AtomicBool>) -> Option<Self> {
+        active
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .ok()
+            .map(|_| Self(active.clone()))
+    }
+}
+impl Drop for Discovery {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
 
 use anyhow::{Context, anyhow, bail, ensure};
 use crownui::prelude::*;
@@ -326,6 +347,27 @@ impl Registry {
         current: &[Server],
         edit: impl FnOnce(&mut Vec<Server>) -> anyhow::Result<()>,
     ) -> anyhow::Result<Vec<Server>> {
+        // Keep a stable sibling lock across the atomic rename. Do not wait
+        // on another process while handling input on the main thread.
+        let _guard = self
+            .path
+            .as_ref()
+            .map(|path| -> anyhow::Result<_> {
+                if let Some(parent) = path.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                let file = fs::OpenOptions::new()
+                    .create(true)
+                    .truncate(false)
+                    .read(true)
+                    .write(true)
+                    .mode(0o600)
+                    .open(path.with_extension("mcp.lock"))?;
+                file.try_lock()
+                    .context("MCP settings are being edited in another window. Try again.")?;
+                Ok(file)
+            })
+            .transpose()?;
         let mut servers = match self.path {
             Some(_) => self.load()?,
             None => current.to_vec(),
@@ -351,23 +393,11 @@ fn save(path: &Path, servers: &[Server]) -> anyhow::Result<()> {
     );
     let parent = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(parent).context("cannot create the state directory")?;
-    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-    // A leftover could have looser permissions.
-    let _ = fs::remove_file(&temporary);
-    let written = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temporary)
-        .and_then(|mut file| {
-            file.write_all(&bytes)?;
-            file.sync_all()
-        })
-        .and_then(|()| fs::rename(&temporary, path));
-    if written.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    written.context("cannot save the MCP server list")?;
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    file.write_all(&bytes)?;
+    file.as_file().sync_all()?;
+    file.persist(path)
+        .context("cannot save the MCP server list")?;
     fs::File::open(parent)?.sync_all()?;
     Ok(())
 }
@@ -431,6 +461,7 @@ fn apply(
 /// What the window keeps while other screens show.
 #[derive(Default)]
 pub(super) struct State {
+    discovery: Arc<AtomicBool>,
     registry: Registry,
     /// The list, for a window that keeps nothing on disk.
     unsaved: std::cell::RefCell<Vec<Server>>,
@@ -439,6 +470,7 @@ pub(super) struct State {
 impl State {
     pub(super) fn beside(store: &Store) -> Self {
         Self {
+            discovery: Default::default(),
             registry: Registry::beside(store),
             unsaved: Default::default(),
         }
@@ -457,9 +489,64 @@ fn item_key(item: &Item) -> String {
     item.name.clone()
 }
 
+fn discovery_button(page: Page, item: Signal<Item>, active: Arc<AtomicBool>) -> impl View {
+    let name = move |rt: &mut Runtime| item.with(rt, |i| i.name.clone());
+    button("Run discovery")
+        .label(bind(move |rt| format!("Run discovery for {}", name(rt))))
+        .disabled(bind(move |rt| {
+            page.busy.get(rt) || !item.with(rt, |i| i.enabled)
+        }))
+        .on_click(move |cx, _| {
+            if page.busy.with_untracked(cx, |busy| *busy) {
+                return;
+            }
+            let target = item.with_untracked(cx, |i| i.name.clone());
+            let Some(server) = page.servers.with_untracked(cx, |servers| {
+                servers
+                    .iter()
+                    .find(|s| s.name == target && s.enabled)
+                    .cloned()
+            }) else {
+                return;
+            };
+            let Some(permit) = Discovery::acquire(&active) else {
+                page.message
+                    .set(cx, "Discovery is already running in this window.".into());
+                return;
+            };
+            page.busy.set(cx, true);
+            page.message
+                .set(cx, format!("Discovering tools on {target}…"));
+            cx.spawn(
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        let _permit = permit;
+                        server.discover().ok()
+                    })
+                    .await
+                    .ok()
+                    .flatten()
+                },
+                move |cx, count| {
+                    page.busy.set(cx, false);
+                    page.message.set(
+                        cx,
+                        match count {
+                            Some(n) => format!("{target} offered {n} tools."),
+                            None => format!(
+                                "Could not list tools on {target}. Check its command and timeout."
+                            ),
+                        },
+                    );
+                },
+            );
+        })
+}
+
 fn row(app: App, page: Page, item: Signal<Item>) -> impl View {
     let look = page.look;
     let toggle = app.clone();
+    let active = app.mcp.discovery.clone();
     let name = move |rt: &mut Runtime| item.with(rt, |i| i.name.clone());
     vstack(
         hstack((
@@ -474,25 +561,7 @@ fn row(app: App, page: Page, item: Signal<Item>) -> impl View {
             .gap(2.0)
             .flex_1()
             .min_w(0.0),
-            button("Run discovery")
-                .label(bind(move |rt| format!("Run discovery for {}", name(rt))))
-                .disabled(bind(move |rt| page.busy.get(rt) || !item.with(rt,|i| i.enabled)))
-                .on_click(move |cx,_| {
-                    if page.busy.with_untracked(cx,|busy| *busy) {return;}
-                    let target = item.with_untracked(cx,|i| i.name.clone());
-                    let Some(server) = page.servers.with_untracked(cx,|servers| servers.iter().find(|s| s.name == target && s.enabled).cloned()) else {return};
-                    page.busy.set(cx,true);
-                    page.message.set(cx,format!("Discovering tools on {target}…"));
-                    cx.spawn(async move {
-                        tokio::task::spawn_blocking(move || server.discover().ok()).await.ok().flatten()
-                    },move |cx, count| {
-                        page.busy.set(cx,false);
-                        page.message.set(cx,match count {
-                            Some(n)=>format!("{target} offered {n} tools."),
-                            None=>format!("Could not list tools on {target}. Check its command and timeout.")
-                        });
-                    });
-                }),
+            discovery_button(page, item, active),
             button(bind(move |rt| {
                 if item.with(rt, |i| i.enabled) {
                     "Enabled".to_owned()
@@ -692,5 +761,34 @@ mod tests {
         }
         let plain = "npx -y @modelcontextprotocol/server-filesystem /home/me/project";
         assert_eq!(redact(&words(plain)).join(" "), plain);
+    }
+}
+
+#[cfg(test)]
+mod concurrency {
+    use super::*;
+    #[test]
+    fn discovery_permit_outlives_the_page() {
+        let shared = Arc::new(AtomicBool::default());
+        let page = shared.clone();
+        let worker = Discovery::acquire(&page);
+        drop(page);
+        assert!(worker.is_some());
+        assert!(Discovery::acquire(&shared).is_none());
+        drop(worker);
+        assert!(Discovery::acquire(&shared).is_some());
+    }
+
+    #[test]
+    fn overlapping_window_edits_report_contention() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("registry.json");
+        let other = Registry::at(&path);
+        Registry::at(&path).change(&[], |_| {
+            assert!(other.change(&[], |_| Ok(())).is_err());
+            Ok(())
+        })?;
+        other.change(&[], |_| Ok(()))?;
+        Ok(())
     }
 }
