@@ -6,6 +6,7 @@ mod commands;
 mod composer;
 pub(super) mod file_mentions;
 mod find;
+mod list_break;
 mod mentions;
 pub(super) mod scroll;
 

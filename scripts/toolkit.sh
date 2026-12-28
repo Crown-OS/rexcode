@@ -5,7 +5,7 @@ case "${1-}" in ""|--desktop) ;; *) echo "usage: toolkit.sh [--desktop]" >&2; ex
 while read -r rev repo; do
   [[ "$rev" =~ ^[0-9a-f]{40}$ && "$repo" =~ ^crown[a-z-]+$ ]]
   if [[ ${1-} == --desktop && "$repo" == crownui ]]; then
-    rev=b588239e6d70b8d8d0c3050e1934a96f4a6f41ab
+    rev=1444a3aedbe189e7bbcfe552d94772b066fbb3b9
   fi
   dest="../$repo"
   if [[ ! -e "$dest" ]]; then

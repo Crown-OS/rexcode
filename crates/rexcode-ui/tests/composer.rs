@@ -118,6 +118,14 @@ impl Desktop {
         self.act(Role::TextField, "Message", &UiAction::PressKey { keybind })
     }
 
+    /// The draft as the message field holds it.
+    fn draft(&mut self) -> anyhow::Result<String> {
+        let id = self.find(Role::TextField, "Message")?;
+        let tree = self.ui.semantic_tree();
+        let node = tree.get(id).context("the message field is gone")?;
+        Ok(node.value.clone().unwrap_or_default())
+    }
+
     fn focused(&mut self) -> anyhow::Result<bool> {
         let id = self.find(Role::TextField, "Message")?;
         Ok(self.ui.focused_semantic_id() == Some(id))
@@ -267,6 +275,59 @@ fn an_unknown_command_is_not_sent_until_it_is_dismissed() -> anyhow::Result<()> 
     desktop.press("Escape")?;
     assert!(!desktop.shows("No matching command"));
     assert!(desktop.shows("4 characters"));
+    Ok(())
+}
+
+#[test]
+fn shift_enter_continues_a_list_and_leaves_it() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = new_chat(directory.path(), directory.path().to_owned())?;
+
+    desktop.type_into("Message", "9. one")?;
+    desktop.press("Shift+Enter")?;
+    assert_eq!(desktop.draft()?, "9. one\n10. ");
+    assert!(desktop.focused()?);
+    desktop.press("Shift+Enter")?;
+    assert_eq!(desktop.draft()?, "9. one\n");
+
+    Ok(())
+}
+
+#[test]
+fn a_break_inside_a_long_draft_keeps_the_caret_in_the_new_item() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = new_chat(directory.path(), directory.path().to_owned())?;
+    let head = "a line of the draft before it\n".repeat(300);
+
+    desktop.type_into("Message", &format!("{head}- one\n\ntail"))?;
+    desktop.press("ArrowUp")?;
+    desktop.press("ArrowUp")?;
+    desktop.press("End")?;
+    desktop.press("Shift+Enter")?;
+    desktop.type_into("Message", "two")?;
+    assert_eq!(desktop.draft()?, format!("{head}- one\n- two\n\ntail"));
+
+    // The blank line below is not the item, though the text reads the same.
+    desktop.press("ArrowDown")?;
+    desktop.press("Shift+Enter")?;
+    assert_eq!(desktop.draft()?, format!("{head}- one\n- two\n\n\ntail"));
+    Ok(())
+}
+
+#[test]
+fn a_break_over_a_selection_or_in_a_fence_is_plain() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = new_chat(directory.path(), directory.path().to_owned())?;
+
+    desktop.type_into("Message", "- one")?;
+    desktop.press("Shift+ArrowLeft")?;
+    desktop.press("Shift+Enter")?;
+    assert_eq!(desktop.draft()?, "- on\n");
+
+    desktop.press("Ctrl+A")?;
+    desktop.type_into("Message", "```\n- one")?;
+    desktop.press("Shift+Enter")?;
+    assert_eq!(desktop.draft()?, "```\n- one\n");
     Ok(())
 }
 

@@ -235,7 +235,10 @@ fn draft(
     let edit = app.clone();
     let enter_sends = enter_sends();
     text_area(ui.draft, "Message the assistant")
-        .configure(move |kind| kind.submit_on_enter(enter_sends))
+        .configure(move |kind| {
+            kind.submit_on_enter(enter_sends);
+            kind.line_break(super::list_break::newline);
+        })
         .label("Message")
         .text_size(sized(14.0))
         .bg(tone(ui.scheme, |p| p.surface))
