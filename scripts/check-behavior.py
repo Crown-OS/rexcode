@@ -14,6 +14,11 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("chimes: your own send", "chimes_your_own_send_never_rings_done"),
+    ("chimes: a chat's first turn", "chimes_done_waits_for_the_chat_to_settle"),
+    ("chimes: an old row", "chimes_skip_history_and_cancelled_turns"),
+    ("chimes: questions and failures", "chimes_failures_ring_at_once_and_only_once"),
+    ("chimes: Task completed off", "chimes_completion_off_leaves_failures_ringing"),
     ("a reply's pictures read once each", "finds_local_images_outside_code"),
     ("a picture draws at its own shape", "thumbnails_fit_and_the_cache_is_bounded"),
     ("a picture opens in the lightbox among its tray's", "opens_moves_copies_and_closes_the_gallery"),

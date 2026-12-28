@@ -2,7 +2,9 @@
 //!
 //! [`Notifications`] decides what to say and is free of views. A turn is only
 //! reported if it was first seen running, so history loaded at startup is
-//! silent.
+//! silent. The same notices ring the [`chimes`].
+
+pub mod chimes;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,6 +13,7 @@ use std::rc::Rc;
 use crownui::prelude::*;
 use rexcode_protocol::{CommandId, ConversationId, Outcome};
 
+use self::chimes::{Chime, Player};
 use super::theme::tone;
 use super::theme::typography::sized;
 use super::{App, set};
@@ -24,6 +27,9 @@ pub const MAX_QUEUED: usize = 16;
 /// Time on screen, in ticks of 100 ms. Failures stay longer.
 pub const COMPLETED_TICKS: u32 = 80;
 pub const FAILED_TICKS: u32 = 150;
+
+/// How long a chat stays idle before its completion chime, in ticks.
+pub const SETTLE_TICKS: u32 = 20;
 
 /// The longest failure message shown, in characters.
 const MAX_DETAIL: usize = 160;
@@ -58,6 +64,12 @@ pub struct Notifications {
     running: BTreeMap<ConversationId, CommandId>,
     queue: Vec<Queued>,
     serial: u64,
+    sound: bool,
+    completion_sound: bool,
+    /// Ticks left before each finished chat may ring.
+    settling: BTreeMap<ConversationId, u32>,
+    /// The chime due now.
+    ring: Option<Chime>,
 }
 
 impl Default for Notifications {
@@ -67,6 +79,10 @@ impl Default for Notifications {
             running: BTreeMap::new(),
             queue: Vec::new(),
             serial: 0,
+            sound: true,
+            completion_sound: true,
+            settling: BTreeMap::new(),
+            ring: None,
         }
     }
 }
@@ -82,7 +98,40 @@ impl Notifications {
         self.enabled = enabled;
         if !enabled {
             self.queue.clear();
+            self.settling.clear();
+            self.ring = None;
         }
+    }
+
+    pub fn sound(&self) -> bool {
+        self.sound
+    }
+
+    /// Controls every chime. Those not yet played are forgotten.
+    pub fn set_sound(&mut self, sound: bool) {
+        self.sound = sound;
+        if !sound {
+            self.settling.clear();
+            self.ring = None;
+        }
+    }
+
+    pub fn completion_sound(&self) -> bool {
+        self.completion_sound
+    }
+
+    /// Controls the completion chime alone. Failures still ring.
+    pub fn set_completion_sound(&mut self, sound: bool) {
+        self.completion_sound = sound;
+        if !sound {
+            self.settling.clear();
+            let _ = self.ring.take_if(|chime| *chime == Chime::Done);
+        }
+    }
+
+    /// The chime to play now, at most once.
+    pub fn take_chime(&mut self) -> Option<Chime> {
+        self.ring.take()
     }
 
     /// Queues a toast for each unwatched turn that ended since the last call,
@@ -96,6 +145,13 @@ impl Notifications {
         self.queue.retain(|queued| {
             let chat = queued.toast.chat;
             model.conversation(chat).is_some() && !hidden(chat)
+        });
+        // A new turn or a send means the chat has not finished after all.
+        self.settling.retain(|&chat, _| {
+            !hidden(chat)
+                && model
+                    .conversation(chat)
+                    .is_some_and(|c| c.running_turn().is_none() && !c.is_sending())
         });
         for &id in model.conversation_ids() {
             let Some(conversation) = model.conversation(id) else {
@@ -129,6 +185,16 @@ impl Notifications {
                 "Outcome unknown. Check the chat.".to_owned(),
             ),
         };
+        // A result caught up on after a gap is old news, and stays quiet.
+        if self.sound && conversation.watched() {
+            match status {
+                Status::Failed => self.ring = self.ring.max(Some(Chime::Attention)),
+                Status::Completed if self.completion_sound => {
+                    self.settling.insert(chat, SETTLE_TICKS);
+                }
+                Status::Completed => {}
+            }
+        }
         self.serial = self.serial.wrapping_add(1);
         // One toast per chat: the latest result replaces an earlier one.
         self.queue.retain(|queued| queued.toast.chat != chat);
@@ -150,8 +216,17 @@ impl Notifications {
         });
     }
 
-    /// Counts down the toasts on screen. Returns whether any expired.
+    /// Counts down the toasts on screen and the chats settling. Returns whether
+    /// any toast expired.
     pub fn tick(&mut self) -> bool {
+        let ring = &mut self.ring;
+        self.settling.retain(|_, ticks_left| {
+            *ticks_left = ticks_left.saturating_sub(1);
+            if *ticks_left == 0 {
+                *ring = (*ring).max(Some(Chime::Done));
+            }
+            *ticks_left > 0
+        });
         let before = self.queue.len();
         for queued in self.queue.iter_mut().take(MAX_VISIBLE) {
             queued.ticks_left = queued.ticks_left.saturating_sub(1);
@@ -186,6 +261,9 @@ pub(super) struct Hook {
     state: Rc<RefCell<Notifications>>,
     shown: Signal<Vec<Toast>>,
     enabled: Signal<bool>,
+    sound: Signal<bool>,
+    completion_sound: Signal<bool>,
+    player: Rc<RefCell<Player>>,
 }
 
 impl Hook {
@@ -193,6 +271,9 @@ impl Hook {
         let state = Notifications::default();
         Self {
             enabled: cx.signal(state.enabled),
+            sound: cx.signal(state.sound),
+            completion_sound: cx.signal(state.completion_sound),
+            player: Rc::new(RefCell::new(Player::system())),
             shown: cx.signal(Vec::new()),
             state: Rc::new(RefCell::new(state)),
         }
@@ -202,13 +283,21 @@ impl Hook {
         self.state
             .borrow_mut()
             .observe(controller.model(), controller.archived());
+        self.chime();
         self.publish(cx);
     }
 
     pub(super) fn tick(&self, cx: &mut Cx) {
         let expired = self.state.borrow_mut().tick();
+        self.chime();
         if expired {
             self.publish(cx);
+        }
+    }
+
+    fn chime(&self) {
+        if let Some(chime) = self.state.borrow_mut().take_chime() {
+            self.player.borrow_mut().play(chime);
         }
     }
 
@@ -218,31 +307,56 @@ impl Hook {
     }
 
     fn publish(&self, cx: &mut Cx) {
-        let (shown, enabled) = {
+        let (shown, enabled, sound, completion_sound) = {
             let state = self.state.borrow();
-            (state.visible().cloned().collect(), state.enabled())
+            (
+                state.visible().cloned().collect(),
+                state.enabled(),
+                state.sound(),
+                state.completion_sound(),
+            )
         };
         set(cx, self.shown, shown);
         set(cx, self.enabled, enabled);
+        set(cx, self.sound, sound);
+        set(cx, self.completion_sound, completion_sound);
     }
 }
 
-/// The sidebar switch.
+/// The sidebar switches.
 pub(super) fn switch(app: App) -> impl View {
     let (hook, scheme) = (app.toasts, app.ui.scheme);
-    let enabled = hook.enabled;
-    button(bind(move |rt| {
-        if enabled.get(rt) {
-            "Notifications: on".to_owned()
-        } else {
-            "Notifications: off".to_owned()
-        }
-    }))
-    .bg(tone(scheme, |p| p.raised))
+    let toggle = |name: &'static str, shown: Signal<bool>, flip: fn(&mut Notifications)| {
+        let hook = hook.clone();
+        button(bind(move |rt| {
+            let state = if shown.get(rt) { "on" } else { "off" };
+            format!("{name}: {state}")
+        }))
+        .bg(tone(scheme, |p| p.raised))
+        .shrink(0.0)
+        .on_click(move |cx, _| {
+            hook.change(cx, flip);
+            // Turning anything off also drops what the worker has not played.
+            let state = hook.state.borrow();
+            if !(state.enabled() && state.sound() && state.completion_sound()) {
+                hook.player.borrow().silence();
+            }
+        })
+    };
+    vstack((
+        toggle("Notifications", hook.enabled, |state| {
+            state.set_enabled(!state.enabled());
+        }),
+        toggle("Sounds", hook.sound, |state| {
+            state.set_sound(!state.sound());
+        }),
+        toggle("Completion sound", hook.completion_sound, |state| {
+            state.set_completion_sound(!state.completion_sound());
+        }),
+    ))
+    .items_stretch()
+    .gap(4.0)
     .shrink(0.0)
-    .on_click(move |cx, _| {
-        hook.change(cx, |state| state.set_enabled(!state.enabled()));
-    })
 }
 
 /// The stack in the bottom right corner, above everything else. It takes no
