@@ -1,9 +1,12 @@
 //! A read-only board of the project's open GitHub issues and pull requests,
-//! as listed by the `gh` command. Nothing is written, and signing in is left
-//! to `gh` itself.
+//! as listed by the `gh` command, and a review of one pull request. Nothing is
+//! written, and signing in is left to `gh` itself.
 //!
-//! Nothing is requested until Refresh is pressed. Results last as long as the
-//! view that holds this one.
+//! Nothing is requested until Refresh or Review is pressed. Results last as
+//! long as the view that holds this one.
+
+mod data;
+mod review;
 
 use std::fs::File;
 use std::io::{self, Read, Seek};
@@ -101,6 +104,8 @@ struct State {
     busy: Signal<bool>,
     /// The project to read, and a count so that it can be read again.
     wanted: Signal<(u64, Option<PathBuf>)>,
+    /// The pull request under review, and its project.
+    reviewing: Signal<Option<(u64, PathBuf)>>,
 }
 
 impl State {
@@ -127,6 +132,7 @@ pub(super) fn view(app: App) -> impl View {
             chosen: cx.signal(None),
             busy: cx.signal(false),
             wanted: cx.signal((0, None)),
+            reviewing: cx.signal(None),
         };
         let shown = cx.signal(Vec::new());
         cx.effect(move |rt| {
@@ -173,7 +179,8 @@ pub(super) fn view(app: App) -> impl View {
             request(cx, state, root);
         });
 
-        vstack((
+        // Hidden rather than unmounted during a review, to keep its place.
+        let board = vstack((
             hstack((
                 tab(Kind::Issues, "Issues"),
                 tab(Kind::Pulls, "Pull Requests"),
@@ -193,6 +200,32 @@ pub(super) fn view(app: App) -> impl View {
         .min_w(0.0)
         .min_h(0.0)
         .overflow_hidden()
+        .hidden(bind(move |rt| state.reviewing.with(rt, Option::is_some)));
+
+        let reviewed = keyed(
+            move |rt| state.reviewing.get(rt),
+            move |_, target| {
+                let Some((number, root)) = target else {
+                    return vstack(()).display_none().boxed();
+                };
+                let target = review::Target {
+                    number,
+                    root,
+                    source: Arc::new(|| Command::new("gh")),
+                };
+                review::view(ui.scheme, target, move |cx| state.reviewing.set(cx, None)).boxed()
+            },
+        )
+        .flex_1()
+        .min_h(0.0)
+        .hidden(bind(move |rt| state.reviewing.with(rt, Option::is_none)));
+
+        vstack((board, reviewed))
+            .items_stretch()
+            .flex_1()
+            .min_w(0.0)
+            .min_h(0.0)
+            .overflow_hidden()
     })
 }
 
@@ -207,6 +240,7 @@ fn request(cx: &mut Cx, state: State, root: Option<PathBuf>) {
     // Another project's list must not pass for this one's.
     if previous.is_some_and(|previous| previous != root) {
         state.chosen.set(cx, None);
+        state.reviewing.set(cx, None);
         for column in [state.issues, state.pulls] {
             column.items.set(cx, Vec::new());
         }
@@ -230,24 +264,34 @@ fn loader(state: State) -> impl View {
     )
 }
 
-fn start(cx: &mut Cx, state: State, root: PathBuf) {
-    static ACTIVE: AtomicUsize = AtomicUsize::new(0);
-    struct Permit;
-    impl Drop for Permit {
-        fn drop(&mut self) {
-            ACTIVE.fetch_sub(1, Ordering::Relaxed);
-        }
+static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+
+/// Room for one request. Dropping a view cannot stop a `gh` already running,
+/// so this bounds how many there are.
+struct Permit;
+
+impl Permit {
+    fn take() -> Option<Permit> {
+        ACTIVE
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                (n < MAX_REQUESTS).then_some(n + 1)
+            })
+            .ok()
+            .map(|_| Permit)
     }
-    if ACTIVE
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
-            (n < MAX_REQUESTS).then_some(n + 1)
-        })
-        .is_err()
-    {
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        ACTIVE.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+fn start(cx: &mut Cx, state: State, root: PathBuf) {
+    let Some(permit) = Permit::take() else {
         finish(cx, state, failed("Earlier requests are still running."));
         return;
-    }
-    let permit = Permit;
+    };
     let (sender, receiver) = mpsc::channel();
     // If the thread cannot start, the dropped sender reports it.
     let _ = thread::Builder::new()
@@ -330,8 +374,14 @@ fn fetch(root: &Path) -> Fetched {
 
 fn list(root: &Path, kind: Kind) -> Result<Listing, String> {
     let mut command = Command::new("gh");
+    command.args(kind.arguments());
+    prepare(&mut command, root);
+    parse(kind, &capture(command, TIMEOUT)?)
+}
+
+/// Points `gh` at the project, and keeps it from asking or decorating.
+fn prepare(command: &mut Command, root: &Path) {
     command
-        .args(kind.arguments())
         .current_dir(root)
         .env("GH_PROMPT_DISABLED", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1")
@@ -348,12 +398,24 @@ fn list(root: &Path, kind: Kind) -> Result<Listing, String> {
     ] {
         command.env_remove(name);
     }
-    parse(kind, &capture(command, TIMEOUT)?)
 }
 
 /// Runs `command` and returns what it printed, killing it if it takes longer
 /// than `timeout` or prints too much.
-fn capture(mut command: Command, timeout: Duration) -> Result<Vec<u8>, String> {
+fn capture(command: Command, timeout: Duration) -> Result<Vec<u8>, String> {
+    match capture_start(command, timeout, MAX_OUTPUT)? {
+        (bytes, false) => Ok(bytes),
+        (_, true) => Err("gh printed too much.".into()),
+    }
+}
+
+/// Like [`capture`], but returns up to `limit` bytes of longer output and says
+/// that it was cut.
+fn capture_start(
+    mut command: Command,
+    timeout: Duration,
+    limit: u64,
+) -> Result<(Vec<u8>, bool), String> {
     let unreadable = |error: io::Error| format!("gh output could not be read: {error}.");
     // Files rather than pipes, so that a full pipe cannot stall the command
     // and a process it leaves behind cannot stall the reading.
@@ -372,13 +434,13 @@ fn capture(mut command: Command, timeout: Duration) -> Result<Vec<u8>, String> {
         })?;
 
     let deadline = Instant::now() + timeout;
-    let too_large = |file: &File| file.metadata().is_ok_and(|m| m.len() > MAX_OUTPUT);
-    let status: Result<ExitStatus, String> = loop {
+    let too_large = |file: &File| file.metadata().is_ok_and(|m| m.len() > limit);
+    // `None` once enough has been printed, and the command is to be stopped.
+    let status: Result<Option<ExitStatus>, String> = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break Ok(status),
-            Ok(None) if too_large(&output) || too_large(&errors) => {
-                break Err("gh printed too much.".into());
-            }
+            Ok(Some(status)) => break Ok(Some(status)),
+            Ok(None) if too_large(&output) => break Ok(None),
+            Ok(None) if too_large(&errors) => break Err("gh printed too much.".into()),
             Ok(None) if Instant::now() >= deadline => {
                 break Err("GitHub did not answer in time.".into());
             }
@@ -386,20 +448,21 @@ fn capture(mut command: Command, timeout: Duration) -> Result<Vec<u8>, String> {
             Err(error) => break Err(format!("gh could not be waited for: {error}.")),
         }
     };
-    let status = status.inspect_err(|_| {
+    if !matches!(status, Ok(Some(_))) {
         // Either may fail only because it has already exited.
         let _ = child.kill();
         let _ = child.wait();
-    })?;
+    }
 
-    if !status.success() {
+    if let Some(status) = status?
+        && !status.success()
+    {
         let said = read_start(&mut errors, MAX_ERROR).map_err(unreadable)?;
         return Err(explain(status.code(), &String::from_utf8_lossy(&said)));
     }
-    if too_large(&output) {
-        return Err("gh printed too much.".into());
-    }
-    read_start(&mut output, MAX_OUTPUT).map_err(unreadable)
+    let cut = too_large(&output);
+    let bytes = read_start(&mut output, limit).map_err(unreadable)?;
+    Ok((bytes, cut))
 }
 
 fn read_start(file: &mut File, limit: u64) -> io::Result<Vec<u8>> {
@@ -562,13 +625,30 @@ fn chosen_item(state: State, shown: Signal<Vec<Item>>) -> impl View {
                 items.iter().find(|i| Some(i.number) == chosen).cloned()
             })
         },
-        move |_, item| {
+        move |cx, item| {
             let Some(item) = item else {
                 return vstack(()).display_none().boxed();
             };
+            let kind = state.tab.with_untracked(cx, |tab| *tab);
             let url = item.url.clone();
+            let number = item.number;
+            // The tab cannot change without clearing the choice.
+            let review = if kind == Kind::Pulls {
+                button("Review")
+                    .self_start()
+                    .on_click(move |cx, _| {
+                        let root = state.wanted.with_untracked(cx, |w| w.1.clone());
+                        if let Some(root) = root {
+                            state.reviewing.set(cx, Some((number, root)));
+                        }
+                    })
+                    .boxed()
+            } else {
+                vstack(()).display_none().boxed()
+            };
             vstack((
                 text(item.detail.to_string()).text_size(12.0),
+                review,
                 button("Copy link")
                     .self_start()
                     .on_click(move |cx, _| cx.copy_to_clipboard(url.to_string())),

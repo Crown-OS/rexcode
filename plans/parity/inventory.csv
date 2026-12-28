@@ -29,7 +29,7 @@ apps/zgx/ui/forward_fixture.luau,d704968268178802db5983225f5842df7dededc8,pendin
 apps/zgx/ui/git_changes_scroll_fixture.luau,8981f3703d6bf3e54a7ec22cf469bcabf34f8a35,mapped,wide Git diffs,ui/files/changes/diff.rs computes bounded content width in unified and split views. Pinned header. Native scroll checks pending.
 apps/zgx/ui/git_diff_fixture.luau,530bcf8d41a976712c590f6e51e47a761e5a8e7e,mapped,unified diff,lists_git_changes_and_shows_a_diff exercises literal added lines before and after refresh. Paired captures pending.
 apps/zgx/ui/git_fixture.luau,c968f34c058104ccf4955d0fe0861b2e094633d8,mapped,working tree,lists_both_sides_of_the_project_staged_first covers staged and unstaged paths. Other Git operations remain in CLI.
-apps/zgx/ui/git_pages_fixture.luau,f8379c7dba6dd6101d5f8de9bd95a4509f8c8d5a,pending,,
+apps/zgx/ui/git_pages_fixture.luau,f8379c7dba6dd6101d5f8de9bd95a4509f8c8d5a,mapped,pull request data and errors,reads_the_overview_and_orders_the_activity and says_why_a_load_failed cover synthetic review data. Remaining pages and paired captures pending.
 apps/zgx/ui/github_board_fixture.luau,ac28c378d90d12968ddb0340340268f0990e3bd1,mapped,issues and pull requests,ui/files/github.rs reads_a_pull_request and keeps_the_last_list_after_a_failure. Read-only and explicitly refreshed.
 apps/zgx/ui/github_capture_fixture.luau,3ab3b43a207b33be4ff7dd56e0ccea9d7d6f7a99,pending,,
 apps/zgx/ui/github_fixture.luau,086e70db13ff1050793e3cc1fe3a579d9c688954,mapped,project GitHub data,ui/files/github.rs bounds_the_list_and_refuses_other_output and stops_a_command_that_is_slow_or_prints_too_much. Live verification pending.
@@ -166,7 +166,7 @@ apps/zgx/ui/tests/focus_composer.test.luau,a97b2d0f73cfd8646e22438f82960709192d2
 apps/zgx/ui/tests/forward_in_place.test.luau,2c59a8b7df215a93e2e358fc2699acf4aa373337,pending,,
 apps/zgx/ui/tests/git_changes_scroll.test.luau,95131c9d57641d428174e91e45fd365407b79cc3,mapped,horizontal range,empty_files_drop_horizontal_overflow and shared Shift-wheel panning. Wrap and physical input pending.
 apps/zgx/ui/tests/git_diff.test.luau,b20203fcd669ada1d1ab6bfba32f7ad26c449a4b,mapped,hunk labels,numbers_hunk_lines_and_separates_the_context covers hunk headers. pairs_removed_with_added_lines_side_by_side covers split view. colours_code_by_the_files_language covers bounded lexical highlighting.
-apps/zgx/ui/tests/git_pages.test.luau,f10c36aaff0728e14349879b66693e241d505c1d,pending,,
+apps/zgx/ui/tests/git_pages.test.luau,f10c36aaff0728e14349879b66693e241d505c1d,mapped,pull request review tabs,"moves_between_tabs_and_files_by_keyboard checks overview, file selection, activity and return. Other pages, widths and states remain."
 apps/zgx/ui/tests/glass_tint.test.luau,0379b40155e07ae2fa8e2099f7ad41520dca3528,pending,,
 apps/zgx/ui/tests/hover_lane.test.luau,6499997e368e02280a9cbf7ad7cf9b2e2839bee3,pending,,
 apps/zgx/ui/tests/invite_in_place.test.luau,ced8b9cfc114a40f6dd2e5a95b543d22f2562554,pending,,
