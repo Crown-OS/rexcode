@@ -1,8 +1,11 @@
-//! The working tree's Git changes and the unified diff of one of them.
-//! Read-only: nothing is staged, discarded or committed from here.
+//! The working tree's Git changes and the unified diff of one of them, and
+//! its branches. Read-only: nothing is staged, discarded or committed from
+//! here.
 //!
 //! Git runs on a short-lived thread per request. A request lives in the scope
 //! of the `keyed` view that made it, so a newer one drops the older result.
+
+mod branches;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -99,14 +102,52 @@ pub(super) fn view(app: App) -> impl View {
             lines: cx.signal(Vec::new()),
             diff_note: cx.signal("Select a change to see its diff.".to_owned()),
         };
-        hstack((
-            list(app.clone(), local),
-            diff(app, local),
-            list_loader(root.clone(), local),
-            diff_loader(root, local),
+        let browsing = cx.signal(false);
+        let branches_app = app.clone();
+        let branches_root = root.clone();
+        vstack((
+            hstack(
+                button(bind(move |rt| {
+                    if browsing.get(rt) {
+                        "Hide Branches".to_owned()
+                    } else {
+                        "Show Branches".to_owned()
+                    }
+                }))
+                .bg(tone(ui.scheme, |p| p.raised))
+                .on_click(move |cx, _| browsing.update(cx, |b| *b = !*b)),
+            ),
+            // Mounted only while shown, so that refs are not read otherwise.
+            keyed(
+                move |rt| browsing.get(rt),
+                move |_, shown| {
+                    if shown {
+                        branches::view(branches_app.clone(), branches_root.clone()).boxed()
+                    } else {
+                        vstack(()).display_none().boxed()
+                    }
+                },
+            )
+            .flex_1()
+            .min_h(0.0)
+            .hidden(bind(move |rt| !browsing.get(rt))),
+            // Kept mounted, so that the open diff survives a look at branches.
+            hstack((
+                list(app.clone(), local),
+                diff(app, local),
+                list_loader(root.clone(), local),
+                diff_loader(root, local),
+            ))
+            .items_stretch()
+            .gap(12.0)
+            .flex_1()
+            .min_w(0.0)
+            .min_h(0.0)
+            .overflow_hidden()
+            .hidden(bind(move |rt| browsing.get(rt))),
         ))
         .items_stretch()
-        .gap(12.0)
+        .gap(8.0)
         .flex_1()
         .min_w(0.0)
         .min_h(0.0)

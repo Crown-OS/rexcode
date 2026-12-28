@@ -161,3 +161,19 @@ fn previews_leave_a_busy_index_alone() -> TestResult {
     assert_eq!(fs::read_to_string(lock)?, "busy");
     Ok(())
 }
+
+#[test]
+fn compare_project_limits_paths_bytes_and_commit_input() -> TestResult {
+    let fixture = Fixture::committed()?;
+    let repo = &fixture.repository;
+    let branches = repo.branches()?;
+    let tip = &branches[0].commit;
+    fixture.write("tracked.txt", "second\n")?;
+    let preview = |dir: &str, limit| repo.compare_project(tip, Path::new(dir), limit);
+    assert!(String::from_utf8(preview(".", 4096)?)?.contains("+second"));
+    assert!(preview("subdir", 4096)?.is_empty());
+    assert_eq!(preview(".", 10)?.len(), 10);
+    assert!(preview("../", 100).is_err());
+    assert!(repo.compare_project("--stat", Path::new("."), 100).is_err());
+    Ok(())
+}

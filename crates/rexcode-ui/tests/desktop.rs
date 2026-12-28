@@ -388,6 +388,57 @@ fn lists_git_changes_and_shows_a_diff() -> anyhow::Result<()> {
 }
 
 #[test]
+fn browses_branches_as_they_change() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    let git = project.path().join(".git");
+    std::fs::create_dir_all(git.join("objects"))?;
+    std::fs::create_dir_all(git.join("refs/heads"))?;
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n")?;
+    std::fs::write(
+        git.join("config"),
+        "[user]\nname = Test\nemail = test@example.invalid\n\
+         [commit]\ngpgsign = false\n[core]\nhooksPath = /dev/null\n",
+    )?;
+    std::fs::write(project.path().join("notes.txt"), "remember\n")?;
+    let repository = rexcode_git::Repository::open(project.path())?;
+    repository.stage(&["notes.txt".into()], None)?;
+    repository.commit("first", &repository.revision()?)?;
+
+    let index = Index::new(directory.path().join("list.json"));
+    let root = project.path().to_owned();
+    let mut desktop =
+        Desktop::start(move || Ok(Controller::new(Offline, index, None)?.with_project(root)))?;
+    desktop.click("Files")?;
+    desktop.click("Show Changes")?;
+    desktop.click("Show Branches")?;
+    desktop.wait_for("main · local · current")?;
+
+    repository.create_branch("topic", "HEAD")?;
+    desktop.wait_for("topic · local")?;
+    desktop.click("topic · local")?;
+    desktop.wait_for("Commit ")?;
+    desktop.wait_for("No tracked changes.")?;
+    std::fs::write(project.path().join("notes.txt"), "different\n")?;
+    desktop.click("Refresh comparison")?;
+    desktop.wait_for("Tracked changes against working tree")?;
+    let mut layout = view::LayoutState::new(taffy_layout::TaffyEngine::new());
+    let mut text = view::TextCache::new(graphics::RecordingTextSystem);
+    desktop.ui.set_viewport(Size::new(1200.0, 1000.0));
+    for _ in 0..4 {
+        desktop.ui.update(Duration::from_millis(16));
+        desktop.ui.layout(&mut layout, &mut text);
+        let _ = desktop.ui.take_frame();
+        text.finish_frame();
+    }
+    desktop.wait_for("-remember")?;
+
+    desktop.click("Hide Branches")?;
+    assert!(!desktop.shows("topic · local"));
+    Ok(())
+}
+
+#[test]
 fn switches_theme_and_reports_a_failed_start() -> anyhow::Result<()> {
     let mut desktop = Desktop::start(|| bail!("no runtime directory"))?;
     assert!(desktop.shows("Rexcode could not start: no runtime directory"));

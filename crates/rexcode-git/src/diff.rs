@@ -21,6 +21,23 @@ const FORMAT: [&str; 5] = [
 ];
 
 impl Repository {
+    /// Compare a listed branch tip to tracked files under a project directory.
+    /// Pin the commit so a branch move cannot change a preview in flight.
+    pub fn compare_project(&self, commit: &str, directory: &Path, limit: usize) -> Result<Vec<u8>> {
+        check_path(directory)?;
+        if !matches!(commit.len(), 40 | 64) || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Error::UnknownCommit(commit.to_owned()));
+        }
+        let mut command = self.command();
+        command
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .args(["--literal-pathspecs", "diff"])
+            .args(FORMAT)
+            .args(["--no-renames", commit, "--"])
+            .arg(directory);
+        read_patch(&mut command, false, Some(limit))
+    }
+
     /// Returns a patch, limited to `paths` unless it is empty.
     pub fn diff(&self, kind: DiffKind, paths: &[PathBuf]) -> Result<Vec<u8>> {
         self.diff_inner(kind, paths, None)
