@@ -187,7 +187,7 @@ apps/zgx/ui/tests/math_in_place.test.luau,9f7c516ba6775dcdc9aa70735670fe7f7619ba
 apps/zgx/ui/tests/mention_launcher.test.luau,eb32c304844d50615f1963ed59d9d88068f638a5,mapped,file completion,a_file_mention_is_completed_as_a_link_without_sending. Main composer only.
 apps/zgx/ui/tests/mention_sessions.test.luau,e24862d9752ddb6984d1f144b5693e83a1e4e51b,mapped,Escape in file picker,escape_keeps_the_file_list_away_until_another_mention and edits_give_the_caret_and_move_or_drop_a_dismissal. Caret inferred from edits. Slash commands pending.
 apps/zgx/ui/tests/mentions.test.luau,ef9aad8f451d045c5cb3d67aebc10ce26ceeaf9b,mapped,replace complete file tokens,completing_inside_a_token_leaves_the_next_mention_intact covers an interior caret and a second mention. Commands and skills pending.
-apps/zgx/ui/tests/menu_list_follows.test.luau,1e37d679ce95dc93f5a3d418b2af88dcb1f69e92,mapped,slash picker navigation,a_command_runs_from_the_keyboard_and_clears_its_text checks ArrowDown and selection. Overflow and @ scopes pending.
+apps/zgx/ui/tests/menu_list_follows.test.luau,1e37d679ce95dc93f5a3d418b2af88dcb1f69e92,mapped,keyboard reveal,the_file_list_scrolls_with_its_chosen_row_and_a_new_query_starts_at_the_top and the_list_scrolls_only_as_far_as_the_chosen_row_needs cover overflow and wrap. Scope tabs and paired captures remain open.
 apps/zgx/ui/tests/menu_list_inset.test.luau,a3c48cd8d880dbeb8cb22e736f003ac9926bf837,pending,,
 apps/zgx/ui/tests/mermaid.test.luau,9a69c5d824f1056b7000e040941f831a5c61b11f,mapped,source toggle and streaming,source_and_diagram_swap and a_mermaid_fence_is_code_until_it_closes. Lightbox comparison pending.
 apps/zgx/ui/tests/model_accounts.test.luau,1525fd3c88e913f42a6297db189e77975cd4c4be,pending,,

@@ -67,6 +67,14 @@ struct Available {
     split: Vec<(ConversationId, String)>,
 }
 
+/// The first of the `shown` rows to list, so that row `chosen` of `count` is
+/// among them. The list moves from `first` only as far as that takes.
+pub(super) fn reveal(first: usize, chosen: usize, count: usize, shown: usize) -> usize {
+    first
+        .clamp((chosen + 1).saturating_sub(shown), chosen)
+        .min(count.saturating_sub(shown))
+}
+
 /// The command name being typed, if `draft` is nothing but that.
 fn query(draft: &str) -> Option<&str> {
     let name = draft.strip_prefix('/')?;
@@ -303,6 +311,9 @@ fn panel(app: App, commands: Commands, completion: Completion, found: Memo<Vec<R
     }))
     .text_size(sized(11.0))
     .text_color(tone(ui.scheme, |p| p.muted));
+    // Where the list is scrolled to. A new list or query selects row 0, which
+    // brings it back to the top.
+    let mut first = 0;
     let rows = keyed(
         move |rt| {
             (
@@ -314,7 +325,7 @@ fn panel(app: App, commands: Commands, completion: Completion, found: Memo<Vec<R
         move |_, (found, selected, focused)| {
             let count = found.len();
             let chosen = selected.min(count.saturating_sub(1));
-            let first = chosen.saturating_sub(SHOWN - 1);
+            first = reveal(first, chosen, count, SHOWN);
             let listed: Vec<_> = found
                 .into_iter()
                 .enumerate()
@@ -443,6 +454,29 @@ mod tests {
             Action::Show(Screen::Mcp)
         );
         assert!(actions(Stage::Commands, "zzz", Available::default()).is_empty());
+    }
+
+    #[test]
+    fn the_list_scrolls_only_as_far_as_the_chosen_row_needs() {
+        let mut first = 0;
+        // Down past the end, round to the top, round to the end and back up.
+        for (chosen, expected) in [
+            (0, 0),
+            (7, 0),
+            (8, 1),
+            (9, 2),
+            (0, 0),
+            (9, 2),
+            (3, 2),
+            (2, 2),
+            (1, 1),
+        ] {
+            first = reveal(first, chosen, 10, SHOWN);
+            assert_eq!(first, expected, "row {chosen}");
+        }
+        // A shorter list leaves no rows empty.
+        assert_eq!(reveal(2, 2, 3, SHOWN), 0);
+        assert_eq!(reveal(5, 0, 0, SHOWN), 0);
     }
 
     #[test]

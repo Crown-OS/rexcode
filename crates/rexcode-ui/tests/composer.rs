@@ -126,6 +126,28 @@ impl Desktop {
         Ok(node.value.clone().unwrap_or_default())
     }
 
+    /// The files in view, in order, and the chosen one.
+    fn mentions(&mut self) -> anyhow::Result<(Vec<String>, String)> {
+        let nodes = self.nodes();
+        let tree = self.ui.semantic_tree();
+        let mut listed = Vec::new();
+        let mut chosen = None;
+        for (id, role, name) in nodes {
+            let Some(path) = name.strip_prefix("Mention ") else {
+                continue;
+            };
+            if role != Role::Button {
+                continue;
+            }
+            let node = tree.get(id).context("a row is gone")?;
+            if node.value.as_deref() == Some("Selected") {
+                chosen = Some(path.to_owned());
+            }
+            listed.push(path.to_owned());
+        }
+        Ok((listed, chosen.context("no row is chosen")?))
+    }
+
     fn focused(&mut self) -> anyhow::Result<bool> {
         let id = self.find(Role::TextField, "Message")?;
         Ok(self.ui.focused_semantic_id() == Some(id))
@@ -237,6 +259,49 @@ fn escape_keeps_the_file_list_away_until_another_mention() -> anyhow::Result<()>
     desktop.press("Backspace")?;
     desktop.type_into("Message", "@")?;
     assert!(desktop.shows("Dismiss file list"));
+    Ok(())
+}
+
+#[test]
+fn the_file_list_scrolls_with_its_chosen_row_and_a_new_query_starts_at_the_top()
+-> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let project = directory.path().join("project");
+    std::fs::create_dir_all(&project)?;
+    let files: Vec<String> = (0..11).map(|n| format!("note{n:02}.md")).collect();
+    for file in &files {
+        std::fs::write(project.join(file), "")?;
+    }
+    let mut desktop = new_chat(directory.path(), project)?;
+    desktop.type_into("Message", "@")?;
+    wait_for(&mut desktop, "Mention note00.md")?;
+
+    let check = |desktop: &mut Desktop, chosen: usize, top: usize| -> anyhow::Result<()> {
+        let (listed, lit) = desktop.mentions()?;
+        assert_eq!(listed, files[top..top + 8], "row {chosen}");
+        assert_eq!(lit, files[chosen]);
+        Ok(())
+    };
+    check(&mut desktop, 0, 0)?;
+    for row in 1..11_usize {
+        desktop.press("ArrowDown")?;
+        check(&mut desktop, row, row.saturating_sub(7))?;
+    }
+    desktop.press("ArrowDown")?;
+    check(&mut desktop, 0, 0)?;
+    desktop.press("ArrowUp")?;
+    check(&mut desktop, 10, 3)?;
+    // Going back up, the list stays until the chosen row reaches its top.
+    for row in (0..10_usize).rev() {
+        desktop.press("ArrowUp")?;
+        check(&mut desktop, row, row.min(3))?;
+    }
+
+    desktop.press("ArrowUp")?;
+    check(&mut desktop, 10, 3)?;
+    // The same files are found, from the top.
+    desktop.type_into("Message", "note")?;
+    check(&mut desktop, 0, 0)?;
     Ok(())
 }
 

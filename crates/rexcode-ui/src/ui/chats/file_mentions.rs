@@ -22,9 +22,12 @@ use rexcode_workspace::{EntryKind, Workspace};
 use super::super::App;
 use super::super::theme::tone;
 use super::super::theme::typography::sized;
+use super::commands::reveal;
 
-/// Matches listed at once. Typing more reaches the others.
+/// Matches in view at once. The arrows scroll to the others.
 const SHOWN: usize = 8;
+/// The best matches kept. Typing more reaches the others.
+const LISTED: usize = 50;
 /// The bounds of one scan of the project.
 const MAX_FILES: usize = 5_000;
 const MAX_DIRECTORIES: usize = 1_000;
@@ -154,7 +157,7 @@ fn encode(path: &str) -> String {
     encoded
 }
 
-fn link(path: &str) -> String {
+pub(in crate::ui) fn link(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
     let mut label = String::with_capacity(name.len());
     for c in name.chars() {
@@ -258,9 +261,9 @@ fn matches(files: &Files, query: &str) -> Vec<String> {
             Some((rank, file.path.len(), &file.path))
         })
         .collect();
-    if found.len() > SHOWN {
-        found.select_nth_unstable(SHOWN);
-        found.truncate(SHOWN);
+    if found.len() > LISTED {
+        found.select_nth_unstable(LISTED);
+        found.truncate(LISTED);
     }
     found.sort_unstable();
     found.into_iter().map(|(_, _, path)| path.clone()).collect()
@@ -470,7 +473,9 @@ pub(super) fn menu(app: App, completion: Completion) -> impl View {
         });
         let selected = cx.signal(0_usize);
         cx.effect(move |rt| {
+            // A new query starts at the top, even if it finds the same files.
             found.with(rt, |_| ());
+            completion.token.with(rt, |_| ());
             selected.set(rt, 0);
         });
 
@@ -527,6 +532,7 @@ fn panel(
                 completion.dismissed.set(cx, start);
             }
         });
+    let mut first = 0;
     let rows = keyed(
         move |rt| (found.with(rt, Clone::clone), selected.get(rt)),
         move |_, (found, chosen)| {
@@ -543,13 +549,17 @@ fn panel(
                     accept(cx, &app, completion, &path);
                 })
             };
+            first = reveal(first, chosen, count, SHOWN);
             let rows: Vec<_> = found
                 .iter()
                 .enumerate()
+                .skip(first)
+                .take(SHOWN)
                 .map(|(index, path)| {
                     let row = insert(path.clone(), path)
                         .label(format!("Mention {path}"))
-                        .justify_start();
+                        .justify_start()
+                        .value(if index == chosen { "Selected" } else { "" }.to_owned());
                     if index == chosen {
                         row.bg(tone(app.ui.scheme, |p| p.raised))
                             .shortcut(key(NamedKey::Enter))
