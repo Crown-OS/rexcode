@@ -100,6 +100,7 @@ impl Place {
             }
         });
         let tracker = Tracker {
+            follow,
             session,
             handle,
             viewport: cx.signal(Rect::default()),
@@ -113,8 +114,13 @@ impl Place {
     }
 
     /// Wraps the view of the row `key` to remember where it is.
-    pub(super) fn row<V: View>(&self, key: EntryKey, content: V) -> impl View + use<V> {
-        self.tracker.clone().row(key, content)
+    pub(super) fn row<V: View>(
+        &self,
+        key: EntryKey,
+        speaker: Speaker,
+        content: V,
+    ) -> impl View + use<V> {
+        self.tracker.clone().row(key, speaker, content)
     }
 
     /// Call when the user scrolls the list.
@@ -199,7 +205,11 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
         move |cx, item| {
             let key = item.with_untracked(cx, entry_key);
             let row = entry(cx, app.clone(), item, find, &pictures);
-            place.row(key, find.measured(key, row))
+            place.row(
+                key,
+                item.with_untracked(cx, |entry| entry.speaker),
+                find.measured(key, row),
+            )
         }
     })
     .scroll_handle(handle)

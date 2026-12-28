@@ -9,12 +9,13 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crownui::ext::{Kind, NodeId};
+use crownui::ext::{Key, Kind, NamedKey, NodeId};
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
+use super::super::markdown::mounted;
 use crate::index::Index;
-use crate::present::{Entry, EntryKey};
+use crate::present::{Entry, EntryKey, Speaker};
 
 /// The height the transcript assumes for a row it has not laid out.
 pub(super) const ROW_ESTIMATE: f32 = 72.0;
@@ -113,6 +114,10 @@ pub(super) struct Session {
     chat: ConversationId,
     /// The anchor still being scrolled to, and the corrections spent on it.
     seeking: Rc<Cell<Option<(Anchor, u8)>>>,
+    /// Only mounted rows keep a Tab stop, independent of transcript length.
+    rows: Rc<RefCell<HashMap<EntryKey, NodeId>>>,
+    /// The Tab stop in the transcript that was focused last.
+    at: Rc<Cell<Option<NodeId>>>,
 }
 
 impl Session {
@@ -121,6 +126,8 @@ impl Session {
             positions,
             chat,
             seeking: Rc::default(),
+            rows: Rc::default(),
+            at: Rc::default(),
         }
     }
 
@@ -219,6 +226,7 @@ impl Session {
 /// What the rows of one transcript need to save and restore its position.
 #[derive(Clone)]
 pub(super) struct Tracker {
+    pub(super) follow: Signal<bool>,
     pub(super) session: Session,
     pub(super) handle: ScrollHandle,
     /// Where the transcript is laid out.
@@ -227,9 +235,55 @@ pub(super) struct Tracker {
 }
 
 impl Tracker {
-    /// Wraps the view of the row `key` to follow where it is laid out.
-    pub(super) fn row(self, key: EntryKey, content: impl View) -> impl View {
-        watch(content, move |cx, rect| {
+    /// Where Tab or ⇧Tab goes from the stop focused in the row `key`: through
+    /// its controls, then into the row next to it in history. `None` leaves
+    /// the transcript the usual way.
+    fn next_stop(&self, cx: &Cx, key: EntryKey, forward: bool) -> Option<NodeId> {
+        let rows = self.session.rows.borrow();
+        let own = stops(cx, *rows.get(&key)?);
+        let at = self.session.at.get()?;
+        let at = own.iter().position(|&stop| stop == at)?;
+        let within = if forward {
+            own.get(at + 1)
+        } else {
+            at.checked_sub(1).and_then(|before| own.get(before))
+        };
+        if let Some(&stop) = within {
+            return Some(stop);
+        }
+        // History order, not screen order: rows out of view would otherwise
+        // be interleaved with whatever else is at their height in the window.
+        let neighbor = self.entries.with_untracked(cx, |entries| {
+            let position = entries.iter().position(|entry| entry.key == key)?;
+            let position = if forward {
+                position.checked_add(1)?
+            } else {
+                position.checked_sub(1)?
+            };
+            entries.get(position).map(|entry| entry.key)
+        })?;
+        let mut stops = stops(cx, *rows.get(&neighbor)?).into_iter();
+        if forward {
+            stops.next()
+        } else {
+            stops.next_back()
+        }
+    }
+
+    /// Wraps the view of the row `key` to make it a Tab stop and follow where
+    /// it is laid out.
+    pub(super) fn row(self, key: EntryKey, speaker: Speaker, content: impl View) -> impl View {
+        let node = Rc::new(Cell::new(None));
+        let focused = Rc::clone(&node);
+        let at = Rc::clone(&self.session.at);
+        let rows = Rc::clone(&self.session.rows);
+        let label = match speaker {
+            Speaker::You => "Your message",
+            Speaker::Assistant => "Assistant message",
+            Speaker::Notice => "Notice",
+        };
+        let keys = self.clone();
+        let row = watch(content, move |cx, rect| {
             cx.effect(move |runtime| {
                 let row = rect.get(runtime);
                 let view = self.viewport.get(runtime);
@@ -251,7 +305,80 @@ impl Tracker {
                 }
             });
         })
+        .role(Role::Group)
+        .label(label)
+        .focusable(true)
+        .rounded(12.0)
+        .focus_visible(|style| style.ring(2.0, rgb(0x4c8dff)))
+        .on_focus(move |_, _| at.set(focused.get()))
+        .on_key_down(move |cx, event| {
+            let modifiers = event.modifiers;
+            if event.key != Key::Named(NamedKey::Tab)
+                || modifiers.ctrl_key
+                || modifiers.alt_key
+                || modifiers.meta_key
+                || event.is_default_prevented()
+            {
+                return;
+            }
+            if let Some(stop) = keys.next_stop(cx, key, !modifiers.shift_key) {
+                event.prevent_default();
+                // Revealing an older row mounts new content. Do not let a change
+                // in the estimated height snap the viewport back to the tail.
+                if modifiers.shift_key && keys.follow.with_untracked(cx, |v| *v) {
+                    keys.session.scrolled(false);
+                    keys.follow.set(cx, false);
+                }
+                keys.session.at.set(Some(stop));
+                // Use the transcript's own viewport. Scrolling an outer container
+                // as well can recycle the target before the next layout.
+                let view = keys.viewport.with_untracked(cx, |v| *v);
+                if let Some(node) = cx.tree().get(stop).filter(|_| view.size.height > 0.0) {
+                    let row = node.geometry().window_rect;
+                    let delta = if row.min_y() < view.min_y() || row.size.height > view.size.height
+                    {
+                        row.min_y() - view.min_y()
+                    } else {
+                        (row.max_y() - view.max_y()).max(0.0)
+                    };
+                    let offset = keys.handle.offset().with_untracked(cx, |v| *v);
+                    if delta.abs() > 0.01 {
+                        keys.handle
+                            .scroll_to_offset(cx, Vector::new(offset.x, offset.y + delta));
+                    }
+                    cx.request_focus_without_scrolling(stop);
+                } else {
+                    cx.request_focus(stop);
+                }
+            }
+        });
+        mounted(row, move |cx, row| {
+            node.set(Some(row));
+            rows.borrow_mut().insert(key, row);
+            cx.on_cleanup(move |_| {
+                let mut rows = rows.borrow_mut();
+                // Reconciliation can mount the replacement before retiring this row.
+                if rows.get(&key) == Some(&row) {
+                    rows.remove(&key);
+                }
+            });
+        })
     }
+}
+
+/// The Tab stops of a row in reading order: the row, then its controls.
+fn stops(cx: &Cx, row: NodeId) -> Vec<NodeId> {
+    let mut found = Vec::new();
+    let mut unvisited = vec![row];
+    while let Some(id) = unvisited.pop() {
+        if let Some(element) = cx.tree().get(id) {
+            if element.is_focusable() {
+                found.push(id);
+            }
+            unvisited.extend(element.children().iter().rev().copied());
+        }
+    }
+    found
 }
 
 pub(super) struct Watch<V, F> {
@@ -292,7 +419,6 @@ mod tests {
     use rexcode_protocol::MessageId;
 
     use super::*;
-    use crate::present::Speaker;
 
     fn chat_id(number: u128) -> ConversationId {
         ConversationId::new(NonZeroU128::MIN.saturating_add(number))

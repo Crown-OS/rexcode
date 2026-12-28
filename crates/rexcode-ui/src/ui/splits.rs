@@ -612,7 +612,11 @@ fn side_pane(cx: &mut Cx, app: App, pane: PaneRef) -> impl View + use<> {
         let place = place.clone();
         move |cx, item| {
             let key = item.with_untracked(cx, entry_key);
-            place.row(key, row(cx, app.clone(), id, slot, item))
+            place.row(
+                key,
+                item.with_untracked(cx, |entry| entry.speaker),
+                row(cx, app.clone(), id, slot, item),
+            )
         }
     })
     .scroll_handle(place.handle())

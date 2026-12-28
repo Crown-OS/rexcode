@@ -14,6 +14,9 @@ use rexcode_ui::worker::Transport;
 use semantics::{Role, SemanticId, UiAction};
 use view::{TaskExecutor, TaskFuture, TaskId};
 
+/// The messages a chat titled "Long history" starts with.
+const LONG_HISTORY: u32 = 60;
+
 /// Accepts every command. A message starts a turn that stays running.
 struct Daemon {
     events: Mutex<std::collections::BTreeMap<ConversationId, Vec<EventEnvelope>>>,
@@ -33,6 +36,14 @@ impl Transport for Daemon {
                         added.push(Event::ConversationCreated {
                             title: title.clone(),
                         });
+                        if title == "Long history" {
+                            for number in 1..=LONG_HISTORY {
+                                added.push(Event::MessageAppended {
+                                    message_id: format!("{:032x}", 0x100 + number).parse()?,
+                                    text: format!("history {number}."),
+                                });
+                            }
+                        }
                     }
                     Command::SendMessage { message_id, text } => {
                         added.push(Event::CommandAccepted {
@@ -660,6 +671,107 @@ fn shift_enter_breaks_the_line_and_enter_sends() -> anyhow::Result<()> {
     desktop.press("Enter")?;
     assert!(matches!(sent.recv_timeout(Duration::from_secs(5))?,
         Command::SendMessage { text, .. } if text == "one\ntwo"));
+    Ok(())
+}
+
+/// Lays out frames, which mounts virtualized rows and reveals the focused one.
+struct Frames {
+    layout: view::LayoutState<taffy_layout::TaffyEngine>,
+    text: view::TextCache<graphics::RecordingTextSystem>,
+}
+
+impl Frames {
+    fn run(&mut self, desktop: &mut Desktop) {
+        desktop.nodes();
+        for _ in 0..8 {
+            desktop.ui.update(Duration::from_millis(16));
+            desktop.ui.layout(&mut self.layout, &mut self.text);
+            let _ = desktop.ui.take_frame();
+            self.text.finish_frame();
+        }
+    }
+}
+
+/// Every name in the focused message, checking that it is wholly between the
+/// transcript's header and the composer.
+fn focused_message(desktop: &mut Desktop) -> anyhow::Result<Vec<String>> {
+    let header = desktop.find(Role::Button, "Find")?;
+    let composer = desktop.find(Role::Group, "Composer")?;
+    let focused = desktop
+        .ui
+        .focused_semantic_id()
+        .context("nothing focused")?;
+    let tree = desktop.ui.semantic_tree();
+    let row = tree.get(focused).context("focused node")?;
+    let top = tree.get(header).context("header")?.bounds.max_y();
+    let bottom = tree.get(composer).context("composer")?.bounds.min_y();
+    ensure!(
+        row.bounds.min_y() >= top - 1.0 && row.bounds.max_y() <= bottom + 1.0,
+        "{:?} at {:?} is outside {top}..{bottom}",
+        row.name,
+        row.bounds
+    );
+    let mut names = Vec::new();
+    let mut unvisited = vec![focused];
+    while let Some(id) = unvisited.pop() {
+        if let Some(node) = tree.get(id) {
+            names.extend(node.name.clone());
+            unvisited.extend(node.children.iter().copied());
+        }
+    }
+    Ok(names)
+}
+
+#[test]
+fn tabbing_walks_long_virtualized_history_in_order_and_in_view() -> anyhow::Result<()> {
+    let (mut desktop, _sent, _directory) = connected()?;
+    let mut frames = Frames {
+        layout: view::LayoutState::new(taffy_layout::TaffyEngine::new()),
+        text: view::TextCache::new(graphics::RecordingTextSystem),
+    };
+    desktop.type_into("New chat title", "Long history")?;
+    desktop.click("New chat")?;
+    let newest = format!("history {LONG_HISTORY}.");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        frames.run(&mut desktop);
+        if desktop.shows(&newest) {
+            break;
+        }
+        ensure!(Instant::now() < deadline, "never showed the history");
+        std::thread::sleep(Duration::from_millis(5));
+        desktop.tick()?;
+    }
+    assert!(!desktop.shows("history 1."), "old rows are not mounted");
+
+    let last_row = desktop
+        .nodes()
+        .into_iter()
+        .rfind(|(_, role, name)| *role == Role::Group && name == "Your message")
+        .context("no message row")?
+        .0;
+    desktop.ui.perform(last_row, &UiAction::Focus)?;
+    frames.run(&mut desktop);
+    assert!(
+        focused_message(&mut desktop)
+            .context("focus on initial row")?
+            .contains(&newest)
+    );
+
+    let up = (LONG_HISTORY - 30..LONG_HISTORY).rev();
+    let down = LONG_HISTORY - 29..=LONG_HISTORY;
+    for (key, number) in up
+        .map(|number| ("Shift+Tab", number))
+        .chain(down.map(|number| ("Tab", number)))
+    {
+        desktop.press(key)?;
+        frames.run(&mut desktop);
+        let names = focused_message(&mut desktop).with_context(|| format!("{key} to {number}"))?;
+        assert!(
+            names.contains(&format!("history {number}.")),
+            "{key} should reach message {number}, not {names:?}"
+        );
+    }
     Ok(())
 }
 
