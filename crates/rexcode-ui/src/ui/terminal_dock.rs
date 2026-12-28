@@ -93,6 +93,14 @@ pub(super) struct Dock {
 }
 
 impl Dock {
+    pub(super) fn required(self, rt: &mut Runtime, panes: f32) -> f32 {
+        if self.open.get(rt) {
+            panes.max(CHATS_WIDTH) + MIN_WIDTH
+        } else {
+            panes
+        }
+    }
+
     pub(super) fn new(cx: &mut Cx, path: Option<PathBuf>) -> Self {
         let layout = Layout::load(path.as_deref());
         Self {
@@ -160,6 +168,7 @@ pub(super) fn toggle(app: App) -> impl View {
 /// `screens`, with the panel to their right while the chats show.
 pub(super) fn beside(app: App, screens: impl View + 'static) -> impl View {
     component(move |cx| {
+        let panes = app.ui.panes;
         let room = cx.signal(0.0);
         let row = cx.build(
             hstack((
@@ -178,7 +187,10 @@ pub(super) fn beside(app: App, screens: impl View + 'static) -> impl View {
         let size = cx.observe_size(row);
         cx.effect(move |runtime| {
             let width = size.get(runtime).width;
-            set(runtime, room, width);
+            // Discount the additional space needed by split chats before
+            // fitting the panel. Keep its saved width for when space returns.
+            let extra = (panes.least_width(runtime) - CHATS_WIDTH).max(0.0);
+            set(runtime, room, (width - extra).max(MIN_WIDTH).min(width));
         });
         Built(row)
     })

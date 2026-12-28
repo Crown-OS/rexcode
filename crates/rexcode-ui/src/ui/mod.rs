@@ -406,6 +406,14 @@ fn window(app: App, settings: Settings) -> impl View {
         let ui = app.ui;
         // Held here, above the screens, so that switching keeps it.
         let layout = sidebar_layout::SidebarLayout::new(cx);
+        layout.follow(cx, move |rt| {
+            if ui.chrome.with(rt, |c| c.screen) == Screen::Chats {
+                let panes = ui.panes.least_width(rt);
+                ui.dock.required(rt, panes)
+            } else {
+                0.0
+            }
+        });
         let notices = toasts::view(app.clone());
         let main = vstack((
             hstack((

@@ -79,6 +79,30 @@ impl Panes {
             open.len() < SLOTS && open.iter().all(|pane| pane.id != id)
         })
     }
+
+    /// The width that keeps the side by side panes usable, or zero for a chat
+    /// alone, which makes no claim on the rest of the window.
+    pub(super) fn least_width(self, runtime: &mut Runtime) -> f32 {
+        row_width(self.open.with(runtime, Vec::len) + 1)
+    }
+}
+
+/// How many panes go side by side when there is room.
+fn preferred_columns(panes: usize) -> usize {
+    match panes {
+        0 | 1 => 1,
+        2 => 2,
+        3 => 3,
+        4 => 2,
+        _ => 3,
+    }
+}
+
+fn row_width(panes: usize) -> f32 {
+    match preferred_columns(panes) {
+        1 => 0.0,
+        across => MIN_WIDTH * across as f32 + GAP * (across - 1) as f32,
+    }
 }
 
 /// Gives each of `ids` a slot, keeping the one it already had.
@@ -223,15 +247,8 @@ pub(super) fn stream(
 }
 
 fn columns(panes: usize, width: f32) -> usize {
-    let preferred: usize = match panes {
-        0 | 1 => 1,
-        2 => 2,
-        3 => 3,
-        4 => 2,
-        _ => 3,
-    };
     let fit = ((width + GAP) / (MIN_WIDTH + GAP)).floor().max(1.0) as usize;
-    preferred.min(fit)
+    preferred_columns(panes).min(fit)
 }
 
 /// The least length of each of `count` tracks sharing `length`: `floor`, or
@@ -970,6 +987,15 @@ mod tests {
             assert_eq!(tracks.cell(0).width, 500.0);
         }
         assert_eq!(columns(6, 700.0), 2);
+    }
+
+    #[test]
+    fn only_side_by_side_panes_ask_for_width() {
+        assert_eq!(row_width(1), 0.0);
+        assert_eq!(row_width(2), 688.0);
+        assert_eq!(row_width(3), 1036.0);
+        assert_eq!(row_width(4), 688.0);
+        assert_eq!(row_width(6), 1036.0);
     }
 
     #[test]
