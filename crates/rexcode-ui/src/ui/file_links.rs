@@ -211,6 +211,9 @@ fn label_end(text: &str) -> Option<usize> {
 /// The destination of a link, from the text after its `(`, and how many bytes
 /// the link takes up to and including its `)`.
 fn destination(text: &str) -> Option<(&str, usize)> {
+    // Limit work before looking for a closing delimiter, including the
+    // optional title. Many unmatched openers must not rescan the whole reply.
+    let text = &text[..text.floor_char_boundary(MAX_TARGET + MAX_LABEL + 6)];
     let (target, end) = if let Some(angled) = text.strip_prefix('<') {
         let end = angled.find(['>', '\n'])?;
         angled[end..].starts_with('>').then_some(())?;
@@ -246,10 +249,20 @@ fn destination(text: &str) -> Option<(&str, usize)> {
 
 /// Calls `found` with the label and destination of each link in one paragraph.
 /// Code spans and images are not links.
-fn scan<'a>(text: &'a str, found: &mut impl FnMut(&'a str, &'a str)) {
+fn scan<'a>(
+    text: &'a str,
+    budget: &mut usize,
+    found: &mut impl FnMut(&'a str, &'a str) -> bool,
+) -> bool {
     let bytes = text.as_bytes();
     let mut at = 0;
     while at < bytes.len() {
+        if matches!(bytes[at], b'[' | b'`') {
+            if *budget == 0 {
+                return false;
+            }
+            *budget -= 1;
+        }
         match bytes[at] {
             b'\\' => at += 2,
             b'`' => {
@@ -277,8 +290,8 @@ fn scan<'a>(text: &'a str, found: &mut impl FnMut(&'a str, &'a str)) {
                 });
                 match link {
                     Some((label, target, used)) => {
-                        if !image {
-                            found(label, target);
+                        if !image && !found(label, target) {
+                            return false;
                         }
                         at += used;
                     }
@@ -288,10 +301,11 @@ fn scan<'a>(text: &'a str, found: &mut impl FnMut(&'a str, &'a str)) {
             _ => at += 1,
         }
     }
+    true
 }
 
 /// Calls `paragraph` with each run of lines outside code fences.
-fn prose<'a>(source: &'a str, mut paragraph: impl FnMut(&'a str)) {
+fn prose<'a>(source: &'a str, mut paragraph: impl FnMut(&'a str) -> bool) {
     let mut fence = None;
     let (mut start, mut at) = (0, 0);
     for line in source.split_inclusive('\n') {
@@ -309,7 +323,9 @@ fn prose<'a>(source: &'a str, mut paragraph: impl FnMut(&'a str)) {
             !bare.trim().is_empty()
         };
         if !outside {
-            paragraph(&source[start..at]);
+            if !paragraph(&source[start..at]) {
+                return;
+            }
             start = end;
         }
         at = end;
@@ -340,27 +356,28 @@ fn title(label: &str, target: &Target) -> String {
 /// The project files a reply links to, in order, each place once.
 fn links(source: &str, roots: &Roots, hide_emails: bool) -> Vec<Link> {
     let mut links = Vec::new();
+    // Only automatic navigation is bounded. The reply is shown in full.
+    let source = &source[..source.floor_char_boundary(128 * 1024)];
+    let mut budget = 1024;
     if !source.contains("](") {
         return links;
     }
     let mut seen = HashSet::new();
     prose(source, |paragraph| {
-        scan(paragraph, &mut |label, destination| {
-            if links.len() >= MAX_LINKS {
-                return;
-            }
+        scan(paragraph, &mut budget, &mut |label, destination| {
             let Some(target) = resolve(destination, roots) else {
-                return;
+                return true;
             };
             if !seen.insert(target.clone()) {
-                return;
+                return true;
             }
             let mut title = title(label, &target);
             if hide_emails {
                 super::private::hide(&mut title, &Default::default(), &mut Vec::new());
             }
             links.push(Link { title, target });
-        });
+            links.len() < MAX_LINKS
+        })
     });
     links
 }
@@ -504,6 +521,22 @@ mod tests {
                 "paren · a(1).rs"
             ]
         );
+    }
+
+    #[test]
+    fn malformed_links_have_a_fixed_work_budget() {
+        let source = "[x](".repeat(20_000);
+        let mut budget = 8;
+        assert!(!scan(&source, &mut budget, &mut |_, _| unreachable!()));
+        assert_eq!(budget, 0);
+        assert!(destination(&format!("a.rs{} )", " ".repeat(100_000))).is_none());
+        let mut calls = 0;
+        let mut budget = 100;
+        assert!(!scan("[x](x.rs)[y](y.rs)", &mut budget, &mut |_, _| {
+            calls += 1;
+            false
+        }));
+        assert_eq!(calls, 1);
     }
 
     #[test]
