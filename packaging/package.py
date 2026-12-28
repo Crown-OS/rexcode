@@ -178,6 +178,23 @@ def write_archive(stage, archive):
     return checksum
 
 
+def tagged_version(root, tag):
+    if not re.fullmatch(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", tag):
+        raise PackageError("expected a release tag like v1.2.3")
+
+    def git(*args):
+        result = subprocess.run(["git", *args], cwd=root, stdout=subprocess.PIPE)
+        if result.returncode:
+            raise PackageError("could not verify the release checkout")
+        return result.stdout.strip()
+
+    if git("rev-parse", "--show-prefix") or git("status", "--porcelain", "--untracked-files=normal"):
+        raise PackageError("release builds require a clean repository root")
+    if tag.encode() not in git("tag", "--points-at", "HEAD").splitlines():
+        raise PackageError(f"{tag} does not point at HEAD")
+    return tag[1:]
+
+
 def build(options):
     root = options.root.resolve()
     desktop = options.kind == "desktop"
@@ -187,12 +204,17 @@ def build(options):
     if desktop and not ui_manifest.is_file():
         raise PackageError(f"desktop packages need {UI_MANIFEST}")
 
+    if options.release_tag and options.debug:
+        raise PackageError("release tags cannot be used with --debug")
+    if options.release_tag and desktop and not options.notices:
+        raise PackageError("desktop releases require --notices for Impeller")
+    tagged = tagged_version(root, options.release_tag) if options.release_tag else None
     workspace = metadata(root, root / "Cargo.toml")
     binaries = workspace_binaries(workspace, options.with_compare)
     if "rexcoded" not in binaries:
         raise PackageError("the workspace has no rexcoded binary")
     versions = {package["name"]: package["version"] for package in workspace["packages"]}
-    version = versions["rexcoded"]
+    version = tagged or versions["rexcoded"]
 
     cargo(root, "build", "--workspace", *profile_flag, "--locked")
     datasets = [workspace]
@@ -242,6 +264,7 @@ def build(options):
 def main(arguments=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kind", choices=["headless", "desktop"])
+    parser.add_argument("--release-tag", help="use the exact vMAJOR.MINOR.PATCH tag at HEAD")
     parser.add_argument("--debug", action="store_true", help="debug profile, for smoke tests")
     parser.add_argument("--with-compare", action="store_true", help="include rexcode-compare")
     parser.add_argument("--root", type=Path, default=PACKAGING.parent)

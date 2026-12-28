@@ -99,6 +99,26 @@ class PackagingTest(unittest.TestCase):
         )
         return Path(result.stdout.strip())
 
+    def test_release_uses_exact_clean_tag(self):
+        def git(*args):
+            self.run_command("git", "-C", self.root, *args)
+
+        git("init", "-q")
+        git("add", ".")
+        git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "fixture")
+        git("tag", "v2.3.4")
+        command = [sys.executable, PACKAGING / "package.py", "headless", "--root", self.root,
+                   "--release-tag"]
+        for tag in ("v2.3.5", "v02.3.4", "../v2.3.4"):
+            self.run_command(*command, tag, ok=False)
+        self.run_command(*command, "v2.3.4", "--debug", ok=False)
+        archive = self.package("headless", "--release-tag", "v2.3.4")
+        self.assertIn("headless-2.3.4-", archive.name)
+        with tarfile.open(archive) as tar:
+            self.assertEqual(tar.extractfile(archive.name[:-7] + "/VERSION").read(), b"2.3.4\n")
+        (self.root / "Cargo.toml").write_text("# modified")
+        self.assertIn("clean", self.run_command(*command, "v2.3.4", ok=False).stderr)
+
     def unpack(self, kind, build="one"):
         archive = self.package(kind, build=build)
         destination = self.scratch / f"unpacked-{kind}-{build}"

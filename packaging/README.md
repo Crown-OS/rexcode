@@ -43,3 +43,13 @@ crate declares MIT but omits a license file, so its notice identifies the
 source and reproduces the standard terms. Review attribution before publishing.
 Include the matching Flutter engine's `sky_engine/LICENSE` from the URL in
 `target/.impeller_cache/linux_x64/LICENSE.sdk.md` under the desktop workspace.
+
+## Tagged builds
+
+Merge the reviewed changes into main and check CI on that revision before
+tagging. For a release, use a clean checkout of the exact tag and pass
+`--release-tag vMAJOR.MINOR.PATCH` to each package command. This uses the
+tag for the archive name and VERSION file. Debug builds reject this flag.
+Desktop releases also require `--notices`. Keep supplemental files outside
+the checkout. Review the notices, verify the checksums and smoke-test both
+archives before attaching them to the GitHub release.
