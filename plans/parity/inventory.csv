@@ -161,7 +161,7 @@ apps/zgx/ui/tests/file_viewer_in_place.test.luau,0d0622da618266132b91d1b93676759
 apps/zgx/ui/tests/files_in_place.test.luau,77ad805072c5b3af11b34fea1e461f9ee41fbe4b,mapped,browse and external changes,tests/files.rs covers directory changes and external edits with conflicts. Caret and paired captures pending.
 apps/zgx/ui/tests/files_narrow.test.luau,8658e86d7372091726c1959dde81b62d56ed4b78,mapped,tree toggle and pane resize,panes tests cover width decisions and edits_and_saves_a_project_file checks retained edits. Two narrow reference cases passed. Rendered sizing pending.
 apps/zgx/ui/tests/files_settings.test.luau,fcc0bcf90f80319ead7e1baa3f5a9a0b92f37221,mapped,autosave and dotfile visibility,autosave_is_opt_in_and_waits_for_typing_to_stop and autosave_never_overwrites_an_outside_change. Wrap and ignored-file options pending.
-apps/zgx/ui/tests/fit.test.luau,6bc2db61dc47bf04b344bd4a0cfc44d5b7ff0892,pending,,
+apps/zgx/ui/tests/fit.test.luau,6bc2db61dc47bf04b344bd4a0cfc44d5b7ff0892,mapped,expanded terminal fit,panel_fit.rs expanding_hides_the_chats_and_restoring_returns_them_as_they_were and an_expanded_panel_asks_only_its_own_least_of_a_narrow_window. Column history and tools pending.
 apps/zgx/ui/tests/focus_composer.test.luau,a97b2d0f73cfd8646e22438f82960709192d2c69,mapped,Ctrl+L,ctrl_l_and_blank_room_focus_the_composer_but_its_buttons_do_not covers the shortcut. Physical input pending.
 apps/zgx/ui/tests/forward_in_place.test.luau,2c59a8b7df215a93e2e358fc2699acf4aa373337,pending,,
 apps/zgx/ui/tests/git_changes_scroll.test.luau,95131c9d57641d428174e91e45fd365407b79cc3,mapped,horizontal range,empty_files_drop_horizontal_overflow and shared Shift-wheel panning. Wrap and physical input pending.
@@ -203,7 +203,7 @@ apps/zgx/ui/tests/onboarding_order.test.luau,0477f69e94e6a3dea161919f1757bca0310
 apps/zgx/ui/tests/open_links.test.luau,ab80be78b71be9413a5b36a7e0681bacecb21c73,mapped,desktop opener,ui/web_links.rs accepts_only_plain_web_addresses and opening_reports_why_it_failed. Live opener verification pending.
 apps/zgx/ui/tests/pane_floor.test.luau,cdf92b0c76f495bfd3f6fbe73903aa5a30476589,mapped,fit sidebar and terminal beside chats,"dock_makes_room_then_releases_it and resizing_keeps_what_the_user_chose exercise laid-out split chats. Floating file tree, alternate stacked layouts and visual checks remain."
 apps/zgx/ui/tests/panel_context.test.luau,14eb36d72b15ba7ea6f4f0e46ae0395c1b9f6799,mapped,attach from another pane,panel_context.rs the_main_draft_takes_the_file_now_open_and_sends_nothing_itself and a_side_draft_takes_the_open_file_and_a_shown_chat. Dragging tabs pending.
-apps/zgx/ui/tests/panel_corner.test.luau,14a48c9cc635ff2db754857253c47bd57c104573,pending,,
+apps/zgx/ui/tests/panel_corner.test.luau,14a48c9cc635ff2db754857253c47bd57c104573,mapped,panel controls,panel_fit.rs closing_an_expanded_panel_restores_the_chats_and_its_width. Dock header controls only. Title bar alignment pending.
 apps/zgx/ui/tests/panel_home.test.luau,e15a4d06e8a9bed5b53badaf9a803f13dafea3c7,pending,,
 apps/zgx/ui/tests/panel_in_place.test.luau,6627b32bdbd848056fa1bfa3f9362b5a50d15a57,pending,,
 apps/zgx/ui/tests/panel_shell.test.luau,c057e123790d60681f7dc26c6f1942b7047b4673,mapped,terminal panel,Closing the view leaves session ownership in the controller. tests/terminal_dock.rs checks reopen. Per-chat tabs and transitions pending.

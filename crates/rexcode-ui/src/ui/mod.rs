@@ -132,6 +132,9 @@ fn set<T: PartialEq + 'static>(runtime: &mut Runtime, signal: Signal<T>, value: 
 
 impl App {
     fn act(&self, cx: &mut Cx, action: impl FnOnce(&mut Controller)) {
+        // Navigation from the sidebar must reveal its destination even if a
+        // terminal covered it. Terminal input uses its own session controller.
+        set(cx, self.ui.dock.expanded, false);
         if let Some(controller) = self.controller.borrow_mut().as_mut() {
             action(controller);
         }
@@ -468,16 +471,25 @@ fn window(app: App, settings: Settings) -> impl View {
                 app.clone(),
                 shortcuts::page(
                     app.clone(),
-                    keyed(move |rt| ui.chrome.with(rt, |c| c.screen), {
-                        let app = app.clone();
-                        move |_, screen| match screen {
-                            Screen::Dashboard => dashboard::view(app.clone()).boxed(),
-                            Screen::Chats => bots::workspace(app.clone(), layout).boxed(),
-                            Screen::Files => files::view(app.clone()).boxed(),
-                            Screen::Terminal => terminal::view(app.clone(), true).boxed(),
-                            Screen::Mcp => mcp::view(app.clone()).boxed(),
-                        }
-                    })
+                    // Unmount hidden chat controls so their shortcuts cannot
+                    // intercept terminal keys. Drafts belong to the controller.
+                    keyed(
+                        move |rt| {
+                            let screen = ui.chrome.with(rt, |c| c.screen);
+                            (screen, screen == Screen::Chats && ui.dock.expanded.get(rt))
+                        },
+                        {
+                            let app = app.clone();
+                            move |_, (screen, covered)| match screen {
+                                Screen::Chats if covered => vstack(()).display_none().boxed(),
+                                Screen::Dashboard => dashboard::view(app.clone()).boxed(),
+                                Screen::Chats => bots::workspace(app.clone(), layout).boxed(),
+                                Screen::Files => files::view(app.clone()).boxed(),
+                                Screen::Terminal => terminal::view(app.clone(), true).boxed(),
+                                Screen::Mcp => mcp::view(app.clone()).boxed(),
+                            }
+                        },
+                    )
                     .flex_1()
                     .min_h(0.0),
                 ),

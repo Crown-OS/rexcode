@@ -1,0 +1,253 @@
+//! Expanding and restoring the docked terminal panel, and fitting it into a
+//! narrow window. Nothing here reaches a terminal server.
+
+use std::path::Path;
+use std::sync::{Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, anyhow, ensure};
+use crownui::ext::Ui;
+use crownui::prelude::Size;
+use rexcode_protocol::*;
+use rexcode_ui::Controller;
+use rexcode_ui::index::Index;
+use rexcode_ui::worker::Transport;
+use semantics::{Role, SemanticId, UiAction};
+use view::{TaskExecutor, TaskFuture, TaskId};
+
+const HANDLE: &str = "Resize terminal panel";
+const EXPAND: &str = "Expand terminal panel";
+const RESTORE: &str = "Restore terminal panel";
+
+/// Accepts every command and creates the chats asked for.
+#[derive(Default)]
+struct Daemon(Mutex<Vec<EventEnvelope>>);
+
+impl Transport for Daemon {
+    fn send(&self, request: &Request) -> anyhow::Result<Response> {
+        let mut events = self.0.lock().map_err(|_| anyhow!("poisoned"))?;
+        match request {
+            Request::Submit(envelope) => {
+                if let Command::CreateConversation { title } = &envelope.command {
+                    let sequence = Sequence(events.len() as u64 + 1);
+                    events.push(EventEnvelope {
+                        version: PROTOCOL_VERSION,
+                        conversation: envelope.conversation,
+                        sequence,
+                        event: Event::ConversationCreated {
+                            title: title.clone(),
+                        },
+                    });
+                }
+                Ok(Response::Submitted(Submission::Accepted(Receipt {
+                    command_id: envelope.id,
+                    sequence: Sequence(events.len() as u64),
+                })))
+            }
+            Request::Subscribe { after, .. } => {
+                let new = events.iter().filter(|e| e.sequence > *after);
+                Ok(Response::Replay(Replay::Events(new.cloned().collect())))
+            }
+        }
+    }
+}
+
+struct Timers(mpsc::Sender<TaskId>);
+
+impl TaskExecutor for Timers {
+    fn spawn(&mut self, id: TaskId, _future: TaskFuture) {
+        let _ = self.0.send(id);
+    }
+
+    fn cancel(&mut self, _id: TaskId) {}
+}
+
+struct Desktop {
+    ui: Ui,
+    timers: mpsc::Receiver<TaskId>,
+    width: f32,
+    layout: view::LayoutState<taffy_layout::TaffyEngine>,
+    text: view::TextCache<graphics::RecordingTextSystem>,
+}
+
+impl Desktop {
+    fn launch(directory: &Path, width: f32) -> anyhow::Result<Self> {
+        let index = Index::new(directory.join("list.json"));
+        let mut ui = Ui::new(rexcode_ui::ui::root_with_preferences(
+            move || Controller::new(Daemon::default(), index, None),
+            rexcode_ui::ui::Store::at(directory.join("appearance.json")),
+        ));
+        let (sender, timers) = mpsc::channel();
+        ui.set_task_executor(Box::new(Timers(sender)));
+        let mut desktop = Self {
+            ui,
+            timers,
+            width,
+            layout: view::LayoutState::new(taffy_layout::TaffyEngine::new()),
+            text: view::TextCache::new(graphics::RecordingTextSystem),
+        };
+        desktop.tick()?;
+        Ok(desktop)
+    }
+
+    fn tick(&mut self) -> anyhow::Result<()> {
+        let id = self.timers.try_recv().context("no timer is scheduled")?;
+        self.ui.complete_task(id, Box::new(()));
+        Ok(())
+    }
+
+    fn nodes(&mut self) -> Vec<(SemanticId, Role, String, String)> {
+        // Fit uses measured sizes published on the next frame.
+        self.ui.set_viewport(Size::new(self.width, 900.0));
+        for _ in 0..5 {
+            self.ui.update(Duration::from_millis(16));
+            self.ui.layout(&mut self.layout, &mut self.text);
+            let _ = self.ui.take_frame();
+            self.text.finish_frame();
+        }
+        let tree = self.ui.semantic_tree();
+        let mut stack: Vec<SemanticId> = tree.root().into_iter().collect();
+        let mut found = Vec::new();
+        while let Some(id) = stack.pop() {
+            if let Some(node) = tree.get(id) {
+                if let Some(name) = &node.name {
+                    let value = node.value.clone().unwrap_or_default();
+                    found.push((id, node.role, name.clone(), value));
+                }
+                stack.extend(node.children.iter().copied());
+            }
+        }
+        found
+    }
+
+    fn find(&mut self, role: Role, name: &str) -> Option<(SemanticId, String)> {
+        self.nodes()
+            .into_iter()
+            .find(|(_, found, label, _)| *found == role && label == name)
+            .map(|(id, _, _, value)| (id, value))
+    }
+
+    fn has(&mut self, role: Role, name: &str) -> bool {
+        self.find(role, name).is_some()
+    }
+
+    fn panel_width(&mut self) -> Option<String> {
+        self.find(Role::Separator, HANDLE).map(|(_, value)| value)
+    }
+
+    fn act(&mut self, role: Role, name: &str, action: &UiAction) -> anyhow::Result<()> {
+        let (id, _) = self
+            .find(role, name)
+            .with_context(|| format!("no {name}"))?;
+        self.ui.perform(id, action)?;
+        Ok(())
+    }
+
+    fn click(&mut self, name: &str) -> anyhow::Result<()> {
+        self.act(Role::Button, name, &UiAction::Click)
+    }
+
+    /// Creates a chat and waits for its composer.
+    fn new_chat(&mut self) -> anyhow::Result<()> {
+        self.act(
+            Role::TextField,
+            "New chat title",
+            &UiAction::TypeText {
+                text: "Counting".into(),
+            },
+        )?;
+        self.click("New chat")?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !self.has(Role::TextField, "Message") {
+            ensure!(Instant::now() < deadline, "the chat never appeared");
+            std::thread::sleep(Duration::from_millis(5));
+            self.tick()?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn expanding_hides_the_chats_and_restoring_returns_them_as_they_were() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::launch(directory.path(), 1400.0)?;
+    desktop.new_chat()?;
+    desktop.act(
+        Role::TextField,
+        "Message",
+        &UiAction::TypeText {
+            text: "half a thought".into(),
+        },
+    )?;
+    desktop.click("Show terminal panel")?;
+    let keybind = "ArrowLeft".parse().map_err(|error| anyhow!("{error:?}"))?;
+    desktop.act(Role::Separator, HANDLE, &UiAction::Focus)?;
+    desktop.act(Role::Separator, HANDLE, &UiAction::PressKey { keybind })?;
+    assert_eq!(desktop.panel_width().as_deref(), Some("436"));
+
+    desktop.click(EXPAND)?;
+    assert!(desktop.has(Role::Button, RESTORE));
+    assert!(!desktop.has(Role::Button, EXPAND));
+    assert!(!desktop.has(Role::TextField, "Message"));
+    assert_eq!(desktop.panel_width(), None);
+
+    desktop.click(RESTORE)?;
+    assert_eq!(desktop.panel_width().as_deref(), Some("436"));
+    let (_, draft) = desktop
+        .find(Role::TextField, "Message")
+        .context("the composer did not return")?;
+    assert_eq!(draft, "half a thought");
+    Ok(())
+}
+
+#[test]
+fn closing_an_expanded_panel_restores_the_chats_and_its_width() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::launch(directory.path(), 1400.0)?;
+    desktop.new_chat()?;
+    desktop.click("Show terminal panel")?;
+    for close in ["Close terminal panel", "Hide terminal panel"] {
+        desktop.click(EXPAND)?;
+        desktop.click(close)?;
+        assert!(desktop.has(Role::TextField, "Message"), "{close}");
+        desktop.click("Show terminal panel")?;
+        assert!(desktop.has(Role::Button, EXPAND), "{close}");
+        assert_eq!(desktop.panel_width().as_deref(), Some("420"), "{close}");
+    }
+    Ok(())
+}
+
+#[test]
+fn an_expanded_panel_asks_only_its_own_least_of_a_narrow_window() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::launch(directory.path(), 800.0)?;
+    desktop.click("Show terminal panel")?;
+    // No room for the sidebar beside both the chats and the panel.
+    assert!(desktop.has(Role::Button, "Show sidebar"));
+
+    desktop.click(EXPAND)?;
+    assert!(desktop.has(Role::Button, "Hide sidebar"));
+
+    // Too narrow even for the sidebar and the panel: the panel stays.
+    desktop.width = 500.0;
+    assert!(desktop.has(Role::Button, "Show sidebar"));
+    assert!(desktop.has(Role::Button, RESTORE));
+
+    desktop.width = 1400.0;
+    desktop.click(RESTORE)?;
+    assert_eq!(desktop.panel_width().as_deref(), Some("420"));
+    Ok(())
+}
+
+#[test]
+fn navigating_to_chats_reveals_the_draft_behind_the_panel() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::launch(directory.path(), 1400.0)?;
+    desktop.new_chat()?;
+    desktop.click("Show terminal panel")?;
+    desktop.click(EXPAND)?;
+    desktop.click("Chats")?;
+    assert!(desktop.has(Role::TextField, "Message"));
+    assert!(desktop.has(Role::Button, EXPAND));
+    Ok(())
+}

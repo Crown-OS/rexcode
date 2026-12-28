@@ -22,6 +22,7 @@ const MIN_WIDTH: f32 = 300.0;
 /// The width the chats keep while the window has room for both.
 const CHATS_WIDTH: f32 = 340.0;
 const HANDLE_WIDTH: f32 = 8.0;
+const HEADER_BUTTON: f32 = 32.0;
 /// How far an arrow key moves the edge, without and with Shift.
 const STEP: f32 = 16.0;
 const BIG_STEP: f32 = 64.0;
@@ -88,13 +89,19 @@ pub(super) struct Dock {
     /// Set when the user opens the panel, so that it takes the keyboard. A
     /// panel that returns with its screen leaves focus alone.
     grab: Signal<bool>,
+    /// Whether the panel takes the chats' room too. Not kept between launches,
+    /// and `width` stays as it was for Restore.
+    pub(super) expanded: Signal<bool>,
     unsaved: Signal<bool>,
     path: Store<Option<PathBuf>>,
 }
 
 impl Dock {
+    /// The width the chats and the panel ask to keep beside the sidebar.
     pub(super) fn required(self, rt: &mut Runtime, panes: f32) -> f32 {
-        if self.open.get(rt) {
+        if self.open.get(rt) && self.expanded.get(rt) {
+            MIN_WIDTH
+        } else if self.open.get(rt) {
             panes.max(CHATS_WIDTH) + MIN_WIDTH
         } else {
             panes
@@ -107,9 +114,19 @@ impl Dock {
             open: cx.signal(layout.open),
             width: cx.signal(layout.width),
             grab: cx.signal(false),
+            expanded: cx.signal(false),
             unsaved: cx.signal(false),
             path: cx.store(path),
         }
+    }
+
+    /// Closing also restores, so that the panel never reopens over the chats.
+    fn set_open(self, cx: &mut Cx, open: bool) {
+        if !open {
+            set(cx, self.expanded, false);
+        }
+        set(cx, self.open, open);
+        self.save(cx);
     }
 
     fn save(self, cx: &mut Cx) {
@@ -157,27 +174,34 @@ pub(super) fn toggle(app: App) -> impl View {
             let beside_chats = ui.chrome.with_untracked(cx, |c| c.screen == Screen::Chats);
             let open = !(beside_chats && dock.open.with_untracked(cx, |open| *open));
             set(cx, dock.grab, open);
-            set(cx, dock.open, open);
-            dock.save(cx);
+            dock.set_open(cx, open);
             if !beside_chats {
                 app.act(cx, |controller| controller.show(Screen::Chats));
             }
         })
 }
 
-/// `screens`, with the panel to their right while the chats show.
+/// `screens`, with the panel to their right while the chats show. An expanded
+/// panel takes the entire row. The shell detaches the chat controls until Restore.
 pub(super) fn beside(app: App, screens: impl View + 'static) -> impl View {
     component(move |cx| {
-        let panes = app.ui.panes;
+        let ui = app.ui;
+        let panes = ui.panes;
         let room = cx.signal(0.0);
+        // The whole row, which an expanded panel takes.
+        let full = cx.signal(0.0);
         let row = cx.build(
             hstack((
                 vstack(screens)
                     .items_stretch()
                     .flex_1()
                     .min_w(0.0)
-                    .min_h(0.0),
-                panel(app, room),
+                    .min_h(0.0)
+                    .hidden(bind(move |rt| {
+                        ui.dock.expanded.get(rt)
+                            && ui.chrome.with(rt, |c| c.screen) == Screen::Chats
+                    })),
+                panel(app, room, full),
             ))
             .items_stretch()
             .flex_1()
@@ -191,12 +215,13 @@ pub(super) fn beside(app: App, screens: impl View + 'static) -> impl View {
             // fitting the panel. Keep its saved width for when space returns.
             let extra = (panes.least_width(runtime) - CHATS_WIDTH).max(0.0);
             set(runtime, room, (width - extra).max(MIN_WIDTH).min(width));
+            set(runtime, full, width);
         });
         Built(row)
     })
 }
 
-fn panel(app: App, room: Signal<f32>) -> impl View {
+fn panel(app: App, room: Signal<f32>, full: Signal<f32>) -> impl View {
     let ui = app.ui;
     let dock = ui.dock;
     keyed(
@@ -209,14 +234,28 @@ fn panel(app: App, room: Signal<f32>) -> impl View {
             set(cx, dock.grab, false);
             let header = hstack((
                 text("Docked terminal").font_semibold().flex_1().min_w(0.0),
+                button(bind(move |rt| {
+                    if dock.expanded.get(rt) { "⤡" } else { "⤢" }.to_owned()
+                }))
+                .label(bind(move |rt| {
+                    if dock.expanded.get(rt) {
+                        "Restore terminal panel".to_owned()
+                    } else {
+                        "Expand terminal panel".to_owned()
+                    }
+                }))
+                .w(HEADER_BUTTON)
+                .shrink(0.0)
+                .bg(tone(ui.scheme, |p| p.raised))
+                .on_click(move |cx, _| {
+                    dock.expanded.update(cx, |expanded| *expanded = !*expanded);
+                }),
                 button("×")
                     .label("Close terminal panel")
+                    .w(HEADER_BUTTON)
                     .shrink(0.0)
                     .bg(tone(ui.scheme, |p| p.raised))
-                    .on_click(move |cx, _| {
-                        set(cx, dock.open, false);
-                        dock.save(cx);
-                    }),
+                    .on_click(move |cx, _| dock.set_open(cx, false)),
             ))
             .items_center()
             .gap(8.0)
@@ -241,7 +280,14 @@ fn panel(app: App, room: Signal<f32>) -> impl View {
                     .min_h(0.0),
             ))
             .items_stretch()
-            .w(bind(move |rt| fitted(dock.width.get(rt), room.get(rt))))
+            .w(bind(move |rt| {
+                let full = full.get(rt);
+                if dock.expanded.get(rt) && full > 0.0 {
+                    full
+                } else {
+                    fitted(dock.width.get(rt), room.get(rt))
+                }
+            }))
             .shrink(0.0)
             .overflow_hidden()
             .boxed()
@@ -278,7 +324,15 @@ fn handle(
     hstack(vstack(()).w(2.0).rounded(1.0).bg(tone(scheme, |p| p.muted)))
         .items_stretch()
         .justify_center()
-        .w(HANDLE_WIDTH)
+        // An expanded panel has no edge to move.
+        .w(bind(move |rt| {
+            if dock.expanded.get(rt) {
+                0.0
+            } else {
+                HANDLE_WIDTH
+            }
+        }))
+        .hidden(bind(move |rt| dock.expanded.get(rt)))
         .shrink(0.0)
         .cursor(CursorIcon::ColResize)
         .opacity(0.25)
