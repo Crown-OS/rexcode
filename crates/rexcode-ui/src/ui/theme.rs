@@ -4,6 +4,7 @@ pub(super) mod controls;
 mod fonts;
 mod pickers;
 pub(super) mod preferences;
+mod templates;
 pub(super) mod typography;
 
 use crownui::prelude::*;

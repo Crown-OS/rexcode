@@ -12,7 +12,7 @@ use super::fonts::{self, Family};
 use super::pickers::{self, Slot};
 use super::preferences::{Accent, Appearance, Preferences, Store, TextSize, TextWeight};
 use super::typography::{Typography, sized};
-use super::{Look, palette, tone};
+use super::{Look, palette, templates, tone};
 use crate::ui::accented;
 
 const ACCENTS: [[(&str, Option<Accent>); 3]; 2] = [
@@ -39,6 +39,8 @@ pub(in crate::ui) struct Settings {
     /// Set once the event loop runs and the desktop's setting may be watched.
     watch_desktop: Signal<bool>,
     message: Signal<String>,
+    /// The last applied theme template, kept while the panel is closed.
+    pub(super) undo: Signal<Option<templates::Undo>>,
     store: Rc<Store>,
     /// False when the file could not be read, so that it is not overwritten.
     writable: bool,
@@ -118,6 +120,7 @@ pub(in crate::ui) fn install(cx: &mut Cx, store: Store) -> Settings {
         system,
         watch_desktop,
         message: cx.signal(message),
+        undo: cx.signal(None),
         store: Rc::new(store),
         writable,
     }
@@ -152,6 +155,16 @@ impl Settings {
             }
         }
         families
+    }
+
+    /// Reads the preferences without subscribing to them.
+    pub(super) fn current<T>(&self, cx: &mut Cx, read: fn(&Preferences) -> T) -> T {
+        self.preferences.with_untracked(cx, read)
+    }
+
+    /// Reads the preferences and follows their changes.
+    pub(super) fn watched<T>(&self, rt: &mut Runtime, read: fn(&Preferences) -> T) -> T {
+        self.preferences.with(rt, read)
     }
 
     pub(super) fn change(&self, cx: &mut Cx, edit: impl FnOnce(&mut Preferences)) {
@@ -209,13 +222,13 @@ impl Settings {
     }
 }
 
-fn heading(look: Signal<Look>, title: &'static str) -> impl View {
+pub(super) fn heading(look: Signal<Look>, title: &'static str) -> impl View + use<> {
     text(title)
         .text_size(sized(11.0))
         .text_color(tone(look, |p| p.muted))
 }
 
-fn row(views: impl ViewSeq) -> impl View {
+pub(super) fn row(views: impl ViewSeq) -> impl View {
     hstack(views).gap(4.0)
 }
 
@@ -289,6 +302,7 @@ fn options(settings: &Settings) -> impl View + use<> {
             |p| p.hide_emails,
             |p| p.hide_emails = !p.hide_emails,
         ),
+        templates::section(settings),
         text(bind(move |rt| message.get(rt)))
             .text_size(sized(11.0))
             .text_color(tone(look, |p| p.on_warning)),
