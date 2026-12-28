@@ -4,11 +4,15 @@
 //! Each side pane borrows one of a fixed set of signal slots for as long as it
 //! is open, so that a streamed delta touches only the last row of one pane.
 
+mod attach;
+
 use std::ffi::OsStr;
 
 use crownui::ext::{Key, NamedKey, NodeId};
 use crownui::prelude::*;
 use rexcode_protocol::{ConversationId, Message};
+
+use self::attach::Attach;
 
 use super::chats::{Place, ROW_ESTIMATE};
 use super::theme::typography::sized;
@@ -584,17 +588,12 @@ fn entry_key(entry: &Entry) -> EntryKey {
     entry.key
 }
 
-/// Keeps the node of `view` in `node`, so that it can be focused.
-struct Noted<V> {
-    view: V,
-    node: Store<Option<NodeId>>,
-}
+/// A node that was built already, placed where a view is expected.
+struct Built(NodeId);
 
-impl<V: View> View for Noted<V> {
-    fn build(self, cx: &mut Cx) -> NodeId {
-        let built = self.view.build(cx);
-        self.node.update(cx, |node| *node = Some(built));
-        built
+impl View for Built {
+    fn build(self, _cx: &mut Cx) -> NodeId {
+        self.0
     }
 }
 
@@ -606,6 +605,7 @@ fn side_pane(cx: &mut Cx, app: App, pane: PaneRef) -> impl View + use<> {
     let place = Place::new(cx, app.scroll.clone(), id, slot.entries);
     let follow = place.follow;
     let field = cx.store(None);
+    let attach = Attach::new(cx);
 
     let list = variable_list(slot.entries, entry_key, ROW_ESTIMATE, {
         let app = app.clone();
@@ -662,7 +662,7 @@ fn side_pane(cx: &mut Cx, app: App, pane: PaneRef) -> impl View + use<> {
         jump,
         sync_warning(app.clone(), chrome),
         unconfirmed(app.clone(), id, chrome),
-        composer(app, id, slot, follow, field),
+        composer(app, id, slot, follow, field, attach),
     ))
     .items_stretch()
     .flex_1()
@@ -816,6 +816,7 @@ fn composer(
     slot: Slot,
     follow: Signal<bool>,
     field: Store<Option<NodeId>>,
+    attach: Attach,
 ) -> impl View {
     let ui = app.ui;
     let chrome = slot.chrome;
@@ -833,29 +834,46 @@ fn composer(
         std::env::var_os("REXCODE_SEND_KEY").as_deref() != Some(OsStr::new("ctrl-enter"));
     let submit = send.clone();
     let edit = app.clone();
-    let draft = text_area(slot.draft, "Message the assistant")
-        .configure(move |kind| kind.submit_on_enter(enter_sends))
-        .label(named(chrome, |title| format!("Message {title}")))
-        .w_full()
-        .h(64.0)
-        .text_size(sized(14.0))
-        .bg(tone(ui.scheme, |p| p.surface))
-        .border(1.0)
-        .border_color(tone(ui.scheme, |p| p.border))
-        .on_input(move |cx, _| {
-            let draft = slot.draft.get(cx);
-            if let Some(controller) = edit.controller.borrow_mut().as_mut() {
-                controller.set_draft_for(id, draft);
-                let ready = controller
-                    .model()
-                    .conversation(id)
-                    .is_some_and(Conversation::can_submit);
-                if chrome.with_untracked(cx, |c| c.can_send != ready) {
-                    chrome.update(cx, |c| c.can_send = ready);
-                }
+    // Built again only when attaching has to move the caret to the end.
+    let draft = keyed(
+        move |rt| attach.generation.get(rt),
+        move |cx, generation| {
+            let submit = submit.clone();
+            let edit = edit.clone();
+            let area = text_area(slot.draft, "Message the assistant")
+                .configure(move |kind| kind.submit_on_enter(enter_sends))
+                .label(named(chrome, |title| format!("Message {title}")))
+                .w_full()
+                .h(64.0)
+                .text_size(sized(14.0))
+                .bg(tone(ui.scheme, |p| p.surface))
+                .border(1.0)
+                .border_color(tone(ui.scheme, |p| p.border))
+                .on_input(move |cx, _| {
+                    let draft = slot.draft.get(cx);
+                    if let Some(controller) = edit.controller.borrow_mut().as_mut() {
+                        controller.set_draft_for(id, draft);
+                        let ready = controller
+                            .model()
+                            .conversation(id)
+                            .is_some_and(Conversation::can_submit);
+                        if chrome.with_untracked(cx, |c| c.can_send != ready) {
+                            chrome.update(cx, |c| c.can_send = ready);
+                        }
+                    }
+                })
+                .on_submit(move |cx, _| submit(cx));
+            let node = cx.build(area);
+            field.update(cx, |field| *field = Some(node));
+            if generation > 0 {
+                cx.request_focus(node);
             }
-        })
-        .on_submit(move |cx, _| submit(cx));
+            Built(node)
+        },
+    )
+    .flex_col()
+    .items_stretch()
+    .shrink(0.0);
     vstack((
         super::queue::view(
             app.clone(),
@@ -863,15 +881,15 @@ fn composer(
             move |rt| chrome.with(rt, |c| c.title.clone()),
             move |rt| chrome.with(rt, |c| c.queue.clone()),
         ),
-        Noted {
-            view: draft,
-            node: field,
-        },
+        attach::chip_row(app.clone(), id, slot, attach),
+        attach::picker(app.clone(), id, slot, attach),
+        draft,
         hstack((
             text(bind(move |rt| chrome.with(rt, |c| c.activity.to_owned())))
                 .text_size(sized(12.0))
                 .text_color(tone(ui.scheme, |p| p.muted)),
             spacer(),
+            attach::button_for(&app, slot, attach),
             button("Interrupt")
                 .label(named(chrome, |title| format!("Interrupt pane {title}")))
                 .bg(tone(ui.scheme, |p| p.raised))

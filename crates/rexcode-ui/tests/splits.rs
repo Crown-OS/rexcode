@@ -462,6 +462,73 @@ fn two_panes_stream_send_and_interrupt_independently() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[test]
+fn a_side_pane_attaches_removes_and_sends_its_own_files() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let project = directory.path().join("project");
+    std::fs::create_dir_all(project.join("src"))?;
+    std::fs::write(project.join("notes.txt"), "words")?;
+    std::fs::write(project.join("src/a b.rs"), "")?;
+    let index = Index::new(directory.path().join("list.json"));
+    let daemon = Daemon::default();
+    let transport = daemon.clone();
+    let mut ui = Ui::new(rexcode_ui::ui::root_with_preferences(
+        move || {
+            let controller = Controller::new(transport, index, None)?;
+            Ok(controller.with_project(project))
+        },
+        rexcode_ui::ui::Store::in_memory(),
+    ));
+    let (sender, timers) = mpsc::channel();
+    ui.set_task_executor(Box::new(Timers(sender)));
+    let mut desktop = Desktop {
+        ui,
+        timers,
+        frames: 0,
+    };
+    desktop.tick()?;
+    desktop.click("Chats")?;
+    desktop.create("Alpha")?;
+    desktop.create("Beta")?;
+    desktop.click("Open Alpha alongside")?;
+
+    let attach = |desktop: &mut Desktop, choice: &str| -> anyhow::Result<()> {
+        desktop.wait_until(&format!("offered {choice}"), |desktop| {
+            desktop.find(Role::Button, choice).is_ok()
+        })?;
+        desktop.click(choice)
+    };
+    let remove = "Remove attached file notes.txt in Alpha";
+
+    desktop.click("Attach file to Alpha")?;
+    attach(&mut desktop, "Attach notes.txt to Alpha")?;
+    desktop.find(Role::Button, remove)?;
+    assert!(
+        desktop
+            .find(Role::Button, "Remove attached file notes.txt")
+            .is_err(),
+        "the main composer has no chip"
+    );
+    desktop.click(remove)?;
+    assert!(desktop.find(Role::Button, remove).is_err());
+
+    desktop.type_into("Message Alpha", "look")?;
+    desktop.click("Attach file to Alpha")?;
+    attach(&mut desktop, "Open folder src for Alpha")?;
+    attach(&mut desktop, "Attach src/a b.rs to Alpha")?;
+    desktop.find(Role::Button, "Remove attached file src/a b.rs in Alpha")?;
+
+    desktop.click("Send to Alpha")?;
+    desktop.wait_until("sent to Alpha", |_| {
+        daemon.sent("Alpha").is_ok_and(|sent| !sent.is_empty())
+    })?;
+    let sent = daemon.sent("Alpha")?;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].trim_end(), "look [@a b.rs](src/a%20b.rs)");
+    assert!(daemon.sent("Beta")?.is_empty());
+    Ok(())
+}
+
 /// A window that is laid out, so that transcripts can be scrolled.
 struct LaidOut {
     ui: Ui,
