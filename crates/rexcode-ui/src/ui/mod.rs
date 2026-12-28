@@ -11,6 +11,7 @@ mod files;
 mod history;
 mod markdown;
 mod math;
+mod mermaid;
 mod palette;
 mod private;
 mod queue;

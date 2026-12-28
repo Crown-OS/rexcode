@@ -40,7 +40,7 @@ struct Column {
 }
 
 /// Characters as narrow-character widths: East Asian wide ones count twice.
-fn units(character: char) -> usize {
+pub(super) fn units(character: char) -> usize {
     match u32::from(character) {
         0x0300..=0x036F | 0x200B..=0x200F | 0xFE00..=0xFE0F => 0,
         0x1100..=0x115F
@@ -93,7 +93,7 @@ fn shown(cell: &str) -> String {
 
 /// How far a wheel event pans sideways. Sideways motion is left to the scroll
 /// container itself; this only turns Shift and a vertical wheel.
-fn shift_pan(shift: bool, delta: WheelDelta) -> Option<f32> {
+pub(super) fn shift_pan(shift: bool, delta: WheelDelta) -> Option<f32> {
     let (WheelDelta::Pixels(vector) | WheelDelta::Lines(vector)) = delta;
     if !shift || vector.x != 0.0 || vector.y == 0.0 {
         return None;
@@ -105,7 +105,7 @@ fn shift_pan(shift: bool, delta: WheelDelta) -> Option<f32> {
 }
 
 /// Moves the table sideways by `distance`; whether it could move.
-fn pan(cx: &mut Cx, handle: ScrollHandle, distance: f32) -> bool {
+pub(super) fn pan(cx: &mut Cx, handle: ScrollHandle, distance: f32) -> bool {
     let before = handle.offset().with_untracked(cx, |offset| *offset);
     handle.scroll_to_offset(cx, Vector::new(before.x + distance, before.y));
     handle

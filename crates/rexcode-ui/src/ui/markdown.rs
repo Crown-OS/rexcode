@@ -53,6 +53,11 @@ enum Block {
         text: String,
         continued: bool,
     },
+    /// A `mermaid` fence which has closed. Until then it is [`Block::Code`].
+    Diagram {
+        language: String,
+        text: String,
+    },
     /// One table row. Columns share the width equally, so rows line up without
     /// knowing about each other.
     Row {
@@ -117,7 +122,7 @@ impl Document {
             let (label, body, cells): (Option<&str>, Option<&str>, &[String]) = match &*parsed.block
             {
                 // A formula has no language label to show.
-                Block::Code { language, text, .. } => (
+                Block::Code { language, text, .. } | Block::Diagram { language, text } => (
                     (!is_math(language)).then_some(language.as_str()),
                     Some(text),
                     &[],
@@ -593,10 +598,10 @@ fn display_math(source: &str, position: usize) -> Option<(String, usize)> {
 }
 
 /// The lines of a code block from `position`, stopping before a closing fence.
-fn code(source: &str, mut position: usize, fence: Fence, chart: bool) -> (String, usize) {
+fn code(source: &str, mut position: usize, fence: Fence, whole: bool) -> (String, usize) {
     let mut text = String::new();
     let mut lines = 0;
-    while (lines < BLOCK_LINES || (chart && text.len() < 32768))
+    while (lines < BLOCK_LINES || (whole && text.len() < 32768))
         && let Some((line, next)) = line_at(source, position)
         && !closes(line, fence)
     {
@@ -659,15 +664,22 @@ fn parse(source: &str, mut position: usize, mut state: State, blocks: &mut Vec<P
                 }
                 state = State::Normal;
                 if let Some((fence, language)) = opening(line) {
-                    // Charts and formulas are only drawn whole.
-                    let whole = language.eq_ignore_ascii_case("chart") || is_math(language);
+                    let diagram = language.eq_ignore_ascii_case("mermaid");
+                    let whole =
+                        diagram || language.eq_ignore_ascii_case("chart") || is_math(language);
                     let (text, end) = code(source, next, fence, whole);
                     next = end;
                     state = State::Fence(fence);
-                    Block::Code {
-                        language: language.to_owned(),
-                        text,
-                        continued: false,
+                    let language = language.to_owned();
+                    if diagram && line_at(source, end).is_some_and(|(line, _)| closes(line, fence))
+                    {
+                        Block::Diagram { language, text }
+                    } else {
+                        Block::Code {
+                            language,
+                            text,
+                            continued: false,
+                        }
                     }
                 } else if let Some((level, text)) = heading(line) {
                     Block::Heading {
@@ -747,6 +759,7 @@ enum Shape {
     Table,
     Chart,
     Math { fenced: bool },
+    Diagram,
     Rule,
 }
 
@@ -759,6 +772,7 @@ fn shape(block: &Block) -> Shape {
         Block::Code { ref language, .. } if is_math(language) => Shape::Math { fenced: true },
         Block::Code { continued, .. } => Shape::Code { continued },
         Block::Math(_) => Shape::Math { fenced: false },
+        Block::Diagram { .. } => Shape::Diagram,
         Block::Table(_) | Block::Row { .. } => Shape::Table,
         Block::Rule => Shape::Rule,
     }
@@ -781,7 +795,8 @@ fn body(block: &Block) -> Option<&str> {
         | Block::Heading { text, .. }
         | Block::Item { text, .. }
         | Block::Code { text, .. }
-        | Block::Math(text) => Some(text),
+        | Block::Math(text)
+        | Block::Diagram { text, .. } => Some(text),
         Block::Row { .. } | Block::Table(_) | Block::Rule => None,
     }
 }
@@ -892,6 +907,28 @@ fn block_view(
             // Find jumps to the formula as a whole.
             mounted(super::math::math(source, fenced, scheme), hooked(0)).boxed()
         }
+        Shape::Diagram => {
+            let source = cx.signal(String::new());
+            cx.effect(move |rt| {
+                let value = row.with(rt, |row| body(&row.1).unwrap_or_default().to_owned());
+                super::set(rt, source, value);
+            });
+            let language = row.with_untracked(cx, |row| match &*row.1 {
+                Block::Diagram { language, .. } => language.clone(),
+                _ => String::new(),
+            });
+            let part = (index, LANGUAGE);
+            vstack(super::mermaid::diagram(
+                source,
+                language,
+                scheme,
+                part,
+                Rc::clone(hook),
+            ))
+            .items_stretch()
+            .pt(8.0)
+            .boxed()
+        }
         Shape::Rule => vstack(divider()).items_stretch().pt(8.0).boxed(),
     }
 }
@@ -905,7 +942,9 @@ fn redact(block: Rc<Block>, mut hide: impl FnMut(&mut String)) -> Rc<Block> {
         | Block::Heading { text, .. }
         | Block::Item { text, .. }
         | Block::Math(text) => private(text),
-        Block::Code { language, text, .. } => private(language) || private(text),
+        Block::Code { language, text, .. } | Block::Diagram { language, text } => {
+            private(language) || private(text)
+        }
         Block::Row { cells, .. } => cells.iter().any(private),
         Block::Table(rows) => rows.iter().flatten().any(private),
         Block::Rule => false,
@@ -919,7 +958,7 @@ fn redact(block: Rc<Block>, mut hide: impl FnMut(&mut String)) -> Rc<Block> {
         | Block::Heading { text, .. }
         | Block::Item { text, .. }
         | Block::Math(text) => hide(text),
-        Block::Code { language, text, .. } => {
+        Block::Code { language, text, .. } | Block::Diagram { language, text } => {
             hide(language);
             hide(text);
         }
@@ -1058,6 +1097,22 @@ mod tests {
         doc.update(&chart);
         assert_eq!(doc.rows().len(), 1);
         assert_eq!(shape(&doc.rows()[0].1), Shape::Chart);
+    }
+
+    #[test]
+    fn a_mermaid_fence_is_code_until_it_closes() {
+        let mut document = Document::default();
+        let mut source = "```mermaid\nflowchart TD\nA-->B\n".to_owned();
+        for (piece, closed) in [("", false), ("``", false), ("`", true), ("\n", true)] {
+            source.push_str(piece);
+            document.update(&source);
+            let found = shape(&document.rows()[0].1);
+            assert_eq!(found == Shape::Diagram, closed, "{source:?}");
+        }
+        assert_streams(
+            "~~~mermaid\ngraph LR",
+            ["\n", "~~~", "x", "\n", "~~~", "\nafter"],
+        );
     }
 
     #[test]
@@ -1233,7 +1288,7 @@ mod tests {
         const PIECES: &[&str] = &[
             "a", "x y", "{\"k\":", "é表", "İ", " ", "\t", "\n", "\n", "\n\n", "\r", "\r\n", "|",
             "-", "*", "_", "+", "#", "`", "```", "~~~", "chart", "1", ".", ")", ":", "\\", "|---|",
-            "- ", "## ", "$", "$$",
+            "- ", "## ", "$", "$$", "mermaid",
         ];
         // A fixed xorshift sequence, so that a failure can be repeated.
         let mut seed = 0x2545_f491_4f6c_dd1d_u64;

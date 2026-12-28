@@ -48,7 +48,7 @@ apps/zgx/ui/math_fixture.luau,5b9d64a9bd0904b172fb91d4f238329605d11676,mapped,di
 apps/zgx/ui/math_live_fixture.luau,5022e7a6733fbe5485221778eece977a886648cb,mapped,streamed formulas,ui/markdown.rs streamed_math_matches_reading_the_whole_reply.
 apps/zgx/ui/mcp_page_fixture.luau,4a238676e8e0f0729c23b0efbd712103d7cd8ae8,pending,,
 apps/zgx/ui/md_blocks_fixture.luau,d173d20935223102183ff3885e662e97cbaf9971,mapped,heading and fenced code,creates_a_chat_sends_and_offers_interrupt checks styled reply content. Inline styles and math pending.
-apps/zgx/ui/mermaid_fixture.luau,7970b5c80461a787d45102cb6a26b5be987d9ccf,pending,,
+apps/zgx/ui/mermaid_fixture.luau,7970b5c80461a787d45102cb6a26b5be987d9ccf,mapped,flowcharts,ui/mermaid.rs reads_shapes_links_chains_and_groups and lays_out_every_direction_without_overlap. Other diagram kinds show code.
 apps/zgx/ui/panel_context_fixture.luau,fe26ad98454cdda726f2e774d5067ebf7bffe7e1,pending,,
 apps/zgx/ui/panel_fixture.luau,18176929a59d4d9b7ad4011b696a085f16d9edd3,pending,,
 apps/zgx/ui/panel_home_fixture.luau,92fc52ea9276539047d628b4e9976443b82e3c91,pending,,
@@ -189,7 +189,7 @@ apps/zgx/ui/tests/mention_sessions.test.luau,e24862d9752ddb6984d1f144b5693e83a1e
 apps/zgx/ui/tests/mentions.test.luau,ef9aad8f451d045c5cb3d67aebc10ce26ceeaf9b,mapped,replace complete file tokens,completing_inside_a_token_leaves_the_next_mention_intact covers an interior caret and a second mention. Commands and skills pending.
 apps/zgx/ui/tests/menu_list_follows.test.luau,1e37d679ce95dc93f5a3d418b2af88dcb1f69e92,pending,,
 apps/zgx/ui/tests/menu_list_inset.test.luau,a3c48cd8d880dbeb8cb22e736f003ac9926bf837,pending,,
-apps/zgx/ui/tests/mermaid.test.luau,9a69c5d824f1056b7000e040941f831a5c61b11f,pending,,
+apps/zgx/ui/tests/mermaid.test.luau,9a69c5d824f1056b7000e040941f831a5c61b11f,mapped,source toggle and streaming,source_and_diagram_swap and a_mermaid_fence_is_code_until_it_closes. Lightbox comparison pending.
 apps/zgx/ui/tests/model_accounts.test.luau,1525fd3c88e913f42a6297db189e77975cd4c4be,pending,,
 apps/zgx/ui/tests/model_accounts_providers.test.luau,05b5229bf4f22feab07e0a5f2287a5559e9a9271,pending,,
 apps/zgx/ui/tests/model_picker_in_place.test.luau,6b99d1319323b1cf7cf5179ef19b4cd8f7a5c886,pending,,
