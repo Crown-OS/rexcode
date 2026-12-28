@@ -13,7 +13,7 @@ use rexcode_protocol::ConversationId;
 
 use super::theme::tone;
 use super::theme::typography::sized;
-use super::{App, chat_row, set};
+use super::{App, chat_row, set, sidebar_empty};
 use crate::present::{ChatItem, WORKING};
 
 /// Idle chats listed before "Show more".
@@ -33,6 +33,8 @@ enum Row {
         count: usize,
         open: bool,
     },
+    /// The fold of empty projects, or one of them.
+    Empty(sidebar_empty::Entry),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -40,6 +42,8 @@ enum RowKey {
     Chat(ConversationId),
     More,
     Working,
+    EmptyFold,
+    EmptyProject(u64),
 }
 
 fn row_key(row: &Row) -> RowKey {
@@ -47,6 +51,8 @@ fn row_key(row: &Row) -> RowKey {
         Row::Chat(chat) => RowKey::Chat(chat.id),
         Row::More { .. } => RowKey::More,
         Row::Working { .. } => RowKey::Working,
+        Row::Empty(sidebar_empty::Entry::Fold { .. }) => RowKey::EmptyFold,
+        Row::Empty(sidebar_empty::Entry::Project(p)) => RowKey::EmptyProject(p.id),
     }
 }
 
@@ -197,11 +203,19 @@ pub(super) fn list(
     let open = cx.signal(false);
     let rows = cx.signal(Vec::new());
     let jumps = app.ui.jumps;
+    let folds = app.ui.folds;
+    let empty = folds.rows(cx, &app);
     cx.effect(move |runtime| {
         let searching = query.with(runtime, |query| !query.trim().is_empty());
         let expanded = expanded.get(runtime);
         let open = open.get(runtime);
-        let arranged = shown.with(runtime, |chats| arrange(chats, searching, expanded, open));
+        let mut arranged = shown.with(runtime, |chats| arrange(chats, searching, expanded, open));
+        // A search is for chats, so it leaves the projects out.
+        if !searching {
+            empty.with(runtime, |empty| {
+                arranged.extend(empty.iter().cloned().map(Row::Empty));
+            });
+        }
         set(runtime, jumps.order, targets(&arranged));
         set(runtime, rows, arranged);
     });
@@ -220,6 +234,15 @@ pub(super) fn list(
             }
             Row::More { .. } => fold_button(app.clone(), row, expanded).boxed(),
             Row::Working { .. } => fold_button(app.clone(), row, open).boxed(),
+            Row::Empty(first) => {
+                let entry = cx.signal(first);
+                cx.effect(move |runtime| {
+                    if let Row::Empty(found) = row.with(runtime, Clone::clone) {
+                        set(runtime, entry, found);
+                    }
+                });
+                sidebar_empty::row(app.clone(), folds, entry).boxed()
+            }
         }
     })
     .flex_1()
@@ -243,7 +266,7 @@ fn fold_button(app: App, row: Signal<Row>, fold: Signal<bool>) -> impl View {
 
 fn label(row: &Row) -> String {
     match row {
-        Row::Chat(_) => String::new(),
+        Row::Chat(_) | Row::Empty(_) => String::new(),
         Row::More { expanded: true, .. } => "Show less".into(),
         Row::More { hidden, .. } => format!("Show {hidden} more"),
         Row::Working { count, open } => {

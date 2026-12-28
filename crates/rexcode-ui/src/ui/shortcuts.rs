@@ -318,6 +318,7 @@ fn new_chat(app: App, open: Signal<bool>, picks: Picks) -> impl View {
                 return;
             }
             let choice = picks.choice(cx);
+            let before = app.ui.chrome.with_untracked(cx, |c| c.selected);
             if choice.binding().is_err() {
                 return;
             }
@@ -326,6 +327,7 @@ fn new_chat(app: App, open: Signal<bool>, picks: Picks) -> impl View {
                 controller.show(Screen::Chats);
                 controller.create_with_choice(&named, &choice);
             });
+            app.ui.folds.adopt(cx, &app, before);
         };
         let submit = create.clone();
         vstack((

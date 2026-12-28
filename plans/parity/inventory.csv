@@ -255,7 +255,7 @@ apps/zgx/ui/tests/sidebar_defaults.test.luau,7f5111138185a02e618f1c8d469c428a49c
 apps/zgx/ui/tests/sidebar_delete_children.test.luau,851865c38f29d275f9db8c5e21e06fa089290fb8,pending,,
 apps/zgx/ui/tests/sidebar_delete_refused.test.luau,028b5b9947c8ec5b6eacd92adb5271d5f713fb94,pending,,
 apps/zgx/ui/tests/sidebar_device_new_chat.test.luau,f2574562e84261114f60f265c893077c7107fa84,pending,,
-apps/zgx/ui/tests/sidebar_empty_projects.test.luau,32fc1cc49d3862e0d01eaf46db83387d00765c6f,pending,,
+apps/zgx/ui/tests/sidebar_empty_projects.test.luau,32fc1cc49d3862e0d01eaf46db83387d00765c6f,mapped,folding empty local projects,"empty_projects tests cover visibility, new chats and archiving for locally associated chats. Historical and remote associations, filters and visual checks remain."
 apps/zgx/ui/tests/sidebar_filter_name.test.luau,17c9909fb935fe3690aa66fc9b0b5f23321c9150,pending,,
 apps/zgx/ui/tests/sidebar_groups.test.luau,f3f2433983745575b1f36810b6fb55a17b8fc6c9,mapped,show more and less,a_long_list_shows_more_and_less covers five-row fold and expansion. Project and device groups pending.
 apps/zgx/ui/tests/sidebar_in_place.test.luau,488d73dfa7d5b736d988b5d4bbeb34cb2a6cf88d,pending,,

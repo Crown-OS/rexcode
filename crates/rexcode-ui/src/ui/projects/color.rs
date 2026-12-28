@@ -57,7 +57,7 @@ impl Hue {
     }
 
     /// A light shade, legible under dark text in either color scheme.
-    pub(super) fn rgb(self) -> u32 {
+    pub(in crate::ui) fn rgb(self) -> u32 {
         match self {
             Self::Violet => 0xc4b5fd,
             Self::Blue => 0x93c5fd,

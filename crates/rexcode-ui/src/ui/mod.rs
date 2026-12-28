@@ -21,6 +21,7 @@ mod queue;
 mod running;
 mod shortcuts;
 mod sidebar_activity;
+mod sidebar_empty;
 mod sidebar_layout;
 mod sidebar_sort;
 mod splits;
@@ -82,6 +83,8 @@ struct Signals {
     dock: terminal_dock::Dock,
     /// The order of the sidebar chats.
     sort: Signal<sidebar_sort::Sort>,
+    /// The empty projects in the sidebar.
+    folds: sidebar_empty::Folds,
     /// The composer text of the selected chat.
     draft: Signal<String>,
     new_title: Signal<String>,
@@ -158,6 +161,7 @@ impl App {
             }
             self.saved_tabs.save_panes(model.selected(), model.beside());
             self.toasts.observe(cx, controller);
+            self.ui.folds.sync(cx, controller);
         }
         self.publish_files(cx);
         set(cx, self.ui.draft, snapshot.draft);
@@ -254,6 +258,7 @@ where
             keys: shortcuts::Keys::new(cx),
             dock: terminal_dock::Dock::new(cx, dock_path),
             sort: cx.signal(Default::default()),
+            folds: sidebar_empty::Folds::new(cx),
             draft: cx.signal(String::new()),
             new_title: cx.signal(String::new()),
             files: cx.signal(Vec::new()),
@@ -337,6 +342,7 @@ where
                     }
                     app.ages.restore(&controller);
                     set(cx, app.ui.sort, sidebar_sort::load(&controller));
+                    app.ui.folds.load(cx, &controller);
                     *app.controller.borrow_mut() = Some(controller);
                 }
                 Err(error) => {
@@ -357,6 +363,8 @@ where
                 controller.files_mut().hold_autosave();
             }
             let tick = controller.tick_display(ticks);
+            // The project list changes without anything else to publish.
+            app.ui.folds.sync(cx, controller);
             app.update_elapsed(cx, controller);
             // Streamed text skips `publish`, but is activity all the same.
             if ticks.is_multiple_of(AGE_TICKS) {
@@ -474,7 +482,13 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
                 // The new chat must not be hidden by an earlier search.
                 query.set(cx, String::new());
                 archive_view.set(cx, false);
+                let selected = app
+                    .controller
+                    .borrow()
+                    .as_ref()
+                    .and_then(|controller| controller.model().selected());
                 app.act(cx, |controller| controller.create(&title));
+                ui.folds.adopt(cx, &app, selected);
             }
         };
         let submit = create.clone();
@@ -482,6 +496,8 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
         ui.keys.follow(cx, sorted);
         let list = sidebar_activity::list(cx, app.clone(), sorted, query);
         let sorting = sidebar_sort::controls(&app);
+        let empty_toggle = ui.folds.toggle(app.clone());
+        let empty_overlays = ui.folds.overlays(app.clone());
 
         let notifications = toasts::switch(app.clone());
 
@@ -493,10 +509,12 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
             nav(app.clone(), "Terminal", Screen::Terminal),
             nav(app, "MCP", Screen::Mcp),
             divider(),
-            text_field(ui.new_title, "New chat title")
-                .label("New chat title")
-                .w_full()
-                .on_submit(move |cx, _| submit(cx)),
+            ui.folds.name_field(
+                text_field(ui.new_title, "New chat title")
+                    .label("New chat title")
+                    .w_full()
+                    .on_submit(move |cx, _| submit(cx)),
+            ),
             accented(button("New chat"), ui.scheme)
                 .disabled(bind(move |rt| {
                     ui.new_title.with(rt, |title| title.trim().is_empty())
@@ -504,7 +522,9 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
                 .on_click(move |cx, _| create(cx)),
             chat_filter::controls(query, archive_view, shown, ui.scheme),
             sorting,
+            empty_toggle,
             list,
+            empty_overlays,
             notifications,
             controls::panel(settings),
         ))
