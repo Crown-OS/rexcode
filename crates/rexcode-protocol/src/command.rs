@@ -1,7 +1,19 @@
 use crate::{CommandId, ConversationId, MessageId, ProtocolVersion, Sequence};
 
+/// Pin a chat to the configured host provider. Never starts another provider.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ModelBinding {
+    pub provider: String,
+    pub model: Option<String>,
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Command {
+    /// Optional local binding. Legacy chats follow the daemon default.
+    CreateBoundConversation {
+        title: String,
+        binding: ModelBinding,
+    },
     CreateConversation {
         title: String,
     },

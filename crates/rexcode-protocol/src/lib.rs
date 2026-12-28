@@ -17,7 +17,8 @@ mod journal;
 mod state;
 
 pub use command::{
-    Command, CommandEnvelope, CommandRecord, Failure, Outcome, Receipt, Request, Submission,
+    Command, CommandEnvelope, CommandRecord, Failure, ModelBinding, Outcome, Receipt, Request,
+    Submission,
 };
 pub use error::ProtocolError;
 pub use event::{Event, EventEnvelope, Sequence};

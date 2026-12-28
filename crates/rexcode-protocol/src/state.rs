@@ -69,6 +69,8 @@ pub struct ConversationState {
     conversation: ConversationId,
     through: Sequence,
     title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    binding: Option<crate::ModelBinding>,
     messages: Box<Messages>,
     commands: BTreeMap<CommandId, CommandRecord>,
 }
@@ -104,6 +106,7 @@ impl ConversationState {
             conversation,
             through: Sequence::START,
             title: None,
+            binding: None,
             messages: Box::default(),
             commands: BTreeMap::new(),
         }
@@ -116,6 +119,10 @@ impl ConversationState {
     /// The last applied position, used as the reconnect cursor.
     pub fn through(&self) -> Sequence {
         self.through
+    }
+
+    pub fn binding(&self) -> Option<&crate::ModelBinding> {
+        self.binding.as_ref()
     }
 
     pub fn title(&self) -> Option<&str> {
@@ -210,6 +217,10 @@ impl ConversationState {
                 record.outcome = Some(outcome.clone());
             }
             Event::ConversationCreated { title } => self.title = Some(title.clone()),
+            Event::BoundConversationCreated { title, binding } => {
+                self.title = Some(title.clone());
+                self.binding = Some(binding.clone());
+            }
             Event::MessageAppended { message_id, text } => {
                 self.messages.push(*message_id, None, text)?;
             }

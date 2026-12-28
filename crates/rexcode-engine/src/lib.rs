@@ -131,7 +131,27 @@ impl Engine {
             ..
         } = envelope;
         let mut store = database(&self.store)?;
+        let mut binding = None;
         let (command, context) = match command {
+            Command::CreateBoundConversation {
+                title,
+                binding: requested,
+            } => {
+                ensure!(
+                    requested.provider == self.provider,
+                    "provider mismatch: this daemon uses {}",
+                    self.provider
+                );
+                if let Some(model) = &requested.model {
+                    ensure!(
+                        matches!(self.provider.as_str(), "claude" | "codex"),
+                        "this provider does not support model selection"
+                    );
+                    rexcode_agents::check_model(model)?;
+                }
+                binding = Some(requested);
+                (Command::CreateConversation { title }, None)
+            }
             Command::ContinueFork {
                 message_id,
                 text,
@@ -146,7 +166,11 @@ impl Engine {
                     "conversation already exists"
                 );
                 ensure!(!title.trim().is_empty(), "missing title");
-                store.append(conversation, Event::ConversationCreated { title })?;
+                let event = match binding {
+                    Some(binding) => Event::BoundConversationCreated { title, binding },
+                    None => Event::ConversationCreated { title },
+                };
+                store.append(conversation, event)?;
             }
             Command::SendMessage { message_id, text } => {
                 ensure!(!text.trim().is_empty(), "missing text");
@@ -159,7 +183,7 @@ impl Engine {
                     std::num::NonZeroU128::new(u128::from_ne_bytes(bytes))
                         .ok_or_else(|| anyhow!("zero message ID"))?,
                 );
-                store.inspect(conversation, |state| -> Result<()> {
+                let model = store.inspect(conversation, |state| -> Result<Option<String>> {
                     ensure!(state.title().is_some(), "unknown conversation");
                     ensure!(
                         context.is_none() || state.messages().is_empty(),
@@ -169,7 +193,15 @@ impl Engine {
                         message_id != reply_id && !state.contains_message(reply_id),
                         "reply ID conflict"
                     );
-                    Ok(())
+                    if let Some(binding) = state.binding() {
+                        ensure!(
+                            binding.provider == self.provider,
+                            "this chat requires the {} provider",
+                            binding.provider
+                        );
+                        return Ok(binding.model.clone());
+                    }
+                    Ok(None)
                 })??;
                 store.append(
                     conversation,
@@ -189,13 +221,16 @@ impl Engine {
                     conversation,
                     id,
                     self.provider.clone(),
+                    model,
                     reply_id,
                     text,
                 )?;
                 self.active.insert(conversation, active);
                 return Ok(None);
             }
-            Command::ContinueFork { .. } => anyhow::bail!("invalid fork"),
+            Command::ContinueFork { .. } | Command::CreateBoundConversation { .. } => {
+                anyhow::bail!("invalid dispatch")
+            }
             Command::Interrupt { target } => {
                 let Some(active) = self
                     .active

@@ -10,6 +10,7 @@ pub(super) fn start(
     conversation: ConversationId,
     id: CommandId,
     provider: String,
+    model: Option<String>,
     message_id: rexcode_protocol::MessageId,
     text: String,
 ) -> Result<Active> {
@@ -28,14 +29,24 @@ pub(super) fn start(
                 );
             }
             let agent: Box<dyn Provider> = match provider.as_str() {
-                "claude" => Box::new(
-                    database(&store)?
+                "claude" => {
+                    let agent = database(&store)?
                         .session(conversation, &provider)?
                         .map(ClaudeProvider::resume)
-                        .unwrap_or_default(),
-                ),
+                        .unwrap_or_default();
+                    Box::new(match model {
+                        Some(model) => agent.with_model(model)?,
+                        None => agent,
+                    })
+                }
                 "acp" => Box::new(rexcode_agents::AcpProvider::default()),
-                "codex" => Box::new(rexcode_agents::CodexProvider::default()),
+                "codex" => {
+                    let agent = rexcode_agents::CodexProvider::default();
+                    Box::new(match model {
+                        Some(model) => agent.with_model(model)?,
+                        None => agent,
+                    })
+                }
                 _ => Box::new(MockProvider::default()),
             };
             let result = agent.run(&request, &control, &mut |event| {

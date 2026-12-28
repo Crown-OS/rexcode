@@ -33,6 +33,19 @@ pub fn create_conversation(command: CommandId, title: String) -> anyhow::Result<
     ))
 }
 
+/// Require the host to use the named provider for the life of the chat.
+pub fn create_bound_conversation(
+    command: CommandId,
+    title: String,
+    binding: rexcode_protocol::ModelBinding,
+) -> anyhow::Result<Request> {
+    Ok(submit(
+        command,
+        created_conversation(command)?,
+        Command::CreateBoundConversation { title, binding },
+    ))
+}
+
 pub fn send_message(
     command: CommandId,
     conversation: ConversationId,

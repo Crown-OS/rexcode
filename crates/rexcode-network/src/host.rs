@@ -256,6 +256,11 @@ fn proxy(shared: &Shared, project: &str, request: Request) -> anyhow::Result<Res
         Request::Submit(envelope) => {
             envelope.version.check()?;
             match envelope.command {
+                Command::CreateBoundConversation { .. } => {
+                    return Ok(Response::Error(
+                        "remote provider selection is not supported".into(),
+                    ));
+                }
                 Command::CreateConversation { .. } => {
                     claim(shared, envelope.conversation, project)?
                 }

@@ -79,6 +79,16 @@ impl Transport for Daemon {
                 let submission = journal.submit(envelope.clone())?;
                 if matches!(submission, Submission::Accepted(_)) {
                     match &envelope.command {
+                        Command::CreateBoundConversation { title, binding } => {
+                            journal.append(Event::BoundConversationCreated {
+                                title: title.clone(),
+                                binding: binding.clone(),
+                            })?;
+                            journal.append(Event::OutcomeRecorded {
+                                command_id: envelope.id,
+                                outcome: Outcome::Succeeded,
+                            })?;
+                        }
                         Command::CreateConversation { title } => {
                             journal.append(Event::ConversationCreated {
                                 title: title.clone(),

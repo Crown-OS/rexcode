@@ -111,6 +111,7 @@ pub(crate) fn record(
             )?;
         }
         Event::AssistantDelta { .. }
+        | Event::BoundConversationCreated { .. }
         | Event::ConversationCreated { .. }
         | Event::MessageAppended { .. } => {}
     }

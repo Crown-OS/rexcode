@@ -26,6 +26,10 @@ pub enum Event {
         command_id: CommandId,
         outcome: Outcome,
     },
+    BoundConversationCreated {
+        title: String,
+        binding: crate::ModelBinding,
+    },
     ConversationCreated {
         title: String,
     },
