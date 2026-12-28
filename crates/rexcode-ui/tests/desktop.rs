@@ -410,6 +410,52 @@ fn lists_git_changes_and_shows_a_diff() -> anyhow::Result<()> {
 }
 
 #[test]
+fn stages_and_unstages_a_file_only_after_confirmation() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    let git = project.path().join(".git");
+    std::fs::create_dir_all(git.join("objects"))?;
+    std::fs::create_dir_all(git.join("refs/heads"))?;
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n")?;
+    std::fs::write(project.path().join("notes.txt"), "remember\n")?;
+    let repository = rexcode_git::Repository::open(project.path())?;
+    let staged =
+        || -> anyhow::Result<bool> { Ok(repository.entries()?.iter().any(|e| e.staged.is_some())) };
+
+    let index = Index::new(directory.path().join("list.json"));
+    let root = project.path().to_owned();
+    let mut desktop =
+        Desktop::start(move || Ok(Controller::new(Offline, index, None)?.with_project(root)))?;
+    desktop.click("Files")?;
+    desktop.click("Show Changes")?;
+    desktop.wait_for("notes.txt · untracked")?;
+    desktop.click("notes.txt · untracked")?;
+
+    desktop.click("Stage File…")?;
+    desktop.wait_for("Confirm Stage")?;
+    desktop.click("Cancel")?;
+    assert!(!desktop.shows("Confirm Stage"));
+    assert!(!staged()?);
+
+    desktop.click("Stage File…")?;
+    desktop.wait_for("Confirm Stage")?;
+    assert!(!staged()?);
+    desktop.click("Confirm Stage")?;
+    desktop.wait_for("Staged notes.txt.")?;
+    assert!(staged()?);
+
+    desktop.wait_for("notes.txt · staged added")?;
+    desktop.click("notes.txt · staged added")?;
+    desktop.click("Unstage File…")?;
+    desktop.wait_for("Confirm Unstage")?;
+    assert!(staged()?);
+    desktop.click("Confirm Unstage")?;
+    desktop.wait_for("Unstaged notes.txt.")?;
+    assert!(!staged()?);
+    Ok(())
+}
+
+#[test]
 fn browses_branches_as_they_change() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let project = tempfile::tempdir()?;

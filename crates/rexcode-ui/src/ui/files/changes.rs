@@ -1,12 +1,13 @@
 //! The working tree's Git changes and the unified diff of one of them, and
-//! its branches. Read-only: nothing is staged, discarded or committed from
-//! here.
+//! its branches. Single files can be staged and unstaged after a confirmation;
+//! nothing is discarded, committed or pushed from here.
 //!
 //! Git runs on a short-lived thread per request. A request lives in the scope
 //! of the `keyed` view that made it, so a newer one drops the older result.
 
 mod branches;
 mod diff;
+mod stage;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -85,6 +86,7 @@ struct Local {
     wanted: Signal<(u64, Option<Item>)>,
     lines: Signal<Vec<Line>>,
     diff_note: Signal<String>,
+    staging: stage::State,
 }
 
 pub(super) fn view(app: App) -> impl View {
@@ -103,6 +105,7 @@ pub(super) fn view(app: App) -> impl View {
             wanted: cx.signal((0, None)),
             lines: cx.signal(Vec::new()),
             diff_note: cx.signal("Select a change to see its diff.".to_owned()),
+            staging: stage::State::new(cx),
         };
         let browsing = cx.signal(false);
         // Whether the GitHub board is shown.
@@ -171,7 +174,8 @@ pub(super) fn view(app: App) -> impl View {
                 list(app.clone(), local),
                 diff::view(app, local),
                 list_loader(root.clone(), local),
-                diff_loader(root, local),
+                diff_loader(root.clone(), local),
+                stage::loader(root, local),
             ))
             .items_stretch()
             .gap(12.0)
@@ -288,6 +292,8 @@ fn request(cx: &mut Cx, local: Local, count: u64, item: Option<Item>) {
     } else {
         "Select a change to see its diff."
     };
+    // A confirmation is only good for the diff it was asked over.
+    set(cx, local.staging.pending, None);
     local.lines.set(cx, Vec::new());
     local.diff_note.set(cx, note.to_owned());
     local.wanted.set(cx, (count.wrapping_add(1), item));
@@ -318,6 +324,13 @@ fn diff_loader(root: PathBuf, local: Local) -> impl View {
 
 /// The changes below `root`, staged ones first.
 fn changes(root: &Path) -> Result<Vec<Item>, String> {
+    let (repository, prefix) = project(root)?;
+    let status = repository.entries().map_err(|error| error.to_string())?;
+    Ok(items(&status, &prefix))
+}
+
+/// The repository holding `root`, and where in its working tree `root` is.
+fn project(root: &Path) -> Result<(Repository, PathBuf), String> {
     let root = root.canonicalize().map_err(|error| error.to_string())?;
     let repository = Repository::open(&root).map_err(|error| error.to_string())?;
     let top = repository
@@ -326,9 +339,9 @@ fn changes(root: &Path) -> Result<Vec<Item>, String> {
         .map_err(|error| error.to_string())?;
     let prefix = root
         .strip_prefix(&top)
-        .map_err(|_| "The project is outside the working tree.".to_owned())?;
-    let status = repository.entries().map_err(|error| error.to_string())?;
-    Ok(items(&status, prefix))
+        .map_err(|_| "The project is outside the working tree.".to_owned())?
+        .to_owned();
+    Ok((repository, prefix))
 }
 
 fn items(entries: &[Entry], prefix: &Path) -> Vec<Item> {
@@ -579,6 +592,7 @@ fn list(app: App, local: Local) -> impl View {
         text(bind(move |rt| local.list_note.get(rt)))
             .text_size(sized(12.0))
             .text_color(tone(ui.scheme, |p| p.muted)),
+        stage::view(ui.scheme, local),
         rows,
     ))
     .items_stretch()
