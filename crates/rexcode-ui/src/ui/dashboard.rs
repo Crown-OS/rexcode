@@ -1,14 +1,62 @@
-//! Tasks of the current run.
+//! Tasks of the current run, and the turn activity of the chats.
+
+pub(super) mod activity;
 
 use crownui::prelude::*;
 
-use super::theme::tone;
 use super::theme::typography::sized;
+use super::theme::{palette, tone};
 use super::{App, accented};
 use crate::Controller;
 use crate::present::TaskCard;
 
 pub(super) fn view(app: App) -> impl View {
+    component(move |cx| {
+        let ui = app.ui;
+        // Each visit to the dashboard starts on the tasks.
+        let show_activity = cx.signal(false);
+        let tab = move |name: &'static str, activity: bool| {
+            button(name)
+                .bg(bind(move |rt| {
+                    let chosen = show_activity.get(rt) == activity;
+                    let palette = palette(ui.scheme.get(rt));
+                    if chosen {
+                        palette.raised
+                    } else {
+                        palette.window
+                    }
+                }))
+                .on_click(move |cx, _| show_activity.set(cx, activity))
+        };
+        vstack((
+            hstack((tab("Show tasks", false), tab("Show activity", true)))
+                .gap(8.0)
+                .shrink(0.0),
+            keyed(
+                move |rt| show_activity.get(rt),
+                move |_, shown| {
+                    if shown {
+                        activity::view(app.clone()).boxed()
+                    } else {
+                        tasks(app.clone()).boxed()
+                    }
+                },
+            )
+            .flex_col()
+            .items_stretch()
+            .flex_1()
+            .min_h(0.0),
+        ))
+        .items_stretch()
+        .gap(12.0)
+        .px(20.0)
+        .pb(16.0)
+        .flex_1()
+        .min_h(0.0)
+    })
+}
+
+fn tasks(app: App) -> impl View {
     let ui = app.ui;
     let reload = app.clone();
     let list = variable_list(ui.tasks, task_key, 120.0, {
@@ -38,8 +86,6 @@ pub(super) fn view(app: App) -> impl View {
     ))
     .items_stretch()
     .gap(12.0)
-    .px(20.0)
-    .pb(16.0)
     .flex_1()
     .min_h(0.0)
 }

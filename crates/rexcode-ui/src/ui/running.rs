@@ -4,6 +4,7 @@
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
+use super::dashboard::activity;
 use super::theme::tone;
 use super::theme::typography::sized;
 use super::{App, Signals};
@@ -101,7 +102,29 @@ fn key(chat: &RunningChat) -> ConversationId {
     chat.id
 }
 
+/// A working chat, and on request what its current turn has done so far.
 fn row(app: App, item: Signal<RunningChat>) -> impl View {
+    component(move |cx| {
+        let expanded = cx.signal(false);
+        let detail = app.clone();
+        vstack((
+            controls(app, item, expanded),
+            keyed(
+                move |rt| expanded.get(rt).then(|| item.with(rt, key)),
+                move |_, id| match id {
+                    Some(id) => activity::current(detail.clone(), id).boxed(),
+                    None => vstack(()).display_none().boxed(),
+                },
+            )
+            .flex_col()
+            .items_stretch(),
+        ))
+        .items_stretch()
+        .gap(4.0)
+    })
+}
+
+fn controls(app: App, item: Signal<RunningChat>, expanded: Signal<bool>) -> impl View {
     let ui = app.ui;
     let jump = app.clone();
     hstack((
@@ -131,6 +154,16 @@ fn row(app: App, item: Signal<RunningChat>) -> impl View {
         .text_size(sized(11.0))
         .text_color(tone(ui.scheme, |p| p.muted))
         .shrink(0.0),
+        button(bind(move |rt| {
+            if expanded.get(rt) { "Hide" } else { "Details" }.to_owned()
+        }))
+        .label(bind(move |rt| {
+            let verb = if expanded.get(rt) { "Hide" } else { "Show" };
+            item.with(rt, |chat| format!("{verb} details of {}", chat.title))
+        }))
+        .bg(tone(ui.scheme, |p| p.raised))
+        .shrink(0.0)
+        .on_click(move |cx, _| expanded.update(cx, |open| *open = !*open)),
         button("Interrupt")
             .label(bind(move |rt| {
                 item.with(rt, |chat| format!("Interrupt {}", chat.title))

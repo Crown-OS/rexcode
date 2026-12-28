@@ -1,6 +1,6 @@
 upstream_path,blob_sha,status,scenario,evidence_or_exclusion
-apps/zgx/ui/activity_fixture.luau,3755c8c6ff589f75acc777dc935f922fc8ca4200,pending,,
-apps/zgx/ui/activity_rows_fixture.luau,24bc4b0022c594b7991219324ad79bd29c6cdb23,pending,,
+apps/zgx/ui/activity_fixture.luau,3755c8c6ff589f75acc777dc935f922fc8ca4200,mapped,turn activity,tests/activity.rs a_turn_opens_to_its_events_and_follows_its_outcome. Provider tool events unavailable.
+apps/zgx/ui/activity_rows_fixture.luau,24bc4b0022c594b7991219324ad79bd29c6cdb23,mapped,turn rows,dashboard/activity.rs outcomes_stay_with_their_turns and previews_are_bounded_at_character_boundaries. Timestamps pending.
 apps/zgx/ui/agent_marks_fixture.luau,5fd23772d71e188286f69a091829dbe858221aad,pending,,
 apps/zgx/ui/auto_access_fixture.luau,a6a1883054062e0b55f3e12fb49689a359126a64,pending,,
 apps/zgx/ui/boundary_fixture.luau,5c67d492c07853d9faf003ce0b0ca5a2b27537c6,pending,,
