@@ -9,6 +9,7 @@ mod find;
 mod list_break;
 mod mentions;
 mod pictures;
+mod reply;
 pub(super) mod scroll;
 
 use crownui::ext::NodeId;
@@ -184,6 +185,7 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
     let handle = place.handle();
     let follow = place.follow;
     let field = cx.store(None);
+    let replies = cx.signal(0_u32);
 
     let find = Find::new(
         cx,
@@ -204,7 +206,7 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
         let pictures = pictures.clone();
         move |cx, item| {
             let key = item.with_untracked(cx, entry_key);
-            let row = entry(cx, app.clone(), item, find, &pictures);
+            let row = entry(cx, app.clone(), item, find, &pictures, replies);
             place.row(
                 key,
                 item.with_untracked(cx, |entry| entry.speaker),
@@ -246,9 +248,18 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
         }),
         unconfirmed(app.clone()),
         checklist::view(cx, &app, id),
-        scroll_view(composer(app, id, follow, field, find))
-            .max_h(240.0)
-            .min_h(0.0),
+        reply::quotation(app.clone(), replies),
+        scroll_view(
+            keyed(
+                move |rt| replies.get(rt),
+                move |_, _| composer(app.clone(), id, follow, field, find),
+            )
+            .flex_col()
+            .items_stretch()
+            .shrink(0.0),
+        )
+        .max_h(240.0)
+        .min_h(0.0),
         pictures.lightbox(),
     ))
     .items_stretch()
@@ -277,6 +288,7 @@ fn entry(
     item: Signal<Entry>,
     find: Find,
     pictures: &Pictures,
+    replies: Signal<u32>,
 ) -> impl View + use<> {
     let ui = app.ui;
     // The key and speaker of a row, and whether it has unsent text, never change.
@@ -308,6 +320,8 @@ fn entry(
         .then(|| item.with_untracked(cx, |entry| split_message(&entry.text).1))
         .filter(|references| !references.is_empty())
         .map(|references| mentions::cards(app.clone(), references));
+    let answer =
+        (speaker != Speaker::Notice).then(|| reply::button_for(app.clone(), item, replies));
     let (left, right) = match speaker {
         Speaker::You => (64.0, 0.0),
         Speaker::Assistant | Speaker::Notice => (0.0, 64.0),
@@ -333,6 +347,7 @@ fn entry(
             },
             linked,
             restore,
+            answer,
         ))
         .items_stretch()
         .ml(left)

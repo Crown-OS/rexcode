@@ -766,6 +766,15 @@ fn tabbing_walks_long_virtualized_history_in_order_and_in_view() -> anyhow::Resu
     {
         desktop.press(key)?;
         frames.run(&mut desktop);
+        let control = focused_message(&mut desktop)
+            .with_context(|| format!("{key} to Reply before {number}"))?;
+        ensure!(
+            control.iter().any(|s| s == "Reply")
+                && !control.iter().any(|s| s.starts_with("history ")),
+            "expected Reply, got {control:?}"
+        );
+        desktop.press(key)?;
+        frames.run(&mut desktop);
         let names = focused_message(&mut desktop).with_context(|| format!("{key} to {number}"))?;
         assert!(
             names.contains(&format!("history {number}.")),
