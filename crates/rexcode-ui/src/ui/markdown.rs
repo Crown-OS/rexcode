@@ -31,6 +31,10 @@ use crate::present::Entry;
 const BLOCK_LINES: usize = 64;
 // Virtualization is per message. Bound the number of mounted descendants.
 const MAX_BLOCKS: usize = 256;
+/// Bound metadata even when a 4 MiB file consists of tiny list items.
+const MAX_FILE_BLOCKS: usize = 8192;
+/// The height a file's block is taken to have until it is laid out.
+const BLOCK_ESTIMATE: f32 = 32.0;
 /// Wider tables are shown as written.
 const MAX_COLUMNS: usize = 16;
 /// Deeper list items are indented no further.
@@ -119,6 +123,8 @@ pub(super) struct Document {
     /// Grouped tables and pictures by the index of their first block, with their
     /// block count. An unchanged group is handed out again instead of copied.
     groups: HashMap<usize, (usize, Rc<Block>)>,
+    /// Allow a larger block budget for virtualized file previews.
+    file_preview: bool,
 }
 
 /// One text node of a reply: the index of its block, and which of the block's
@@ -150,7 +156,7 @@ impl Document {
                 block => (None, body(block), &[]),
             };
             // The block past the limit is raw source, code included.
-            let prose = index < MAX_BLOCKS
+            let prose = index < self.limit()
                 && matches!(
                     *parsed.block,
                     Block::Paragraph { .. }
@@ -181,6 +187,15 @@ impl Document {
         })
     }
 
+    /// The most blocks read before the rest is kept as written.
+    fn limit(&self) -> usize {
+        if self.file_preview {
+            MAX_FILE_BLOCKS
+        } else {
+            MAX_BLOCKS
+        }
+    }
+
     /// Returns whether the source changed.
     pub(super) fn update(&mut self, text: &str) -> bool {
         let Some(added) = text.strip_prefix(self.source.as_str()) else {
@@ -190,7 +205,8 @@ impl Document {
             self.push_source(text);
             self.blocks.clear();
             self.groups.clear();
-            parse(&self.source, 0, State::Normal, &mut self.blocks);
+            let limit = self.limit();
+            parse(&self.source, 0, State::Normal, &mut self.blocks, limit);
             return true;
         };
         if added.is_empty() {
@@ -217,7 +233,8 @@ impl Document {
         });
         let old = self.blocks.split_off(index);
         self.push_source(added);
-        parse(&self.source, start, state, &mut self.blocks);
+        let limit = self.limit();
+        parse(&self.source, start, state, &mut self.blocks, limit);
         // Keep the identity of blocks which were reread as they were, so that
         // their views are left alone.
         let mut unchanged = index;
@@ -252,7 +269,7 @@ impl Document {
             return false;
         };
         // The block for everything past the limit holds the source as it is.
-        let overflow = self.blocks.len() > MAX_BLOCKS;
+        let overflow = self.blocks.len() > self.limit();
         if overflow
             && self.source[last.start..]
                 .match_indices('\n')
@@ -797,9 +814,15 @@ fn code(source: &str, mut position: usize, fence: Fence, whole: bool) -> (String
     (text, position)
 }
 
-fn parse(source: &str, mut position: usize, mut state: State, blocks: &mut Vec<Parsed>) {
+fn parse(
+    source: &str,
+    mut position: usize,
+    mut state: State,
+    blocks: &mut Vec<Parsed>,
+    limit: usize,
+) {
     while let Some((line, mut next)) = line_at(source, position) {
-        if blocks.len() >= MAX_BLOCKS {
+        if blocks.len() >= limit {
             blocks.push(Parsed {
                 start: position,
                 state,
@@ -1170,14 +1193,76 @@ pub(super) fn reply(
     scheme: Signal<crate::ui::theme::Look>,
     hook: TextHook,
 ) -> impl View + use<> {
+    let shown = shown_rows(cx, Document::default(), scheme, move |runtime, document| {
+        item.with(runtime, |entry| document.update(&entry.text));
+    });
+    let body = for_each(shown.rows, row_key, move |cx, row| {
+        block_view(cx, row, scheme, &hook)
+    })
+    .flex_col()
+    .items_stretch();
+    let switches = super::private::switches(shown.addresses, shown.revealed, scheme);
+    vstack((body, switches)).items_stretch()
+}
+
+/// A whole file as Markdown blocks in a scrolling list of its own, which mounts
+/// only the blocks in view. The tail past the file budget stays as raw source.
+///
+/// What a block's views hold, such as how far a table is panned, is lost when
+/// the block scrolls out of view.
+pub(super) fn file(
+    cx: &mut Cx,
+    source: Signal<String>,
+    scheme: Signal<crate::ui::theme::Look>,
+) -> impl View + use<> {
+    let document = Document {
+        file_preview: true,
+        ..Document::default()
+    };
+    let shown = shown_rows(cx, document, scheme, move |runtime, document| {
+        source.with(runtime, |text| document.update(text));
+    });
+    let hook: TextHook = Rc::new(|_, _, _| {});
+    let list = variable_list(
+        shown.rows,
+        row_key,
+        BLOCK_ESTIMATE,
+        move |cx, row: Signal<BlockRow>| {
+            vstack(block_view(cx, row, scheme, &hook))
+                .items_stretch()
+                .px(10.0)
+        },
+    )
+    .flex_1()
+    .min_h(0.0);
+    let switches = super::private::switches(shown.addresses, shown.revealed, scheme);
+    vstack((list, vstack(switches).shrink(0.0).px(10.0)))
+        .items_stretch()
+        .flex_1()
+        .min_h(0.0)
+        .py(10.0)
+}
+
+/// The rows of a document with addresses masked, and what reveals them.
+struct Shown {
+    rows: Signal<Vec<BlockRow>>,
+    addresses: Signal<Vec<String>>,
+    revealed: Signal<BTreeSet<String>>,
+}
+
+fn shown_rows(
+    cx: &mut Cx,
+    mut document: Document,
+    scheme: Signal<crate::ui::theme::Look>,
+    mut update: impl FnMut(&mut Runtime, &mut Document) + 'static,
+) -> Shown {
     let blocks = cx.signal(Vec::new());
-    let mut document = Document::default();
     // Hidden again when the row is next mounted.
     let revealed = cx.signal(BTreeSet::new());
     let addresses = cx.signal(Vec::new());
-    // Runs now, and again whenever the entry or what is revealed changes.
+    // Runs now, and again whenever the source or what is revealed changes.
     cx.effect(move |runtime| {
-        item.with(runtime, |entry| document.update(&entry.text));
+        update(runtime, &mut document);
         let mut found = Vec::new();
         let mask = scheme.with(runtime, |look| look.hide_emails);
         let rows = revealed.with(runtime, |revealed| {
@@ -1195,12 +1280,11 @@ pub(super) fn reply(
         super::set(runtime, blocks, rows);
         super::set(runtime, addresses, found);
     });
-    let body = for_each(blocks, row_key, move |cx, row| {
-        block_view(cx, row, scheme, &hook)
-    })
-    .flex_col()
-    .items_stretch();
-    vstack((body, super::private::switches(addresses, revealed, scheme))).items_stretch()
+    Shown {
+        rows: blocks,
+        addresses,
+        revealed,
+    }
 }
 
 /// Runs `mounted` with the node of `content`, which CrownUI does not otherwise
@@ -1492,6 +1576,26 @@ mod tests {
         );
         assert!(cells(&"|".repeat(100000)).is_none());
         assert_eq!(*blocks("a|b\n---|---\n1|2|3")[1], paragraph("1|2|3"));
+    }
+
+    #[test]
+    fn a_file_preview_parses_beyond_the_reply_limit() {
+        let mut document = Document {
+            file_preview: true,
+            ..Document::default()
+        };
+        let mut source = "- entry\n".repeat(MAX_BLOCKS * 2);
+        document.update(&source);
+        source.push_str("# End");
+        document.update(&source);
+        assert_eq!(document.rows().len(), MAX_BLOCKS * 2 + 1);
+        assert_eq!(
+            *document.blocks[MAX_BLOCKS * 2].block,
+            Block::Heading {
+                level: 1,
+                text: "End".into(),
+            }
+        );
     }
 
     #[test]

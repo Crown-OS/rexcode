@@ -1,7 +1,7 @@
 //! A rendered view of an open Markdown file, toggled in place with its editor.
 //!
 //! The preview only reads the editor's text, through the reply viewer. The
-//! editor stays mounted while hidden, so its source, unsaved edits and caret
+//! editor mounts at first edit and stays mounted, so its source, unsaved edits and caret
 //! are left exactly as they were.
 
 use std::num::NonZeroU128;
@@ -34,6 +34,8 @@ pub(super) fn view(
         return editor.boxed();
     }
     let editing = cx.signal(false);
+    let initialized = cx.signal(false);
+    let mut editor = Some(editor);
     vstack((
         button(bind(move |rt| {
             if editing.get(rt) {
@@ -44,20 +46,28 @@ pub(super) fn view(
         }))
         .self_start()
         .bg(tone(scheme, |p| p.raised))
-        .on_click(move |cx, _| editing.update(cx, |on| *on = !*on)),
-        vstack(editor)
-            .items_stretch()
-            .flex_1()
-            .min_h(0.0)
-            .hidden(bind(move |rt| !editing.get(rt))),
+        .on_click(move |cx, _| {
+            set(cx, initialized, true);
+            editing.update(cx, |on| *on = !*on);
+        }),
+        show(
+            initialized,
+            move || vstack(editor.take()).items_stretch().flex_1(),
+            || vstack(()).display_none(),
+        )
+        .items_stretch()
+        .basis(0.0)
+        .grow(bind(move |rt| if editing.get(rt) { 1.0 } else { 0.0 }))
+        .min_h(0.0)
+        .hidden(bind(move |rt| !editing.get(rt))),
         // Built only while shown, so that typing never parses the file.
         keyed(
             move |rt| editing.get(rt),
-            move |cx, editing| {
+            move |_, editing| {
                 if editing {
                     vstack(()).display_none().boxed()
                 } else {
-                    rendered(cx, scheme, source).boxed()
+                    rendered(scheme, source).boxed()
                 }
             },
         )
@@ -71,8 +81,41 @@ pub(super) fn view(
     .boxed()
 }
 
+/// Files with more lines or bytes than these mount only the blocks in view.
+/// The line limit keeps a shorter file within the reply viewer's block limit.
+const LONG_LINES: usize = 200;
+const LONG_BYTES: usize = 16 * 1024;
+
+fn is_long(text: &str) -> bool {
+    text.len() > LONG_BYTES || text.lines().nth(LONG_LINES).is_some()
+}
+
 /// The file as it is shown in a reply, following later changes to `source`.
-fn rendered(cx: &mut Cx, scheme: Signal<Look>, source: Signal<String>) -> impl View + use<> {
+fn rendered(scheme: Signal<Look>, source: Signal<String>) -> impl View + use<> {
+    let content = keyed(
+        move |rt| source.with(rt, |text| is_long(text)),
+        move |cx, long| {
+            if long {
+                markdown::file(cx, source, scheme).boxed()
+            } else {
+                short(cx, scheme, source).boxed()
+            }
+        },
+    )
+    .items_stretch()
+    .flex_1()
+    .min_h(0.0);
+    vstack(content)
+        .items_stretch()
+        .flex_1()
+        .min_h(0.0)
+        .bg(tone(scheme, |p| p.surface))
+        .border(1.0)
+        .border_color(tone(scheme, |p| p.border))
+}
+
+/// A short file, with all of its blocks mounted.
+fn short(cx: &mut Cx, scheme: Signal<Look>, source: Signal<String>) -> impl View + use<> {
     // The reply viewer takes a transcript entry. Only its text is shown.
     let entry = |text| Entry {
         key: EntryKey::Message(MessageId::new(NonZeroU128::MIN)),
@@ -99,9 +142,6 @@ fn rendered(cx: &mut Cx, scheme: Signal<Look>, source: Signal<String>) -> impl V
         .items_stretch()
         .flex_1()
         .min_h(0.0)
-        .bg(tone(scheme, |p| p.surface))
-        .border(1.0)
-        .border_color(tone(scheme, |p| p.border))
 }
 
 #[cfg(test)]
@@ -202,6 +242,88 @@ mod tests {
             tree.contains("Title") && !tree.contains("# Title"),
             "{tree}"
         );
+    }
+
+    #[test]
+    fn long_is_more_lines_or_bytes_than_the_limits() {
+        assert!(!is_long(&"a\n".repeat(LONG_LINES)));
+        assert!(is_long(&"a\n".repeat(LONG_LINES + 1)));
+        assert!(!is_long(&"a".repeat(LONG_BYTES)));
+        assert!(is_long(&"a".repeat(LONG_BYTES + 1)));
+    }
+
+    /// Lays the window out until lists have measured the rows they mounted.
+    struct Screen {
+        ui: Ui,
+        layout: ::view::LayoutState<taffy_layout::TaffyEngine>,
+        text: ::view::TextCache<graphics::RecordingTextSystem>,
+    }
+
+    impl Screen {
+        fn frames(&mut self) {
+            for _ in 0..8 {
+                self.ui.update(std::time::Duration::from_millis(16));
+                self.ui.layout(&mut self.layout, &mut self.text);
+                let _ = self.ui.take_frame();
+                self.text.finish_frame();
+            }
+        }
+
+        fn scroll_view(&mut self) -> Option<SemanticId> {
+            let tree = self.ui.semantic_tree();
+            let mut stack: Vec<SemanticId> = tree.root().into_iter().collect();
+            while let Some(id) = stack.pop() {
+                if let Some(node) = tree.get(id) {
+                    if node.role == Role::ScrollView {
+                        return Some(id);
+                    }
+                    stack.extend(node.children.iter().copied());
+                }
+            }
+            None
+        }
+    }
+
+    #[test]
+    fn a_long_file_mounts_only_the_blocks_in_view() -> anyhow::Result<()> {
+        let source: String = (0..2000).map(|n| format!("Block {n}.\n\n")).collect();
+        let mut screen = Screen {
+            ui: Ui::new(component(move |cx| {
+                let scheme = cx.signal(Look {
+                    hide_emails: false,
+                    scheme: ColorScheme::Light,
+                    accent: None,
+                    weight: Default::default(),
+                });
+                let source = cx.signal(source);
+                let editor = text_area(source, "Empty file").label("File contents");
+                view(cx, scheme, source, "a.md", editor)
+            })),
+            layout: ::view::LayoutState::new(taffy_layout::TaffyEngine::new()),
+            text: ::view::TextCache::new(graphics::RecordingTextSystem),
+        };
+        screen.ui.set_viewport(Size::new(800.0, 600.0));
+        screen.frames();
+        let tree = screen.ui.semantic_tree().to_string();
+        assert!(tree.contains("Block 0."), "{tree}");
+        assert!(!tree.contains("Block 1999."), "{tree}");
+        assert!(screen.ui.node_count() < 500, "{}", screen.ui.node_count());
+
+        // The end is past the 256 blocks a reply would read. Rows are measured
+        // as they appear, so the end moves until they have been.
+        for _ in 0..4 {
+            let list = screen
+                .scroll_view()
+                .ok_or_else(|| anyhow::anyhow!("no scroll view"))?;
+            let delta = Vector::new(0.0, 1_000_000.0);
+            screen.ui.perform(list, &UiAction::Scroll { delta })?;
+            screen.frames();
+        }
+        let tree = screen.ui.semantic_tree().to_string();
+        assert!(tree.contains("Block 1999."), "{tree}");
+        assert!(!tree.contains("Block 0."), "{tree}");
+        assert!(screen.ui.node_count() < 500, "{}", screen.ui.node_count());
+        Ok(())
     }
 
     #[test]

@@ -632,6 +632,8 @@ pub(super) fn view(app: App) -> impl View {
             ))
             .items_stretch()
             .gap(6.0)
+            .max_h(bind(move |rt| if shown.open.get(rt) { 480.0 } else { 0.0 }))
+            .overflow_hidden()
             .hidden(bind(move |rt| !shown.open.get(rt))),
         ))
         .items_stretch()
