@@ -13,6 +13,12 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("a pick replaces the whole token, caret at its end", "completing_inside_a_token_leaves_the_next_mention_intact"),
+    ("@ lists the session's files as it's typed", "a_file_mention_is_completed_as_a_link_without_sending"),
+    ("a file mention link escapes its name", "completion_replaces_the_word_with_an_encoded_link"),
+    ("1. put away with Escape, typed further", "escape_keeps_the_file_list_away_until_another_mention"),
+    ("held alone shows the first nine rows", "jumps_follow_the_list_past_folds_and_stop_at_nine"),
+    ("a file deleted on disk under unsaved edits", "a_removed_file_keeps_its_text_and_can_be_made_again"),
     ("a streaming reply grows in place, earlier rows untouched", "transcript_changes_copy_only_what_differs"),
     ("each chat keeps where it was read", "a_chat_follows_until_scrolled_away_and_chats_are_independent"),
     ("drafts, models and sends stay with their chat", "six_chats_keep_their_own_drafts_and_turns"),
