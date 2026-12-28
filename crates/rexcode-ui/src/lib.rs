@@ -12,6 +12,7 @@ pub mod model;
 pub mod new_chat;
 pub mod present;
 pub mod queue;
+pub mod sanitize;
 pub mod tasks;
 pub mod terminal;
 pub mod ui;

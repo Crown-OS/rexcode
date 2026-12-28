@@ -7,6 +7,7 @@ use crate::Controller;
 use crate::files::Files;
 use crate::model::{Author, Conversation, Reference, Row, Screen};
 use crate::queue::QueuedMessage;
+use crate::sanitize::terminal_text;
 use crate::tasks::{Dashboard, Status, Task};
 
 /// The [`ChatItem::status`] of a chat with a running turn.
@@ -353,10 +354,13 @@ fn entry(row: Row<'_>) -> Entry {
         } => {
             let mut text = match outcome {
                 Outcome::Succeeded => "Done".to_owned(),
-                Outcome::Failed(failure) => format!("Failed: {}", failure.message),
+                Outcome::Failed(failure) => {
+                    format!("Failed: {}", terminal_text(&failure.message))
+                }
                 Outcome::Cancelled => "Interrupted".to_owned(),
                 Outcome::Unresolved { reason } => format!(
-                    "Outcome unknown: {reason}\nIt may have completed. Check before sending again."
+                    "Outcome unknown: {}\nIt may have completed. Check before sending again.",
+                    terminal_text(reason)
                 ),
             };
             if let Some(unsent) = unsent {
@@ -434,5 +438,32 @@ fn card(position: usize, task: &Task) -> TaskCard {
         status: status_label(task.status),
         details: details.join("\n"),
         conversation: task.conversation,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU128;
+
+    use rexcode_protocol::Failure;
+
+    use super::*;
+
+    #[test]
+    fn failure_details_are_sanitized_but_unsent_text_is_kept() {
+        let outcome = Outcome::Failed(Failure {
+            code: "provider".into(),
+            message: "\x1b[31mlogin required\x1b[0m\n".into(),
+        });
+        let shown = entry(Row::Notice {
+            command: CommandId::new(NonZeroU128::MIN),
+            outcome: &outcome,
+            unsent: Some("\tkeep me"),
+        });
+        assert_eq!(
+            shown.text,
+            "Failed: login required\n\nNot added to the chat:\n\tkeep me"
+        );
+        assert_eq!(shown.unsent.as_deref(), Some("\tkeep me"));
     }
 }
