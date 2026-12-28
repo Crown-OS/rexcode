@@ -167,7 +167,7 @@ impl Settings {
         self.preferences.with(rt, read)
     }
 
-    pub(super) fn change(&self, cx: &mut Cx, edit: impl FnOnce(&mut Preferences)) {
+    pub(super) fn change(&self, cx: &mut Runtime, edit: impl FnOnce(&mut Preferences)) {
         let current = self.preferences.with_untracked(cx, Clone::clone);
         let mut next = current.clone();
         edit(&mut next);
@@ -232,6 +232,87 @@ pub(super) fn row(views: impl ViewSeq) -> impl View {
     hstack(views).gap(4.0)
 }
 
+fn code_size_menu(settings: &Settings) -> impl View + use<> {
+    use crate::ui::markdown::mounted;
+    use crownui::kit::{context_menu_at, menu_item};
+    let settings = settings.clone();
+    component(move |cx| {
+        let place = cx.signal(None);
+        let anchor = cx.signal(None::<Signal<Rect>>);
+        let preferences = settings.preferences;
+        let choose = settings.clone();
+        let menu = context_menu_at(place, move || {
+            (10..=16)
+                .map(|size| {
+                    let choose = choose.clone();
+                    menu_item(format!("{size} pt")).on_click(move |cx, _| {
+                        choose.change(cx, |p| p.code_size = Some(size));
+                    })
+                })
+                .collect::<Vec<_>>()
+        });
+        let toggle = button(bind(move |rt| {
+            let size = preferences.with(rt, |p| p.code_size.unwrap_or(13).clamp(10, 16));
+            format!("Code & diff font size · {size} pt")
+        }))
+        .bg(tone(settings.look, |p| p.raised))
+        .on_click(move |cx, _| {
+            if let Some(rect) = anchor.get(cx) {
+                let rect = rect.get(cx);
+                place.set(cx, Some(Point::new(rect.min_x(), rect.max_y())));
+            }
+        });
+        vstack((
+            mounted(toggle, move |cx, node| {
+                let rect = cx.observe_rect(node);
+                anchor.set(cx, Some(rect));
+            }),
+            menu,
+        ))
+        .items_stretch()
+    })
+}
+
+fn width_slider(settings: &Settings) -> impl View + use<> {
+    use crownui::kit::{SliderOptions, slider};
+    let settings = settings.clone();
+    component(move |cx| {
+        let initial =
+            settings.current(cx, |p| p.conversation_width.unwrap_or(660).clamp(560, 1200));
+        let width = cx.signal(f32::from(initial));
+        let dragging = cx.signal(false);
+        let settings = settings.clone();
+        // A drag updates the label immediately. Commit once on release to avoid
+        // syncing the preferences file on every pointer motion.
+        let mut last = initial;
+        cx.effect(move |rt| {
+            if dragging.get(rt) {
+                return;
+            }
+            let next = width.get(rt).round() as u16;
+            if next != last {
+                last = next;
+                settings.change(rt, |p| p.conversation_width = Some(next));
+            }
+        });
+        vstack((
+            text(bind(move |rt| {
+                format!("Conversation width · {:.0}", width.get(rt))
+            }))
+            .text_size(sized(12.0)),
+            slider(width)
+                .range(560., 1200.)
+                .step(10.)
+                .label("Conversation width")
+                .w_full()
+                .on_drag_start(move |cx, _| dragging.set(cx, true))
+                .on_drag_end(move |cx, _| dragging.set(cx, false)),
+        ))
+        .items_stretch()
+        .gap(3.)
+    })
+}
+
 fn options(settings: &Settings) -> impl View + use<> {
     let look = settings.look;
     let appearance = |label: &'static str, value: Appearance| {
@@ -270,6 +351,8 @@ fn options(settings: &Settings) -> impl View + use<> {
         heading(look, "Fonts"),
         pickers::font(settings, Slot::Interface),
         pickers::font(settings, Slot::Code),
+        code_size_menu(settings),
+        width_slider(settings),
         heading(look, "Accessibility"),
         settings.choice(
             "Reduce motion",

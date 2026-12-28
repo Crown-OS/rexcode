@@ -19,7 +19,7 @@ use crownui::prelude::*;
 
 use super::super::super::markdown::mounted;
 use super::super::super::set;
-use super::super::super::theme::typography::{code_font, sized};
+use super::super::super::theme::typography::{code_font, code_size, sized};
 use super::super::super::theme::{self, Look, tone};
 use super::data::{self, Block, Details, Line, LineKind, Loaded, Patch, Source};
 use super::{POLL, Permit};
@@ -313,12 +313,12 @@ fn line_row(scheme: Signal<Look>, line: Line) -> impl View {
     hstack((
         text(format!("{:>5} {:>5}", number(line.old), number(line.new)))
             .modifier(code_font())
-            .text_size(sized(12.0))
+            .text_size(code_size())
             .text_color(tone(scheme, |p| p.muted))
             .shrink(0.0),
         text(line.text.to_string())
             .modifier(code_font())
-            .text_size(sized(12.0))
+            .text_size(code_size())
             .truncate()
             .min_w(0.0),
     ))

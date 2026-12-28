@@ -125,6 +125,10 @@ pub struct Preferences {
     pub text_weight: TextWeight,
     pub hide_emails: bool,
     pub text_size: TextSize,
+    /// Independent of the interface scale, in logical pixels.
+    pub code_size: Option<u8>,
+    /// A cap on the transcript column, never a minimum window size.
+    pub conversation_width: Option<u16>,
     /// An installed family. `None` uses the default.
     pub interface_font: Option<String>,
     /// As `interface_font`, for code and the terminal.

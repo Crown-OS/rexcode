@@ -10,6 +10,8 @@ use super::preferences::{Preferences, TextSize};
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Typography {
     size: TextSize,
+    code_size: Option<u8>,
+    conversation_width: Option<u16>,
     interface: Option<String>,
     code: Option<String>,
     reduce_motion: bool,
@@ -19,6 +21,8 @@ impl From<&Preferences> for Typography {
     fn from(preferences: &Preferences) -> Self {
         Self {
             size: preferences.text_size,
+            code_size: preferences.code_size,
+            conversation_width: preferences.conversation_width,
             interface: preferences.interface_font.clone(),
             code: preferences.code_font.clone(),
             reduce_motion: preferences.reduce_motion,
@@ -33,6 +37,24 @@ pub(in crate::ui) fn sized(base: f32) -> impl IntoProp<f32> {
             .environment::<Typography>()
             .map_or(1.0, |shown| shown.with(runtime, |t| t.size.scale()));
         base * scale
+    })
+}
+
+// Keep diff glyphs inside the fixed-height virtual rows at every interface scale.
+pub(in crate::ui) fn code_size() -> impl IntoProp<f32> {
+    bind(|rt| {
+        let size = rt
+            .environment::<Typography>()
+            .and_then(|s| s.with(rt, |t| t.code_size));
+        f32::from(size.unwrap_or(13).clamp(10, 16))
+    })
+}
+pub(in crate::ui) fn conversation_width() -> impl IntoProp<f32> {
+    bind(|rt| {
+        let width = rt
+            .environment::<Typography>()
+            .and_then(|s| s.with(rt, |t| t.conversation_width));
+        f32::from(width.unwrap_or(660).clamp(560, 1200))
     })
 }
 

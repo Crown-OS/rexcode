@@ -291,3 +291,40 @@ fn system_follows_the_window_and_returns_after_an_override() -> anyhow::Result<(
     assert_eq!(scheme(&mut ui), ColorScheme::Dark);
     Ok(())
 }
+
+#[test]
+fn the_editor_and_diff_size_is_saved_independently() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path().join("appearance.json"));
+    let mut ui = open(Store::at(dir.path().join("appearance.json")));
+    click(&mut ui, "Appearance")?;
+    find(&mut ui, Role::Button, "Code & diff font size · 13 pt")?;
+    click(&mut ui, "Code & diff font size · 13 pt")?;
+    let item = find(&mut ui, Role::MenuItem, "15 pt")?;
+    ui.perform(item, &UiAction::Click)?;
+    assert_eq!(store.load()?.code_size, Some(15));
+    let mut restored = open(store);
+    click(&mut restored, "Appearance")?;
+    find(&mut restored, Role::Button, "Code & diff font size · 15 pt")?;
+    Ok(())
+}
+
+#[test]
+fn conversation_width_obeys_home_end_and_survives_restart() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("appearance.json");
+    let mut ui = open(Store::at(&path));
+    click(&mut ui, "Appearance")?;
+    find(&mut ui, Role::Text, "Conversation width · 660")?;
+    let slider = find(&mut ui, Role::Slider, "Conversation width")?;
+    ui.perform(slider, &UiAction::Focus)?;
+    for (key, width) in [("End", 1200), ("Home", 560)] {
+        let keybind = key.parse().map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        ui.perform(slider, &UiAction::PressKey { keybind })?;
+        assert_eq!(Store::at(&path).load()?.conversation_width, Some(width));
+    }
+    let mut restored = open(Store::at(&path));
+    click(&mut restored, "Appearance")?;
+    find(&mut restored, Role::Text, "Conversation width · 560")?;
+    Ok(())
+}

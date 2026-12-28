@@ -19,7 +19,7 @@ use std::time::Duration;
 use crownui::prelude::*;
 use rexcode_git::{Change, DiffKind, Entry, EntryKind, Repository};
 
-use super::super::theme::typography::{code_font, sized};
+use super::super::theme::typography::{code_font, code_size, sized};
 use super::super::theme::{self, tone};
 use super::super::{App, set};
 
@@ -651,16 +651,16 @@ fn line_row(scheme: Signal<crate::ui::theme::Look>, line: Signal<Line>) -> impl 
             line.with(rt, |l| format!("{:>5} {:>5}", number(l.old), number(l.new)))
         }))
         .modifier(code_font())
-        .text_size(sized(12.0))
+        .text_size(code_size())
         .text_color(tone(scheme, |p| p.muted))
         .shrink(0.0),
         text(bind(move |rt| line.with(rt, |l| l.text.to_string())))
             .modifier(code_font())
-            .text_size(sized(12.0))
+            .text_size(code_size())
             .min_w(0.0),
         text(bind(move |rt| line.with(rt, |l| l.context.to_string())))
             .modifier(code_font())
-            .text_size(sized(12.0))
+            .text_size(code_size())
             .text_color(tone(scheme, |p| p.muted))
             .min_w(0.0),
     ))

@@ -238,7 +238,7 @@ apps/zgx/ui/tests/session_tabs.test.luau,8e3e17f79fe3f1b4066735efaf057e0ca28d6a2
 apps/zgx/ui/tests/settings_archived.test.luau,8f1bb439c03960d1f3f6bb4057067cf127a2bd95,mapped,filter and restore,Archive toggle and search are in the sidebar. Grouping by date and deletion are pending.
 apps/zgx/ui/tests/settings_cloud_projects.test.luau,814761a8a1e8057a03b2e937a33c1d6e73efb36a,excluded,,Hosted Cloud machines and billing excluded. Private peer access is tracked separately.
 apps/zgx/ui/tests/settings_devices_projects.test.luau,070e25f33a237c47e35d65ec12c7338a6c0a494a,mapped,local project settings,"renames_in_place_with_enter_and_escape, removal_asks_first_and_keeps_the_folder, the_search_narrows_the_list_and_says_when_nothing_matches and opens_only_folders_and_reports_failures. Device grouping and remote controls pending."
-apps/zgx/ui/tests/settings_in_place.test.luau,8da5717c627c5577f8c0e6351e89b237c0023b25,pending,,
+apps/zgx/ui/tests/settings_in_place.test.luau,8da5717c627c5577f8c0e6351e89b237c0023b25,mapped,appearance settings,"Appearance tests cover editor and diff size, conversation width, accent and restart persistence. Organization, device and account pages and paired rendering remain."
 apps/zgx/ui/tests/settings_mcp.test.luau,fd38d1c15a9bcf1905b40ddfc7fed6ecd06991f3,mapped,add and disable servers,tests/mcp.rs the_page_adds_disables_and_removes_a_server and discovery_requires_enabled_server_and_never_calls_tools. Agent integration pending.
 apps/zgx/ui/tests/shell_in_place.test.luau,565df5fcd059e773d86826a5789056d378671b8c,pending,,
 apps/zgx/ui/tests/shell_keyboard.test.luau,fa529b5fd888f188551cf0c0680ead4ea83380b4,mapped,screen focus,alt_digits_open_screens_and_leave_the_keyboard_in_the_page. Full shell traversal pending.

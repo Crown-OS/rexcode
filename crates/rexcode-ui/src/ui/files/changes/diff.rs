@@ -7,7 +7,7 @@
 //! Code is coloured by a small lexer. The state each line starts in is found
 //! once per diff and layout; only mounted rows are split into coloured runs.
 
-use crate::ui::theme::typography::{code_font, sized};
+use crate::ui::theme::typography::{code_font, code_size, sized};
 use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
@@ -802,7 +802,7 @@ fn code(
         .map(|(range, class)| {
             text(content[range].to_owned())
                 .modifier(code_font())
-                .text_size(sized(12.0))
+                .text_size(code_size())
                 .text_color(bind(move |rt| syntax_color(scheme.get(rt), class)))
                 .shrink(0.0)
         })
@@ -813,7 +813,7 @@ fn code(
 fn number(scheme: Signal<Look>, shown: String) -> impl View {
     text(shown)
         .modifier(code_font())
-        .text_size(sized(12.0))
+        .text_size(code_size())
         .text_color(tone(scheme, |p| p.muted))
         .shrink(0.0)
 }
@@ -845,7 +845,7 @@ fn full_row(
         code(scheme, line.text, language, state),
         text(line.context.to_string())
             .modifier(code_font())
-            .text_size(sized(12.0))
+            .text_size(code_size())
             .text_color(tone(scheme, |p| p.muted))
             .truncate()
             .min_w(0.0),

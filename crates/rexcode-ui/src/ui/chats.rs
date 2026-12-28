@@ -334,47 +334,52 @@ fn entry(
         Speaker::Assistant | Speaker::Notice => (0.0, 64.0),
     };
     vstack(
-        vstack((
-            text(name)
-                .text_size(sized(11.0))
-                .font_semibold()
-                .text_color(tone(ui.scheme, |p| p.muted)),
-            if speaker == Speaker::Assistant {
-                vstack((
-                    super::markdown::reply(cx, item, ui.scheme, find.text_hook(key)),
-                    pictures.reply(cx, key, item),
-                    super::file_links::view(cx, app, item),
-                ))
-                .items_stretch()
-                .boxed()
-            } else {
-                let hook = find.text_hook(key);
-                let plain = text(bind(move |rt| item.with(rt, |entry| entry.text.clone())));
-                mounted(plain.leading(1.4), move |cx, node| hook(cx, (0, 0), node)).boxed()
-            },
-            sent,
-            linked,
-            restore,
-            answer,
-        ))
+        vstack(
+            vstack((
+                text(name)
+                    .text_size(sized(11.0))
+                    .font_semibold()
+                    .text_color(tone(ui.scheme, |p| p.muted)),
+                if speaker == Speaker::Assistant {
+                    vstack((
+                        super::markdown::reply(cx, item, ui.scheme, find.text_hook(key)),
+                        pictures.reply(cx, key, item),
+                        super::file_links::view(cx, app, item),
+                    ))
+                    .items_stretch()
+                    .boxed()
+                } else {
+                    let hook = find.text_hook(key);
+                    let plain = text(bind(move |rt| item.with(rt, |entry| entry.text.clone())));
+                    mounted(plain.leading(1.4), move |cx, node| hook(cx, (0, 0), node)).boxed()
+                },
+                sent,
+                linked,
+                restore,
+                answer,
+            ))
+            .items_stretch()
+            .ml(left)
+            .mr(right)
+            .p(12.0)
+            .gap(6.0)
+            .rounded(12.0)
+            .border(1.0)
+            .border_color(bind(find.border(key)))
+            .bg(bind(move |rt| {
+                let palette = theme::palette(ui.scheme.get(rt));
+                match speaker {
+                    Speaker::You => palette.own,
+                    Speaker::Assistant => palette.surface,
+                    Speaker::Notice => palette.warning,
+                }
+            })),
+        )
         .items_stretch()
-        .ml(left)
-        .mr(right)
-        .p(12.0)
-        .gap(6.0)
-        .rounded(12.0)
-        .border(1.0)
-        .border_color(bind(find.border(key)))
-        .bg(bind(move |rt| {
-            let palette = theme::palette(ui.scheme.get(rt));
-            match speaker {
-                Speaker::You => palette.own,
-                Speaker::Assistant => palette.surface,
-                Speaker::Notice => palette.warning,
-            }
-        })),
+        .w_full()
+        .max_w(super::theme::typography::conversation_width()),
     )
-    .items_stretch()
+    .items_center()
     .pb(10.0)
 }
 
