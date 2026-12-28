@@ -20,6 +20,7 @@ use crate::{AgentError, Capabilities, EventSink, PromptRequest, Provider, RunCon
 pub struct CodexProvider {
     program: PathBuf,
     leading_arguments: Vec<OsString>,
+    model: Option<String>,
 }
 
 impl Default for CodexProvider {
@@ -36,7 +37,15 @@ impl CodexProvider {
         Self {
             program: program.into(),
             leading_arguments,
+            model: None,
         }
+    }
+
+    /// Select the model when starting each ephemeral thread.
+    pub fn with_model(mut self, model: String) -> Result<Self, AgentError> {
+        crate::contract::check_model(&model)?;
+        self.model = Some(model);
+        Ok(self)
     }
 
     fn command(&self, request: &PromptRequest) -> Command {
@@ -70,6 +79,12 @@ impl Provider for CodexProvider {
         sink: &mut EventSink<'_>,
     ) -> Result<(), AgentError> {
         request.check()?;
-        process::run(self.command(request), &request.prompt, control, sink)
+        process::run(
+            self.command(request),
+            &request.prompt,
+            self.model.as_deref(),
+            control,
+            sink,
+        )
     }
 }

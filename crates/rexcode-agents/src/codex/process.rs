@@ -47,6 +47,7 @@ impl Server {
 pub(super) fn run(
     mut command: Command,
     prompt: &str,
+    model: Option<&str>,
     control: &RunControl,
     sink: &mut EventSink<'_>,
 ) -> Result<(), AgentError> {
@@ -72,7 +73,7 @@ pub(super) fn run(
         diagnostics: read_tail(stderr),
     };
 
-    let mut session = Session::new(prompt);
+    let mut session = Session::new(prompt, model);
     server.send(session.initialize());
     let outcome = converse(&mut server, &mut session, control, deadline, sink);
     if matches!(outcome, Err(AgentError::Cancelled | AgentError::TimedOut)) {

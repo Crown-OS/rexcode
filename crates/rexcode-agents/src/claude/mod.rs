@@ -34,6 +34,7 @@ const MAX_SESSION_ID_BYTES: usize = 128;
 pub struct ClaudeProvider {
     program: PathBuf,
     leading_arguments: Vec<OsString>,
+    model: Option<String>,
     /// Session to continue. `None` starts a new one.
     session_id: Option<String>,
 }
@@ -52,6 +53,7 @@ impl ClaudeProvider {
         Self {
             program: program.into(),
             leading_arguments,
+            model: None,
             session_id: None,
         }
     }
@@ -71,9 +73,19 @@ impl ClaudeProvider {
         self
     }
 
+    /// Select a model for this provider instance, including resumed sessions.
+    pub fn with_model(mut self, model: String) -> Result<Self, AgentError> {
+        crate::contract::check_model(&model)?;
+        self.model = Some(model);
+        Ok(self)
+    }
+
     fn command(&self, request: &PromptRequest) -> Result<Command, AgentError> {
         let mut command = Command::new(&self.program);
         command.args(&self.leading_arguments).args(ARGUMENTS);
+        if let Some(model) = &self.model {
+            command.args(["--model", model]);
+        }
         if let Some(session_id) = &self.session_id {
             if !is_session_id(session_id) {
                 return Err(AgentError::Failed("invalid session id".to_owned()));
@@ -139,4 +151,13 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[test]
+fn model_and_session_are_separate_arguments() -> anyhow::Result<()> {
+    let provider = ClaudeProvider::resume("session-1".into()).with_model("sonnet".into())?;
+    let command = provider.command(&PromptRequest::new("hi"))?;
+    let args: Vec<_> = command.get_args().skip(ARGUMENTS.len()).collect();
+    assert_eq!(args, ["--model", "sonnet", "--resume", "session-1"]);
+    Ok(())
 }

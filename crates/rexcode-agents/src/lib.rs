@@ -17,7 +17,7 @@ mod mock;
 pub use claude::ClaudeProvider;
 pub use contract::{
     AgentEvent, CancelToken, Capabilities, DEFAULT_TIMEOUT, EventSink, PromptRequest, Provider,
-    RunControl, Usage,
+    RunControl, Usage, check_model,
 };
 pub use error::AgentError;
 pub use mock::{MockEnding, MockProvider};

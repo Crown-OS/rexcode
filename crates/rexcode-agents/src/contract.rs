@@ -5,6 +5,22 @@ use std::time::{Duration, Instant};
 
 use crate::AgentError;
 
+/// Validate a provider model identifier before accepting a new chat.
+pub fn check_model(model: &str) -> Result<(), AgentError> {
+    if model.len() > 128
+        || !model
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        || !model
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b))
+    {
+        return Err(AgentError::Failed("invalid model name".to_owned()));
+    }
+    Ok(())
+}
+
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(600);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,4 +138,12 @@ pub trait Provider {
         control: &RunControl,
         sink: &mut EventSink<'_>,
     ) -> Result<(), AgentError>;
+}
+
+#[test]
+fn invalid_model_names_are_rejected_before_launch() {
+    for name in ["", "-p", "--model", "two words", "x\ny", &"a".repeat(129)] {
+        assert!(check_model(name).is_err());
+    }
+    assert!(check_model("group/name-v1.1:latest").is_ok());
 }

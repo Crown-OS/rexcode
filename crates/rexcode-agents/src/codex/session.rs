@@ -27,6 +27,7 @@ pub(super) struct Step {
 #[derive(Debug)]
 pub(super) struct Session {
     prompt: String,
+    model: Option<String>,
     /// Id of the request whose response drives the next step.
     awaiting: Option<u64>,
     thread: Option<String>,
@@ -38,9 +39,10 @@ pub(super) struct Session {
 }
 
 impl Session {
-    pub fn new(prompt: &str) -> Self {
+    pub fn new(prompt: &str, model: Option<&str>) -> Self {
         Self {
             prompt: prompt.to_owned(),
+            model: model.map(str::to_owned),
             awaiting: Some(INITIALIZE_ID),
             thread: None,
             turn: None,
@@ -113,7 +115,7 @@ impl Session {
         match id {
             INITIALIZE_ID => {
                 step.outgoing.push(json!({"method": "initialized"}));
-                step.outgoing.push(json!({
+                let mut start = json!({
                     "id": THREAD_ID,
                     "method": "thread/start",
                     "params": {
@@ -121,7 +123,11 @@ impl Session {
                         "sandbox": "read-only",
                         "ephemeral": true,
                     },
-                }));
+                });
+                if let Some(model) = self.model.take() {
+                    start["params"]["model"] = Value::String(model);
+                }
+                step.outgoing.push(start);
                 self.awaiting = Some(THREAD_ID);
             }
             THREAD_ID => {
@@ -271,4 +277,17 @@ fn usage(total: &Value) -> Option<Usage> {
         cost_micro_usd: None,
     };
     (usage != Usage::default()).then_some(usage)
+}
+
+#[test]
+fn model_selection_preserves_read_only_thread_options() -> anyhow::Result<()> {
+    for name in [None, Some("unit-model")] {
+        let mut session = Session::new("hello", name);
+        let step = session.decode(r#"{"id":1,"result":{}}"#)?;
+        let params = &step.outgoing[1]["params"];
+        assert_eq!(params.get("model"), name.map(Value::from).as_ref());
+        assert_eq!(params["sandbox"], "read-only");
+        assert_eq!(params["approvalPolicy"], "untrusted");
+    }
+    Ok(())
 }
