@@ -1,12 +1,12 @@
 //! A mock turn replayed over new connections, through the real engine.
 
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, ensure};
 use rexcode_cli::{Client, paths, request};
 use rexcode_protocol::{
-    CommandId, Event, EventEnvelope, Replay, Request, Response, Sequence, Submission,
+    CommandId, Event, EventEnvelope, Outcome, Replay, Request, Response, Sequence, Submission,
 };
 use rexcoded::{Instance, Provider};
 
@@ -74,7 +74,21 @@ fn replays_a_mock_turn_after_reconnect() -> anyhow::Result<()> {
     assert_eq!(accepted(&events, send_id), 1);
 
     assert!(matches!(submit(&client, &send)?, Submission::Duplicate(_)));
-    let again = replay(&client, &request::replay(conversation, Sequence::START))?;
+    // Acceptance precedes the asynchronous reply. Compare the two replay
+    // windows only once the final outcome has been journaled.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let again = loop {
+        let events = replay(&client, &request::replay(conversation, Sequence::START))?;
+        if events.iter().any(|e| {
+            matches!(&e.event,
+            Event::OutcomeRecorded { command_id, outcome: Outcome::Succeeded }
+                if *command_id == send_id)
+        }) {
+            break events;
+        }
+        ensure!(Instant::now() < deadline, "mock turn did not succeed");
+        thread::sleep(Duration::from_millis(10));
+    };
     assert_eq!(accepted(&again, send_id), 1);
 
     let Some(first) = again.first() else {
