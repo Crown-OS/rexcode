@@ -251,6 +251,15 @@ where
         };
         let closing = app.clone();
         cx.on_close_requested(move |cx, event| {
+            if let Some(index) = closing
+                .controller
+                .borrow()
+                .as_ref()
+                .and_then(Controller::index)
+                && let Err(error) = closing.scroll.flush(index)
+            {
+                eprintln!("cannot save transcript positions: {error}");
+            }
             closing.ages.flush();
             let archive_saved = closing
                 .controller
@@ -292,6 +301,11 @@ where
             match connect() {
                 Ok(mut controller) => {
                     app.saved_tabs.restore(&mut controller);
+                    if let Some(index) = controller.index()
+                        && let Err(error) = app.scroll.load(index)
+                    {
+                        eprintln!("cannot load transcript positions: {error}");
+                    }
                     app.ages.restore(&controller);
                     *app.controller.borrow_mut() = Some(controller);
                 }

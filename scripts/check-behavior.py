@@ -13,6 +13,7 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("mid-scroll, back after a relaunch", "mid_scroll_survives_restart_and_other_windows"),
     ("a pick replaces the whole token, caret at its end", "completing_inside_a_token_leaves_the_next_mention_intact"),
     ("@ lists the session's files as it's typed", "a_file_mention_is_completed_as_a_link_without_sending"),
     ("a file mention link escapes its name", "completion_replaces_the_word_with_an_encoded_link"),

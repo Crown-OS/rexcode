@@ -68,8 +68,20 @@ impl Place {
         let handle = ScrollHandle::new(cx);
         let session = Session::new(positions, id);
         let follow = cx.signal(session.follows());
-        if let Some(top) = entries.with_untracked(cx, |entries| session.restore(entries)) {
-            handle.offset().set(cx, Vector::new(0.0, top));
+        if !session.follows() {
+            // Restored tabs can mount before the first replay. Subscribe only
+            // until history arrives so later deltas never rewind a live list.
+            let pending = session.clone();
+            let mut waiting = true;
+            cx.effect(move |rt| {
+                if waiting
+                    && !pending.follows()
+                    && let Some(top) = entries.with(rt, |rows| pending.restore(rows))
+                {
+                    waiting = false;
+                    handle.offset().set(rt, Vector::new(0.0, top));
+                }
+            });
         }
         let sent = session.clone();
         cx.effect(move |runtime| sent.set_follow(follow.get(runtime)));

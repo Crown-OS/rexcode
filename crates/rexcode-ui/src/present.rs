@@ -21,7 +21,7 @@ pub struct ChatItem {
     pub selected: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum EntryKey {
     Message(MessageId),
     Notice(CommandId),

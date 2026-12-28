@@ -281,10 +281,10 @@ apps/zgx/ui/tests/tool_detail.test.luau,62ebe0681d3d6185cb88201a9497af7645acf843
 apps/zgx/ui/tests/tool_pictures.test.luau,7172bab18c030a0f94374a77a608b599e39b3cb1,pending,,
 apps/zgx/ui/tests/transcript_focus_scroll.test.luau,6471128000fb6a64f60c98bacb5c065b75754ad4,pending,,
 apps/zgx/ui/tests/transcript_history_above.test.luau,11ad00846d5031b44c050751924c33e9e14bad58,pending,,
-apps/zgx/ui/tests/transcript_places.test.luau,cedefbffd1767a7969b09c043cec35b505d1dbfc,pending,,
+apps/zgx/ui/tests/transcript_places.test.luau,cedefbffd1767a7969b09c043cec35b505d1dbfc,mapped,message-relative anchor,restoring_corrects_to_the_same_place_in_the_same_message and mid_scroll_survives_restart_and_other_windows cover restart and position correction.
 apps/zgx/ui/tests/transcript_return.test.luau,f284f82fa2aed770625347dabf25a980332f266d,mapped,position and follow state,chats/scroll.rs tests cover per-chat message offsets and follow. Real scroll gestures and paired captures pending.
 apps/zgx/ui/tests/transcript_return_end.test.luau,71950eabc2c9ed7e2fa5ae1123260b5c27a0e684,mapped,position and follow state,chats/scroll.rs tests cover per-chat message offsets and follow. Real scroll gestures and paired captures pending.
-apps/zgx/ui/tests/transcript_return_later.test.luau,c11cd2419ffde39140005ea45482e9191144017f,pending,,
+apps/zgx/ui/tests/transcript_return_later.test.luau,c11cd2419ffde39140005ea45482e9191144017f,mapped,restore after a relaunch,"mid_scroll_survives_restart_and_other_windows checks stable ID, row offset and follow mode. Physical scroll pending."
 apps/zgx/ui/tests/transcript_scroll_away.test.luau,7d560f5f146e7f938f509eade46a0dbcf408f190,mapped,position and follow state,chats/scroll.rs tests cover per-chat message offsets and follow. Real scroll gestures and paired captures pending.
 apps/zgx/ui/tests/transcript_scroll_up.test.luau,878334c6f69dad8b760651ccaa0b64b5b606ff16,mapped,position and follow state,chats/scroll.rs tests cover per-chat message offsets and follow. Real scroll gestures and paired captures pending.
 apps/zgx/ui/tests/transcript_tall_reply_scroll.test.luau,278812ac94b997624d210d06d418560ef58e052c,mapped,position and follow state,chats/scroll.rs tests cover per-chat message offsets and follow. Real scroll gestures and paired captures pending.

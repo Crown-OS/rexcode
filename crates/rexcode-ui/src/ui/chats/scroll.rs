@@ -13,6 +13,7 @@ use crownui::ext::{Kind, NodeId};
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
+use crate::index::Index;
 use crate::present::{Entry, EntryKey};
 
 /// The height the transcript assumes for a row it has not laid out.
@@ -22,7 +23,7 @@ const TOLERANCE: f32 = 1.0;
 /// Bounds the corrections, should layout never agree.
 const MAX_CORRECTIONS: u8 = 16;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Anchor {
     key: EntryKey,
     /// Used when the message is gone.
@@ -30,7 +31,7 @@ struct Anchor {
     into_row: f32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Saved {
     follow: bool,
     anchor: Option<Anchor>,
@@ -45,9 +46,65 @@ impl Default for Saved {
     }
 }
 
-/// The saved positions of all chats.
+type Anchors = HashMap<ConversationId, Anchor>;
+
+/// Compare against the launch snapshot at shutdown. A window that never
+/// scrolled a chat must leave another window's saved position alone.
 #[derive(Clone, Default)]
-pub(in crate::ui) struct Positions(Rc<RefCell<HashMap<ConversationId, Saved>>>);
+pub(in crate::ui) struct Positions {
+    current: Rc<RefCell<HashMap<ConversationId, Saved>>>,
+    initial: Rc<RefCell<Anchors>>,
+}
+
+impl Positions {
+    pub(in crate::ui) fn load(&self, index: &Index) -> anyhow::Result<()> {
+        let anchors: Anchors = index.load_sidecar("scroll")?;
+        self.current.borrow_mut().extend(
+            anchors
+                .iter()
+                .filter(|(_, a)| a.into_row.is_finite() && a.into_row >= 0.0)
+                .map(|(&chat, &anchor)| {
+                    (
+                        chat,
+                        Saved {
+                            follow: false,
+                            anchor: Some(anchor),
+                        },
+                    )
+                }),
+        );
+        *self.initial.borrow_mut() = anchors;
+        Ok(())
+    }
+
+    pub(in crate::ui) fn flush(&self, index: &Index) -> anyhow::Result<()> {
+        let mut initial = self.initial.borrow_mut();
+        let changed: Vec<_> = self
+            .current
+            .borrow()
+            .iter()
+            .filter_map(|(&id, saved)| {
+                let anchor = saved.anchor.filter(|_| !saved.follow);
+                (anchor != initial.get(&id).copied()).then_some((id, anchor))
+            })
+            .collect();
+        if changed.is_empty() {
+            return Ok(());
+        }
+        let apply = |stored: &mut Anchors| {
+            for &(id, anchor) in &changed {
+                if let Some(anchor) = anchor {
+                    stored.insert(id, anchor);
+                } else {
+                    stored.remove(&id);
+                }
+            }
+        };
+        index.update_private_sidecar("scroll", apply)?;
+        apply(&mut initial);
+        Ok(())
+    }
+}
 
 /// The position of one shown transcript.
 #[derive(Clone)]
@@ -68,12 +125,18 @@ impl Session {
     }
 
     fn saved(&self) -> Saved {
-        let positions = self.positions.0.borrow();
+        let positions = self.positions.current.borrow();
         positions.get(&self.chat).copied().unwrap_or_default()
     }
 
     fn save(&self, change: impl FnOnce(&mut Saved)) {
-        change(self.positions.0.borrow_mut().entry(self.chat).or_default());
+        change(
+            self.positions
+                .current
+                .borrow_mut()
+                .entry(self.chat)
+                .or_default(),
+        );
     }
 
     pub(super) fn follows(&self) -> bool {
@@ -270,6 +333,40 @@ mod tests {
         let other = Session::new(positions.clone(), second);
         assert!(other.follows());
         assert_eq!(other.restore(&entries), None);
+    }
+
+    #[test]
+    fn mid_scroll_survives_restart_and_other_windows() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let index = Index::new(temp.path().join("list.json"));
+        let (first, second) = (chat_id(1), chat_id(2));
+        let entries = [entry(1), entry(2), entry(3)];
+        for id in [first, second] {
+            let positions = Positions::default();
+            scrolled_away(&positions, id, &entries);
+            positions.flush(&index)?;
+        }
+        let restored = Positions::default();
+        restored.load(&index)?;
+        let pane = Session::new(restored.clone(), first);
+        assert_eq!(pane.restore(&[]), None);
+        assert_eq!(pane.restore(&entries), Some(ROW_ESTIMATE));
+        assert_eq!(
+            pane.observe(
+                entries[1].key,
+                rect(100.0, 200.0),
+                rect(100.0, 400.0),
+                || Some(1)
+            ),
+            Some(30.0)
+        );
+        pane.scrolled(true);
+        restored.flush(&index)?;
+        let reopened = Positions::default();
+        reopened.load(&index)?;
+        assert!(Session::new(reopened.clone(), first).follows());
+        assert!(!Session::new(reopened, second).follows());
+        Ok(())
     }
 
     #[test]
