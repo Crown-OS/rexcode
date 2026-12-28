@@ -44,8 +44,8 @@ apps/zgx/ui/long_chat_fixture.luau,5671bc5513ae3c5cdb5eddb25a027edb9d456688,pend
 apps/zgx/ui/markdown_pictures_fixture.luau,34b69c0b505e0e071d029cf5a975819b44ab67fa,pending,,
 apps/zgx/ui/markdown_stream_fixture.luau,8ba4fff0d3e3022d3e040f6e18a489a50e554da5,mapped,streaming blocks,ui::markdown tests compare incremental blocks to fresh parses and check reuse for long lines and tables. Visual checkpoints pending.
 apps/zgx/ui/markdown_window_fixture.luau,3f80b63c387361c506a7ef1117622cc33bb3b656,pending,,
-apps/zgx/ui/math_fixture.luau,5b9d64a9bd0904b172fb91d4f238329605d11676,pending,,
-apps/zgx/ui/math_live_fixture.luau,5022e7a6733fbe5485221778eece977a886648cb,pending,,
+apps/zgx/ui/math_fixture.luau,5b9d64a9bd0904b172fb91d4f238329605d11676,mapped,display math,ui/math.rs reads_fractions_roots_scripts_and_greek. Unsupported input falls back to source.
+apps/zgx/ui/math_live_fixture.luau,5022e7a6733fbe5485221778eece977a886648cb,mapped,streamed formulas,ui/markdown.rs streamed_math_matches_reading_the_whole_reply.
 apps/zgx/ui/mcp_page_fixture.luau,4a238676e8e0f0729c23b0efbd712103d7cd8ae8,pending,,
 apps/zgx/ui/md_blocks_fixture.luau,d173d20935223102183ff3885e662e97cbaf9971,mapped,heading and fenced code,creates_a_chat_sends_and_offers_interrupt checks styled reply content. Inline styles and math pending.
 apps/zgx/ui/mermaid_fixture.luau,7970b5c80461a787d45102cb6a26b5be987d9ccf,pending,,
@@ -183,7 +183,7 @@ apps/zgx/ui/tests/markdown_pictures.test.luau,86a46e216a0ffc3e9b1d37b03720710d5e
 apps/zgx/ui/tests/markdown_streaming.test.luau,b80bfe819acd58d3a59e423e7dce24403f81d06a,mapped,lines 19 and 23,streaming_matches_reading_the_whole_reply and settled_blocks_are_kept_and_replaced_text_is_reread. Math remains literal.
 apps/zgx/ui/tests/markdown_table.test.luau,95ce9eecf0d4fd128022fd47ad74b9463732b5db,mapped,column sizing and horizontal scroll,table.rs tests wide characters and wheel routing. Full wheel interaction and layout comparison pending.
 apps/zgx/ui/tests/markdown_window.test.luau,0a33627de0b08d1a38b7f74b19b99bfd9af63185,pending,,
-apps/zgx/ui/tests/math_in_place.test.luau,9f7c516ba6775dcdc9aa70735670fe7f7619ba11,pending,,
+apps/zgx/ui/tests/math_in_place.test.luau,9f7c516ba6775dcdc9aa70735670fe7f7619ba11,mapped,TeX labels,ui/math.rs a_formula_is_labelled_with_its_tex_and_the_rest_shows_as_written. Math preference and inline parity pending.
 apps/zgx/ui/tests/mention_launcher.test.luau,eb32c304844d50615f1963ed59d9d88068f638a5,mapped,file completion,a_file_mention_is_completed_as_a_link_without_sending. Main composer only.
 apps/zgx/ui/tests/mention_sessions.test.luau,e24862d9752ddb6984d1f144b5693e83a1e4e51b,mapped,Escape in file picker,escape_keeps_the_file_list_away_until_another_mention and edits_give_the_caret_and_move_or_drop_a_dismissal. Caret inferred from edits. Slash commands pending.
 apps/zgx/ui/tests/mentions.test.luau,ef9aad8f451d045c5cb3d67aebc10ce26ceeaf9b,mapped,replace complete file tokens,completing_inside_a_token_leaves_the_next_mention_intact covers an interior caret and a second mention. Commands and skills pending.

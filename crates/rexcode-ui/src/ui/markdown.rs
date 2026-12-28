@@ -4,6 +4,7 @@
 //! clickable or fetched, and HTML and inline markers appear as written. The one
 //! exception is email addresses, which [`super::private`] hides until asked.
 //! Links to project files are listed separately by [`super::file_links`].
+//! Display math, in `$$` or a `math` fence, is typeset by [`super::math`].
 //!
 //! A reply streams in, so [`Document`] keeps the blocks which later text cannot
 //! change and reparses only the tail. Long code, paragraphs and tables are
@@ -59,6 +60,8 @@ enum Block {
         cells: Vec<String>,
     },
     Rule,
+    /// Display math as written, from its opening `$$`. It may be unclosed.
+    Math(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,7 +116,12 @@ impl Document {
         self.blocks.iter().enumerate().flat_map(|(index, parsed)| {
             let (label, body, cells): (Option<&str>, Option<&str>, &[String]) = match &*parsed.block
             {
-                Block::Code { language, text, .. } => (Some(language), Some(text), &[]),
+                // A formula has no language label to show.
+                Block::Code { language, text, .. } => (
+                    (!is_math(language)).then_some(language.as_str()),
+                    Some(text),
+                    &[],
+                ),
                 Block::Row { cells, .. } => (None, None, cells),
                 block => (None, body(block), &[]),
             };
@@ -207,7 +215,11 @@ impl Document {
         let line = &self.source[self.line_start..];
         match &*last.block {
             // A new pipe can turn a line after a table into one of its rows.
-            Block::Paragraph { .. } => !added.contains('|') && settled(line),
+            // Dollars can split a line around display math, and what follows
+            // the formula is then read on its own.
+            Block::Paragraph { .. } => {
+                !added.contains(['|', '$']) && settled(line) && !line.contains("$$")
+            }
             Block::Code { .. } => {
                 let fence = match last.state {
                     State::Fence(fence) => Some(fence),
@@ -313,6 +325,7 @@ fn settled(line: &str) -> bool {
             let marks = run(|byte, first| byte == first);
             marks < 3 && bytes.len() > marks
         }
+        b'$' => bytes.get(1).is_some_and(|&byte| byte != b'$'),
         b'#' => {
             let marks = run(|byte, first| byte == first);
             marks < bytes.len() && (marks > 6 || !spaced(marks))
@@ -495,7 +508,88 @@ fn interrupts_paragraph(source: &str, line: &str, next: usize) -> bool {
         || heading(line).is_some()
         || rule(line)
         || item(line).is_some()
+        || starts_math(line)
         || table(source, line, next).is_some()
+}
+
+fn is_math(language: &str) -> bool {
+    language.eq_ignore_ascii_case("math")
+}
+
+fn starts_math(line: &str) -> bool {
+    line.trim_start().starts_with("$$")
+}
+
+/// Where display math begins inside a line of text: at a `$$` outside code spans
+/// which closes on the same line, or which ends it.
+fn math_within(line: &str) -> Option<usize> {
+    if !line.contains("$$") {
+        return None;
+    }
+    let bytes = line.as_bytes();
+    let run = |at: usize| bytes[at..].iter().take_while(|&&byte| byte == b'`').count();
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\\' => at += 2,
+            b'`' => {
+                let length = run(at);
+                let mut close = at + length;
+                while close < bytes.len() && run(close) != length {
+                    close += run(close).max(1);
+                }
+                // An unmatched run is literal.
+                at = if close < bytes.len() {
+                    close + length
+                } else {
+                    at + length
+                };
+            }
+            b'$' if bytes.get(at + 1) == Some(&b'$') => {
+                let rest = &line[at + 2..];
+                let closed = rest
+                    .find("$$")
+                    .is_some_and(|end| !rest[..end].trim().is_empty());
+                return (closed || rest.trim().is_empty()).then_some(at);
+            }
+            _ => at += 1,
+        }
+    }
+    None
+}
+
+/// The display math block at `position`, and where parsing goes on. It ends with
+/// its closing `$$`, or unclosed before a blank line or a fence.
+fn display_math(source: &str, position: usize) -> Option<(String, usize)> {
+    let (line, mut next) = line_at(source, position)?;
+    let first = line.trim_start();
+    // Past the closing delimiter and the spaces after it.
+    let after = |from: usize, line: &str, end: usize| {
+        let rest = &line[end..];
+        from + line.len() - rest.trim_start_matches([' ', '\t']).len()
+    };
+    if let Some(end) = first.get(2..)?.find("$$") {
+        let end = end + 4;
+        let start = position + line.len() - first.len();
+        return Some((first[..end].to_owned(), after(start, first, end)));
+    }
+    let mut text = first.to_owned();
+    let mut lines = 1;
+    while lines < BLOCK_LINES
+        && let Some((line, end)) = line_at(source, next)
+        && !line.trim().is_empty()
+        && opening(line).is_none()
+    {
+        text.push('\n');
+        if let Some(close) = line.find("$$") {
+            text.push_str(&line[..close + 2]);
+            return Some((text, after(next, line, close + 2)));
+        }
+        text.push_str(line);
+        lines += 1;
+        next = end;
+    }
+    Some((text, next))
 }
 
 /// The lines of a code block from `position`, stopping before a closing fence.
@@ -565,8 +659,9 @@ fn parse(source: &str, mut position: usize, mut state: State, blocks: &mut Vec<P
                 }
                 state = State::Normal;
                 if let Some((fence, language)) = opening(line) {
-                    let (text, end) =
-                        code(source, next, fence, language.eq_ignore_ascii_case("chart"));
+                    // Charts and formulas are only drawn whole.
+                    let whole = language.eq_ignore_ascii_case("chart") || is_math(language);
+                    let (text, end) = code(source, next, fence, whole);
                     next = end;
                     state = State::Fence(fence);
                     Block::Code {
@@ -581,6 +676,11 @@ fn parse(source: &str, mut position: usize, mut state: State, blocks: &mut Vec<P
                     }
                 } else if rule(line) {
                     Block::Rule
+                } else if starts_math(line)
+                    && let Some((math, end)) = display_math(source, position)
+                {
+                    next = end;
+                    Block::Math(math)
                 } else if let Some((header, end)) = table(source, line, next) {
                     next = end;
                     state = State::Table(header.len());
@@ -595,15 +695,27 @@ fn parse(source: &str, mut position: usize, mut state: State, blocks: &mut Vec<P
                         text: text.to_owned(),
                     }
                 } else {
-                    let mut text = line.to_owned();
+                    let cut = math_within(line);
+                    let mut text = cut.map_or(line, |at| line[..at].trim_end()).to_owned();
                     let mut lines = 1;
-                    while lines < BLOCK_LINES
+                    if let Some(at) = cut {
+                        next = position + at;
+                    }
+                    while cut.is_none()
+                        && lines < BLOCK_LINES
                         && let Some((line, end)) = line_at(source, next)
                         && !interrupts_paragraph(source, line, end)
                     {
                         text.push('\n');
-                        text.push_str(line);
                         lines += 1;
+                        if let Some(at) = math_within(line) {
+                            text.push_str(line[..at].trim_end());
+                            next += at;
+                            // The formula ends this paragraph, however long.
+                            lines = 0;
+                            break;
+                        }
+                        text.push_str(line);
                         next = end;
                     }
                     if lines == BLOCK_LINES {
@@ -634,6 +746,7 @@ enum Shape {
     Code { continued: bool },
     Table,
     Chart,
+    Math { fenced: bool },
     Rule,
 }
 
@@ -643,7 +756,9 @@ fn shape(block: &Block) -> Shape {
         Block::Heading { level, .. } => Shape::Heading(level),
         Block::Item { depth, .. } => Shape::Item(depth),
         Block::Code { ref language, .. } if language.eq_ignore_ascii_case("chart") => Shape::Chart,
+        Block::Code { ref language, .. } if is_math(language) => Shape::Math { fenced: true },
         Block::Code { continued, .. } => Shape::Code { continued },
+        Block::Math(_) => Shape::Math { fenced: false },
         Block::Table(_) | Block::Row { .. } => Shape::Table,
         Block::Rule => Shape::Rule,
     }
@@ -665,9 +780,20 @@ fn body(block: &Block) -> Option<&str> {
         Block::Paragraph { text, .. }
         | Block::Heading { text, .. }
         | Block::Item { text, .. }
-        | Block::Code { text, .. } => Some(text),
+        | Block::Code { text, .. }
+        | Block::Math(text) => Some(text),
         Block::Row { .. } | Block::Table(_) | Block::Rule => None,
     }
+}
+
+/// The text of a block, for views which take it as a signal.
+fn body_signal(cx: &mut Cx, row: Signal<BlockRow>) -> Signal<String> {
+    let source = cx.signal(String::new());
+    cx.effect(move |rt| {
+        let value = row.with(rt, |row| body(&row.1).unwrap_or_default().to_owned());
+        super::set(rt, source, value);
+    });
+    source
 }
 
 fn block_view(
@@ -760,13 +886,11 @@ fn block_view(
             });
             super::table::table(rows, scheme, index, hook.clone()).boxed()
         }
-        Shape::Chart => {
-            let source = cx.signal(String::new());
-            cx.effect(move |rt| {
-                let value = row.with(rt, |row| body(&row.1).unwrap_or_default().to_owned());
-                super::set(rt, source, value);
-            });
-            super::chart::chart(source, scheme).boxed()
+        Shape::Chart => super::chart::chart(body_signal(cx, row), scheme).boxed(),
+        Shape::Math { fenced } => {
+            let source = body_signal(cx, row);
+            // Find jumps to the formula as a whole.
+            mounted(super::math::math(source, fenced, scheme), hooked(0)).boxed()
         }
         Shape::Rule => vstack(divider()).items_stretch().pt(8.0).boxed(),
     }
@@ -777,9 +901,10 @@ fn block_view(
 fn redact(block: Rc<Block>, mut hide: impl FnMut(&mut String)) -> Rc<Block> {
     let private = |text: &String| text.contains('@');
     let needed = match &*block {
-        Block::Paragraph { text, .. } | Block::Heading { text, .. } | Block::Item { text, .. } => {
-            private(text)
-        }
+        Block::Paragraph { text, .. }
+        | Block::Heading { text, .. }
+        | Block::Item { text, .. }
+        | Block::Math(text) => private(text),
         Block::Code { language, text, .. } => private(language) || private(text),
         Block::Row { cells, .. } => cells.iter().any(private),
         Block::Table(rows) => rows.iter().flatten().any(private),
@@ -790,9 +915,10 @@ fn redact(block: Rc<Block>, mut hide: impl FnMut(&mut String)) -> Rc<Block> {
     }
     let mut block = Rc::unwrap_or_clone(block);
     match &mut block {
-        Block::Paragraph { text, .. } | Block::Heading { text, .. } | Block::Item { text, .. } => {
-            hide(text)
-        }
+        Block::Paragraph { text, .. }
+        | Block::Heading { text, .. }
+        | Block::Item { text, .. }
+        | Block::Math(text) => hide(text),
         Block::Code { language, text, .. } => {
             hide(language);
             hide(text);
@@ -980,6 +1106,60 @@ mod tests {
     }
 
     #[test]
+    fn reads_display_math_and_leaves_code_and_prices_alone() {
+        let math = |source: &str| Block::Math(source.into());
+        assert_blocks(
+            "Say $x^2$ here.\n$$\\frac{a}{b}$$\nIt costs $5 and $10, or \\$$3.",
+            &[
+                paragraph("Say $x^2$ here."),
+                math("$$\\frac{a}{b}$$"),
+                paragraph("It costs $5 and $10, or \\$$3."),
+            ],
+        );
+        assert_blocks(
+            "before $$x$$ after",
+            &[paragraph("before"), math("$$x$$"), paragraph("after")],
+        );
+        assert_blocks(
+            "so $$\n  x + 1\n$$\n\n$$\\frac{1}{\n\nnext",
+            &[
+                paragraph("so"),
+                math("$$\n  x + 1\n$$"),
+                math("$$\\frac{1}{"),
+                paragraph("next"),
+            ],
+        );
+        for literal in ["so $$\\frac{1}{", "and `a $$b$$` c", "a $ b $ c"] {
+            assert_blocks(literal, &[paragraph(literal)]);
+        }
+        assert!(matches!(
+            &*blocks("```sh\necho $$x$$\n```")[0],
+            Block::Code { .. }
+        ));
+    }
+
+    #[test]
+    fn math_fences_are_formulas_without_a_language_label() {
+        let mut document = Document::default();
+        document.update("```math\nx^2\n```");
+        assert_eq!(shape(&document.rows()[0].1), Shape::Math { fenced: true });
+        let found: Vec<_> = document.segments().collect();
+        assert_eq!(found, [((0, 0), "x^2")]);
+    }
+
+    #[test]
+    fn streamed_math_matches_reading_the_whole_reply() {
+        for source in [
+            "a $$x$$ - b\ntext `$$` more $$\ny\n$$ tail\n$$z\n\n$$w$$",
+            "a $$x$$ ``` \n$$\n```\n$$",
+            "h | $$i$$\n--|--\n1 | 2",
+        ] {
+            let pieces = source.char_indices();
+            assert_streams("", pieces.map(|(at, c)| &source[at..at + c.len_utf8()]));
+        }
+    }
+
+    #[test]
     fn reads_tables_and_leaves_lone_pipes_alone() {
         assert_blocks(
             "a | b\n|:--|--:|\n| x\\|y |\n1 | 2 | 3\n\nc | d",
@@ -1053,7 +1233,7 @@ mod tests {
         const PIECES: &[&str] = &[
             "a", "x y", "{\"k\":", "é表", "İ", " ", "\t", "\n", "\n", "\n\n", "\r", "\r\n", "|",
             "-", "*", "_", "+", "#", "`", "```", "~~~", "chart", "1", ".", ")", ":", "\\", "|---|",
-            "- ", "## ",
+            "- ", "## ", "$", "$$",
         ];
         // A fixed xorshift sequence, so that a failure can be repeated.
         let mut seed = 0x2545_f491_4f6c_dd1d_u64;

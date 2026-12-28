@@ -10,6 +10,7 @@ mod file_links;
 mod files;
 mod history;
 mod markdown;
+mod math;
 mod palette;
 mod private;
 mod queue;
