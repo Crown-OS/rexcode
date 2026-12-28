@@ -6,6 +6,7 @@ use rexcode_protocol::{CommandId, ConversationId, MessageId, Outcome};
 use crate::Controller;
 use crate::files::Files;
 use crate::model::{Author, Conversation, Reference, Row, Screen};
+use crate::queue::QueuedMessage;
 use crate::tasks::{Dashboard, Status, Task};
 
 /// The [`ChatItem::status`] of a chat with a running turn.
@@ -56,13 +57,25 @@ pub struct TaskCard {
     pub conversation: Option<ConversationId>,
 }
 
+/// The queued follow-ups of one chat.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct QueueView {
+    pub items: Vec<QueuedMessage>,
+    pub paused: bool,
+    pub editing: Option<u64>,
+}
+
 /// Everything about one chat outside its transcript and composer text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PaneChrome {
     pub title: String,
     /// Shown instead of an empty transcript.
     pub transcript_hint: &'static str,
+    /// The draft can be sent or queued.
     pub can_send: bool,
+    /// Sending would queue.
+    pub queues: bool,
+    pub queue: QueueView,
     pub sending: bool,
     pub can_interrupt: bool,
     /// Progress of the chat, or empty.
@@ -82,7 +95,13 @@ impl PaneChrome {
             } else {
                 "Waiting for the daemon…"
             },
-            can_send: conversation.can_send(),
+            can_send: conversation.can_submit(),
+            queues: conversation.queues(),
+            queue: QueueView {
+                items: conversation.queue().items().to_vec(),
+                paused: conversation.queue().paused(),
+                editing: conversation.queue().editing(),
+            },
             sending: conversation.is_sending(),
             can_interrupt: conversation.can_interrupt(),
             activity: if conversation.is_sending() {
@@ -131,6 +150,8 @@ pub struct Chrome {
     /// Shown instead of an empty transcript.
     pub transcript_hint: &'static str,
     pub can_send: bool,
+    pub queues: bool,
+    pub queue: QueueView,
     /// Chats attached to the selected draft.
     pub attached: Vec<Reference>,
     pub lifted: bool,
@@ -219,6 +240,8 @@ impl Snapshot {
             let pane = PaneChrome::of(conversation);
             chrome.heading = pane.title;
             chrome.can_send = pane.can_send;
+            chrome.queues = pane.queues;
+            chrome.queue = pane.queue;
             chrome.attached = conversation.attached().to_vec();
             chrome.lifted = model.has_lifted_draft();
             chrome.sending = pane.sending;

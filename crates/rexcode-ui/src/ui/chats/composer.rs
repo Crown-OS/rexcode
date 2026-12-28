@@ -16,7 +16,7 @@ use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
 use super::super::theme::tone;
-use super::super::{App, accented};
+use super::super::{App, accented, queue};
 use super::file_mentions::{self, Completion};
 use super::{elapsed, mentions};
 use crate::Controller;
@@ -162,6 +162,12 @@ pub(super) fn composer(
         });
 
         vstack((
+            queue::view(
+                app.clone(),
+                id,
+                |_| String::new(),
+                move |rt| ui.chrome.with(rt, |c| c.queue.clone()),
+            ),
             mentions::chips(app.clone(), id, shown),
             file_mentions::menu(app.clone(), completion),
             Built(row),
@@ -233,7 +239,7 @@ fn draft(
                 let ready = model
                     .selected()
                     .and_then(|id| model.conversation(id))
-                    .is_some_and(|c| c.can_send());
+                    .is_some_and(|c| c.can_submit());
                 if ui.chrome.with_untracked(cx, |c| c.can_send != ready) {
                     ui.chrome.update(cx, |c| c.can_send = ready);
                 }
@@ -251,13 +257,19 @@ fn draft(
 /// the keyboard to the draft.
 fn send_button(app: App, follow: Signal<bool>) -> impl View {
     let ui = app.ui;
-    accented(button("Send"), ui.scheme)
-        .shrink(0.0)
-        .disabled(bind(move |rt| !ui.chrome.with(rt, |c| c.can_send)))
-        .on_click(move |cx, event| {
-            event.stop_propagation();
-            send(cx, &app, follow);
-        })
+    accented(
+        button(bind(move |rt| {
+            let queues = ui.chrome.with(rt, |c| c.queues);
+            if queues { "Queue" } else { "Send" }.to_owned()
+        })),
+        ui.scheme,
+    )
+    .shrink(0.0)
+    .disabled(bind(move |rt| !ui.chrome.with(rt, |c| c.can_send)))
+    .on_click(move |cx, event| {
+        event.stop_propagation();
+        send(cx, &app, follow);
+    })
 }
 
 /// The status line, the draft's count and the other buttons.

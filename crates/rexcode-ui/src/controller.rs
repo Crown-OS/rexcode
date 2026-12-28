@@ -48,6 +48,8 @@ pub struct Controller {
     draft_error: Option<String>,
     /// Whether closing was already held back for that failure.
     draft_warned: bool,
+    /// Whether closing was already held back for queued messages.
+    queue_warned: bool,
 }
 
 /// One thread that writes archive changes in order, away from the UI thread.
@@ -141,6 +143,7 @@ impl Controller {
             drafts,
             draft_error: None,
             draft_warned: false,
+            queue_warned: false,
             tail_only: false,
             streamed: Vec::new(),
             pending_frames: Vec::new(),
@@ -354,8 +357,12 @@ impl Controller {
         }
     }
 
-    /// Sends the draft of any chat. Does nothing while it cannot send.
+    /// Sends the draft of any chat, or queues it behind a running turn. Does
+    /// nothing while it can do neither.
     pub fn send_to(&mut self, target: ConversationId) {
+        if self.enqueue(target, false) {
+            return;
+        }
         if self
             .model
             .conversation(target)
@@ -363,6 +370,67 @@ impl Controller {
         {
             self.submit(|model, command| model.send_to(target, command));
         }
+    }
+
+    fn enqueue(&mut self, target: ConversationId, with_attached: bool) -> bool {
+        let queued = self.model.enqueue(target, with_attached);
+        if queued {
+            self.queue_warned = false;
+            self.note_draft(target);
+        }
+        queued
+    }
+
+    pub fn remove_queued(&mut self, target: ConversationId, message: u64) {
+        if let Some(queue) = self.model.queue_mut(target) {
+            queue.remove(message);
+            self.note_draft(target);
+        }
+    }
+
+    pub fn edit_queued(&mut self, target: ConversationId, message: u64) {
+        self.model.edit_queued(target, message);
+    }
+
+    /// Keeps the text of the open edit, so that rebuilding views keeps it.
+    pub fn set_queued_edit(&mut self, target: ConversationId, body: impl Into<String>) {
+        if let Some(queue) = self.model.queue_mut(target) {
+            queue.set_edit(body);
+        }
+    }
+
+    pub fn save_queued(&mut self, target: ConversationId) {
+        self.model.save_queued(target);
+        self.note_draft(target);
+    }
+
+    pub fn cancel_queued_edit(&mut self, target: ConversationId) {
+        if let Some(queue) = self.model.queue_mut(target) {
+            queue.cancel_edit();
+        }
+    }
+
+    pub fn resume_queue(&mut self, target: ConversationId) {
+        self.model.resume_queue(target);
+    }
+
+    /// When draft storage is unavailable, returns `false` once while any wait, so
+    /// that closing can warn, and `true` if asked again.
+    pub fn confirm_queue_loss(&mut self) -> bool {
+        if self.drafts.is_some() {
+            return true;
+        }
+        let model = &self.model;
+        let waiting = model.conversation_ids().iter().any(|id| {
+            model
+                .conversation(*id)
+                .is_some_and(|chat| !chat.queue().items().is_empty())
+        });
+        if !waiting || std::mem::replace(&mut self.queue_warned, true) {
+            return true;
+        }
+        self.error = Some("Queued messages are not saved. Close again to discard them.".into());
+        false
     }
 
     pub fn retry_chat(&mut self, target: ConversationId) {
@@ -443,6 +511,11 @@ impl Controller {
     }
 
     pub fn send(&mut self) {
+        if let Some(id) = self.model.selected()
+            && self.enqueue(id, true)
+        {
+            return;
+        }
         self.submit(Model::send);
     }
 
@@ -572,6 +645,18 @@ impl Controller {
             if !self.finish_write(result) {
                 self.tail_only = false;
                 received = true;
+            }
+        }
+        for id in self.model.deliverable() {
+            // The queue and transcript both change.
+            self.tail_only = false;
+            received = true;
+            match request::new_command_id().and_then(|command| self.model.deliver(id, command)) {
+                Ok(job) => {
+                    self.dispatch(job);
+                    self.note_draft(id);
+                }
+                Err(error) => self.error = Some(format!("{error:#}")),
             }
         }
         for job in self.model.polls() {

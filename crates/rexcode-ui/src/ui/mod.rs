@@ -12,6 +12,7 @@ mod history;
 mod markdown;
 mod palette;
 mod private;
+mod queue;
 mod running;
 mod sidebar_activity;
 mod sidebar_layout;
@@ -271,7 +272,12 @@ where
                 .borrow_mut()
                 .as_mut()
                 .is_none_or(Controller::flush_drafts);
-            if !archive_saved || !drafts_saved {
+            let queue_dropped = closing
+                .controller
+                .borrow_mut()
+                .as_mut()
+                .is_none_or(Controller::confirm_queue_loss);
+            if !archive_saved || !drafts_saved || !queue_dropped {
                 // Stay open once, so that the failure can be read.
                 event.prevent_default();
                 closing.publish(cx);

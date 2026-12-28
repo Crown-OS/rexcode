@@ -248,7 +248,7 @@ apps/zgx/ui/tests/shell_route_history.test.luau,1736c9ce54a1f383450e0951fcdfb231
 apps/zgx/ui/tests/shell_route_motion.test.luau,1e1120a5749aa7014c296418e56f2d8d6b2ec475,pending,,
 apps/zgx/ui/tests/side_chat_attach.test.luau,ce355c00111bf4c013c728f554f898d29bcb2339,pending,,
 apps/zgx/ui/tests/side_chat_parity.test.luau,313d820f3a893750f8d9d3aaafa44fe15dba1ed6,mapped,composer and turn control,"tests/splits.rs covers independent send, interrupt and promotion. Full composer controls and project tiles pending."
-apps/zgx/ui/tests/side_chat_queue.test.luau,3688d6666682917a9303c53f8ea16b60d4ea2b12,pending,,
+apps/zgx/ui/tests/side_chat_queue.test.luau,3688d6666682917a9303c53f8ea16b60d4ea2b12,mapped,queued follow-ups,tests/queue.rs queued_messages_are_edited_and_removed and follow_ups_go_one_at_a_time_after_success. Mid-turn steering and file chips pending.
 apps/zgx/ui/tests/sidebar_activity.test.luau,16e27de1e440417e3ec882de64d240c14dd1438e,mapped,working shelf,working_chats_fold_but_keep_the_selected_one plus search and list tests. Approval state pending.
 apps/zgx/ui/tests/sidebar_archived.test.luau,d94b4ec3cf1efad33a7462d597bebe5c978d7c60,mapped,reversible archive,tests/sidebar.rs covers draft retention and restart. Open windows reload changes on restart.
 apps/zgx/ui/tests/sidebar_defaults.test.luau,7f5111138185a02e618f1c8d469c428a49cacf52,pending,,

@@ -811,7 +811,7 @@ fn composer(
                 let ready = controller
                     .model()
                     .conversation(id)
-                    .is_some_and(Conversation::can_send);
+                    .is_some_and(Conversation::can_submit);
                 if chrome.with_untracked(cx, |c| c.can_send != ready) {
                     chrome.update(cx, |c| c.can_send = ready);
                 }
@@ -819,6 +819,12 @@ fn composer(
         })
         .on_submit(move |cx, _| submit(cx));
     vstack((
+        super::queue::view(
+            app.clone(),
+            id,
+            move |rt| chrome.with(rt, |c| c.title.clone()),
+            move |rt| chrome.with(rt, |c| c.queue.clone()),
+        ),
         Noted {
             view: draft,
             node: field,
@@ -838,10 +844,21 @@ fn composer(
                         controller.interrupt_chat(id);
                     });
                 }),
-            accented(button("Send"), ui.scheme)
-                .label(named(chrome, |title| format!("Send to {title}")))
-                .disabled(bind(move |rt| !chrome.with(rt, |c| c.can_send)))
-                .on_click(move |cx, _| send(cx)),
+            accented(
+                button(bind(move |rt| {
+                    let queues = chrome.with(rt, |c| c.queues);
+                    if queues { "Queue" } else { "Send" }.to_owned()
+                })),
+                ui.scheme,
+            )
+            .label(bind(move |rt| {
+                chrome.with(rt, |c| {
+                    let action = if c.queues { "Queue for" } else { "Send to" };
+                    format!("{action} {}", c.title)
+                })
+            }))
+            .disabled(bind(move |rt| !chrome.with(rt, |c| c.can_send)))
+            .on_click(move |cx, _| send(cx)),
         ))
         .items_center()
         .gap(8.0),

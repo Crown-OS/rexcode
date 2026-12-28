@@ -182,3 +182,33 @@ fn a_damaged_file_is_kept_and_holds_closing_only_once() -> anyhow::Result<()> {
     assert_eq!(std::fs::read_to_string(file)?, "damaged");
     Ok(())
 }
+
+#[test]
+fn restored_follow_ups_wait_for_explicit_resume() -> anyhow::Result<()> {
+    let [a, b] = chats()?;
+    let directory = tempfile::tempdir()?;
+    let index = Index::new(directory.path().join("list.json"));
+    index.save(&[a, b])?;
+    std::fs::write(
+        directory.path().join("list.drafts"),
+        format!(r#"{{"{a}":{{"queued":["first","second"]}}}}"#),
+    )?;
+    let mut c = open(&index)?;
+    until(&mut c, |c| {
+        c.model()
+            .conversation(a)
+            .is_some_and(|chat| chat.title().is_some())
+    })?;
+    c.remove_queued(a, 1);
+    c.edit_queued(a, 2);
+    c.set_queued_edit(a, "revised");
+    c.save_queued(a);
+    assert!(c.flush_drafts());
+    drop(c);
+    let c = open(&index)?;
+    let q = c.model().conversation(a).context("chat")?.queue();
+    assert!(q.paused());
+    assert_eq!(q.items().len(), 1);
+    assert_eq!(q.items()[0].text, "revised");
+    Ok(())
+}

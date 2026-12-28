@@ -32,6 +32,8 @@ struct Draft {
     text: String,
     #[serde(default)]
     attached: Vec<Reference>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    queued: Vec<String>,
 }
 
 type Stored = BTreeMap<ConversationId, Draft>;
@@ -67,6 +69,12 @@ impl Drafts {
         };
         for (&id, draft) in &stored {
             model.recover_draft(id, &draft.text, &draft.attached);
+            if let Some(queue) = model.queue_mut(id) {
+                for text in draft.queued.iter().take(crate::queue::MAX_QUEUED_MESSAGES) {
+                    queue.push(text.clone());
+                }
+                queue.pause();
+            }
         }
         let (jobs, queue) = mpsc::channel();
         let (sender, results) = mpsc::channel();
@@ -86,20 +94,37 @@ impl Drafts {
 
     /// Queues the draft of `id` if it differs from the last one seen.
     pub(crate) fn note(&mut self, model: &Model, id: ConversationId) {
-        let current = model
-            .conversation(id)
-            .map(|chat| (chat.draft(), chat.attached()))
-            .filter(|(text, attached)| !text.is_empty() || !attached.is_empty());
-        let seen = self
-            .seen
-            .get(&id)
-            .map(|draft| (draft.text.as_str(), draft.attached.as_slice()));
-        if current == seen {
+        let current = model.conversation(id).filter(|chat| {
+            !chat.draft().is_empty()
+                || !chat.attached().is_empty()
+                || !chat.queue().items().is_empty()
+        });
+        let unchanged = match (current, self.seen.get(&id)) {
+            (None, None) => true,
+            (Some(chat), Some(saved)) => {
+                chat.draft() == saved.text
+                    && chat.attached() == saved.attached
+                    && chat
+                        .queue()
+                        .items()
+                        .iter()
+                        .map(|m| &m.text)
+                        .eq(saved.queued.iter())
+            }
+            _ => false,
+        };
+        if unchanged {
             return;
         }
-        let draft = current.map(|(text, attached)| Draft {
-            text: text.to_owned(),
-            attached: attached.to_vec(),
+        let draft = current.map(|chat| Draft {
+            text: chat.draft().to_owned(),
+            attached: chat.attached().to_vec(),
+            queued: chat
+                .queue()
+                .items()
+                .iter()
+                .map(|m| m.text.clone())
+                .collect(),
         });
         match &draft {
             Some(draft) => self.seen.insert(id, draft.clone()),

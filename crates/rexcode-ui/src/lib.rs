@@ -10,6 +10,7 @@ pub mod files;
 pub mod index;
 pub mod model;
 pub mod present;
+pub mod queue;
 pub mod tasks;
 pub mod terminal;
 pub mod ui;

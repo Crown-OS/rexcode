@@ -9,6 +9,7 @@ use rexcode_protocol::{
     MessageId, Outcome, PROTOCOL_VERSION, Replay, Request, Response,
 };
 
+use crate::queue::{Queue, QueuedMessage};
 use crate::worker::{Job, Update};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -68,6 +69,8 @@ struct Pending {
     error: Option<String>,
     /// What a message was made from, to clear it from the composer.
     sent: Option<Sent>,
+    /// The queued message being sent, to put back if it is given up on.
+    queued: Option<QueuedMessage>,
 }
 
 #[derive(Debug)]
@@ -162,6 +165,7 @@ pub struct Conversation {
     /// When the daemon last answered a subscription with history.
     answered: Option<std::time::Instant>,
     watched: bool,
+    queue: Queue,
 }
 
 /// Answers closer together than this mean the chat was followed in between.
@@ -181,7 +185,13 @@ impl Conversation {
             sync_error: None,
             answered: None,
             watched: false,
+            queue: Queue::default(),
         }
+    }
+
+    /// Follow-ups waiting for the running turn.
+    pub fn queue(&self) -> &Queue {
+        &self.queue
     }
 
     /// The sequence of the last event applied.
@@ -286,7 +296,30 @@ impl Conversation {
         self.title().is_some()
             && self.pending.is_none()
             && self.running.is_empty()
+            && !self.queue.holds()
             && !self.draft.trim().is_empty()
+    }
+
+    /// Whether sending now would add to the queue instead.
+    pub fn queues(&self) -> bool {
+        // A draft still being sent must not be queued as well.
+        let free = self
+            .pending
+            .as_ref()
+            .is_none_or(|p| p.error.is_none() && p.sent.is_none());
+        free && (!self.running.is_empty() || self.queue.holds())
+    }
+
+    pub fn can_queue(&self) -> bool {
+        self.title().is_some()
+            && self.queues()
+            && !self.queue.full()
+            && !self.draft.trim().is_empty()
+    }
+
+    /// Whether the draft can be sent or queued.
+    pub fn can_submit(&self) -> bool {
+        self.can_send() || self.can_queue()
     }
 
     pub(crate) fn turn_outcome(&self, turn: CommandId) -> Option<&Outcome> {
@@ -354,7 +387,27 @@ impl Conversation {
                 (events, snapshot.state.messages().len())
             }
         };
+        // A snapshot reports no events for what it already covers.
+        if matches!(replay, Replay::Snapshot { .. })
+            && let Some(command) = self.queue.awaiting()
+            && let Some(record) = self.state.command(command)
+        {
+            let outcome = record.outcome.clone();
+            self.queue_turn_started(command);
+            if let Some(outcome) = outcome {
+                self.queue.turn_ended(command, &outcome);
+            }
+        }
         self.observe(events, shown);
+    }
+
+    fn queue_turn_started(&mut self, command: CommandId) {
+        // The daemon has it, so it must not return to the queue.
+        if self.queue.turn_started(command)
+            && let Some(pending) = &mut self.pending
+        {
+            pending.queued = None;
+        }
     }
 
     /// Tracks turns and their outcomes from newly applied events. `shown` is the
@@ -387,6 +440,7 @@ impl Conversation {
                             observed: std::time::Instant::now(),
                         },
                     );
+                    self.queue_turn_started(*command_id);
                 }
                 Event::MessageAppended { message_id, .. } => {
                     for turn in self.running.values_mut() {
@@ -398,6 +452,9 @@ impl Conversation {
                     outcome,
                 } => {
                     let turn = self.running.remove(command_id);
+                    if turn.is_some() || self.queue.awaiting() == Some(*command_id) {
+                        self.queue.turn_ended(*command_id, outcome);
+                    }
                     // A definite outcome may replace an unresolved one.
                     let earlier = self.notices.iter().position(|n| n.command == *command_id);
                     let earlier = earlier.map(|index| self.notices.remove(index));
@@ -429,6 +486,7 @@ impl Conversation {
             request: request.clone(),
             error: None,
             sent,
+            queued: None,
         });
         Job::Submit {
             conversation: self.state.conversation(),
@@ -445,6 +503,9 @@ impl Conversation {
         if let Some(error) = error {
             if let Some(pending) = &mut self.pending {
                 pending.error = Some(error);
+                if pending.queued.is_some() {
+                    self.queue.pause();
+                }
             }
             return;
         }
@@ -728,6 +789,8 @@ impl Model {
             .context("chat is no longer available")?;
         ensure!(conversation.pending.is_none(), "a command is still pending");
         let target = conversation.running_turn().context("no turn is running")?;
+        // Stopping the assistant also stops what would follow.
+        conversation.queue.pause();
         let request = Request::Submit(CommandEnvelope {
             version: PROTOCOL_VERSION,
             id: command,
@@ -735,6 +798,90 @@ impl Model {
             command: Command::Interrupt { target },
         });
         Ok(conversation.submit(request, None))
+    }
+
+    /// Moves the draft of a chat to its queue. Returns whether it was queued.
+    /// As with [`Model::send_to`], side panes leave attached chats behind.
+    pub fn enqueue(&mut self, id: ConversationId, with_attached: bool) -> bool {
+        let Some(chat) = self.conversations.get_mut(&id).filter(|c| c.can_queue()) else {
+            return false;
+        };
+        let attached = if with_attached {
+            std::mem::take(&mut chat.attached)
+        } else {
+            Vec::new()
+        };
+        chat.queue.push(compose_message(&chat.draft, &attached));
+        chat.draft.clear();
+        true
+    }
+
+    pub fn queue_mut(&mut self, id: ConversationId) -> Option<&mut Queue> {
+        self.conversations.get_mut(&id).map(|chat| &mut chat.queue)
+    }
+
+    /// Edits the body of a queued message. Its attached chats stay with it.
+    pub fn edit_queued(&mut self, id: ConversationId, message: u64) {
+        if let Some(queue) = self.queue_mut(id)
+            && let Some(item) = queue.items().iter().find(|item| item.id == message)
+        {
+            let body = split_message(&item.text).0.to_owned();
+            queue.begin_edit(message, body);
+        }
+    }
+
+    pub fn save_queued(&mut self, id: ConversationId) {
+        if let Some(queue) = self.queue_mut(id) {
+            queue.save_edit(|old, body| compose_message(body, &split_message(old).1));
+        }
+    }
+
+    /// Lets a paused queue go on.
+    pub fn resume_queue(&mut self, id: ConversationId) {
+        if let Some(chat) = self.conversations.get_mut(&id)
+            && chat.pending.is_none()
+        {
+            let idle = chat.running.is_empty() && chat.queue.awaiting().is_none();
+            chat.queue.resume(idle);
+        }
+    }
+
+    /// The chats whose next queued message can go now.
+    pub fn deliverable(&self) -> Vec<ConversationId> {
+        self.conversations
+            .iter()
+            .filter(|(_, c)| {
+                c.queue.due().is_some()
+                    && c.pending.is_none()
+                    && c.running.is_empty()
+                    && c.loaded
+                    && c.sync_error.is_none()
+            })
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// Sends the next queued message of a [`Model::deliverable`] chat.
+    pub fn deliver(&mut self, id: ConversationId, command: CommandId) -> anyhow::Result<Job> {
+        ensure!(self.deliverable().contains(&id), "no queued message is due");
+        let chat = self
+            .conversations
+            .get_mut(&id)
+            .context("chat is no longer available")?;
+        let message = chat.queue.take(command).context("nothing is queued")?;
+        match request::send_message(command, id, message.text.clone()) {
+            Ok(request) => {
+                let job = chat.submit(request, None);
+                if let Some(pending) = &mut chat.pending {
+                    pending.queued = Some(message);
+                }
+                Ok(job)
+            }
+            Err(error) => {
+                chat.queue.restore(message);
+                Err(error)
+            }
+        }
     }
 
     /// Resends the failed submission of the selected chat.
@@ -760,6 +907,13 @@ impl Model {
     }
 
     pub fn discard_chat(&mut self, id: ConversationId) {
+        if let Some(chat) = self.conversations.get_mut(&id)
+            && let Some(pending) = &mut chat.pending
+            && pending.error.is_some()
+            && let Some(message) = pending.queued.take()
+        {
+            chat.queue.restore(message);
+        }
         if let Some(conversation) = self.conversations.get_mut(&id)
             && let Some(pending) = conversation.pending.take_if(|p| p.error.is_some())
             && matches!(
@@ -795,7 +949,8 @@ impl Model {
                     && (selected == Some(**id)
                         || beside.contains(id)
                         || !c.loaded
-                        || !c.running.is_empty())
+                        || !c.running.is_empty()
+                        || c.queue.awaiting().is_some())
             })
             .map(|(id, conversation)| {
                 conversation.polling = true;
