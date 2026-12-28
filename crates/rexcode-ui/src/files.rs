@@ -716,7 +716,7 @@ impl Files {
         };
         // A conflict cancels the pending save: the file being put back later
         // must not make an old edit write itself.
-        if self.conflict.is_some() || !self.dirty() {
+        if self.conflict.is_some() || (!self.saving && !self.dirty()) {
             self.typed = None;
             return false;
         }
@@ -987,4 +987,20 @@ fn modified(path: &str) -> String {
 
 fn removed(path: &str) -> String {
     format!("{path} was removed from disk. Your edits are not saved.")
+}
+
+#[cfg(test)]
+mod autosave_tests {
+    use super::*;
+    #[test]
+    fn undo_during_save_keeps_the_next_deadline() {
+        let mut files = Files::new(".");
+        files.saving = true;
+        files.typed = Some(Instant::now());
+        assert!(!files.save_when_idle());
+        assert!(files.typed.is_some());
+        files.saving = false;
+        assert!(!files.save_when_idle());
+        assert!(files.typed.is_none());
+    }
 }
