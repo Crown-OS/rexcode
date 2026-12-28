@@ -2,6 +2,7 @@
 
 mod changes;
 mod filter;
+mod github;
 mod panes;
 
 use crownui::prelude::*;

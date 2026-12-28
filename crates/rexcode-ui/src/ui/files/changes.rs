@@ -105,10 +105,13 @@ pub(super) fn view(app: App) -> impl View {
             diff_note: cx.signal("Select a change to see its diff.".to_owned()),
         };
         let browsing = cx.signal(false);
+        // Whether the GitHub board is shown.
+        let hosted = cx.signal(false);
         let branches_app = app.clone();
         let branches_root = root.clone();
+        let github_app = app.clone();
         vstack((
-            hstack(
+            hstack((
                 button(bind(move |rt| {
                     if browsing.get(rt) {
                         "Hide Branches".to_owned()
@@ -117,8 +120,24 @@ pub(super) fn view(app: App) -> impl View {
                     }
                 }))
                 .bg(tone(ui.scheme, |p| p.raised))
-                .on_click(move |cx, _| browsing.update(cx, |b| *b = !*b)),
-            ),
+                .on_click(move |cx, _| {
+                    hosted.set(cx, false);
+                    browsing.update(cx, |b| *b = !*b);
+                }),
+                button(bind(move |rt| {
+                    if hosted.get(rt) {
+                        "Hide GitHub".to_owned()
+                    } else {
+                        "Show GitHub".to_owned()
+                    }
+                }))
+                .bg(tone(ui.scheme, |p| p.raised))
+                .on_click(move |cx, _| {
+                    browsing.set(cx, false);
+                    hosted.update(cx, |h| *h = !*h);
+                }),
+            ))
+            .gap(8.0),
             // Mounted only while shown, so that refs are not read otherwise.
             keyed(
                 move |rt| browsing.get(rt),
@@ -133,6 +152,20 @@ pub(super) fn view(app: App) -> impl View {
             .flex_1()
             .min_h(0.0)
             .hidden(bind(move |rt| !browsing.get(rt))),
+            // The board and its loader only exist while requested.
+            keyed(
+                move |rt| hosted.get(rt),
+                move |_, active| {
+                    if active {
+                        super::github::view(github_app.clone()).boxed()
+                    } else {
+                        vstack(()).display_none().boxed()
+                    }
+                },
+            )
+            .flex_1()
+            .min_h(0.0)
+            .hidden(bind(move |rt| !hosted.get(rt))),
             // Kept mounted, so that the open diff survives a look at branches.
             hstack((
                 list(app.clone(), local),
@@ -146,7 +179,7 @@ pub(super) fn view(app: App) -> impl View {
             .min_w(0.0)
             .min_h(0.0)
             .overflow_hidden()
-            .hidden(bind(move |rt| browsing.get(rt))),
+            .hidden(bind(move |rt| browsing.get(rt) || hosted.get(rt))),
         ))
         .items_stretch()
         .gap(8.0)

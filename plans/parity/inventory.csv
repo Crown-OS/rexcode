@@ -30,9 +30,9 @@ apps/zgx/ui/git_changes_scroll_fixture.luau,8981f3703d6bf3e54a7ec22cf469bcabf34f
 apps/zgx/ui/git_diff_fixture.luau,530bcf8d41a976712c590f6e51e47a761e5a8e7e,mapped,unified diff,lists_git_changes_and_shows_a_diff exercises literal added lines before and after refresh. Paired captures pending.
 apps/zgx/ui/git_fixture.luau,c968f34c058104ccf4955d0fe0861b2e094633d8,mapped,working tree,lists_both_sides_of_the_project_staged_first covers staged and unstaged paths. Other Git operations remain in CLI.
 apps/zgx/ui/git_pages_fixture.luau,f8379c7dba6dd6101d5f8de9bd95a4509f8c8d5a,pending,,
-apps/zgx/ui/github_board_fixture.luau,ac28c378d90d12968ddb0340340268f0990e3bd1,pending,,
+apps/zgx/ui/github_board_fixture.luau,ac28c378d90d12968ddb0340340268f0990e3bd1,mapped,issues and pull requests,ui/files/github.rs reads_a_pull_request and keeps_the_last_list_after_a_failure. Read-only and explicitly refreshed.
 apps/zgx/ui/github_capture_fixture.luau,3ab3b43a207b33be4ff7dd56e0ccea9d7d6f7a99,pending,,
-apps/zgx/ui/github_fixture.luau,086e70db13ff1050793e3cc1fe3a579d9c688954,pending,,
+apps/zgx/ui/github_fixture.luau,086e70db13ff1050793e3cc1fe3a579d9c688954,mapped,project GitHub data,ui/files/github.rs bounds_the_list_and_refuses_other_output and stops_a_command_that_is_slow_or_prints_too_much. Live verification pending.
 apps/zgx/ui/github_viewer_fixture.luau,40dad20b9e3dc633322a889db6e97ce872ae2f86,pending,,
 apps/zgx/ui/hit_cover_fixture.luau,07452b9510b561fc1b1d6cdd472e738a2fd7c305,pending,,
 apps/zgx/ui/hit_fixture.luau,6c8b97851e1210439c4184c77b7f5f55bdea9f14,pending,,
