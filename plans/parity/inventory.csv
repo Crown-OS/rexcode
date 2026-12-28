@@ -165,7 +165,7 @@ apps/zgx/ui/tests/fit.test.luau,6bc2db61dc47bf04b344bd4a0cfc44d5b7ff0892,pending
 apps/zgx/ui/tests/focus_composer.test.luau,a97b2d0f73cfd8646e22438f82960709192d2c69,mapped,Ctrl+L,ctrl_l_and_blank_room_focus_the_composer_but_its_buttons_do_not covers the shortcut. Physical input pending.
 apps/zgx/ui/tests/forward_in_place.test.luau,2c59a8b7df215a93e2e358fc2699acf4aa373337,pending,,
 apps/zgx/ui/tests/git_changes_scroll.test.luau,95131c9d57641d428174e91e45fd365407b79cc3,mapped,horizontal range,empty_files_drop_horizontal_overflow and shared Shift-wheel panning. Wrap and physical input pending.
-apps/zgx/ui/tests/git_diff.test.luau,b20203fcd669ada1d1ab6bfba32f7ad26c449a4b,mapped,hunk labels,numbers_hunk_lines_and_separates_the_context covers hunk headers. pairs_removed_with_added_lines_side_by_side covers split view. Language highlighting pending.
+apps/zgx/ui/tests/git_diff.test.luau,b20203fcd669ada1d1ab6bfba32f7ad26c449a4b,mapped,hunk labels,numbers_hunk_lines_and_separates_the_context covers hunk headers. pairs_removed_with_added_lines_side_by_side covers split view. colours_code_by_the_files_language covers bounded lexical highlighting.
 apps/zgx/ui/tests/git_pages.test.luau,f10c36aaff0728e14349879b66693e241d505c1d,pending,,
 apps/zgx/ui/tests/glass_tint.test.luau,0379b40155e07ae2fa8e2099f7ad41520dca3528,pending,,
 apps/zgx/ui/tests/hover_lane.test.luau,6499997e368e02280a9cbf7ad7cf9b2e2839bee3,pending,,

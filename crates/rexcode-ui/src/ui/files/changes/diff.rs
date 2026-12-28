@@ -3,8 +3,13 @@
 //!
 //! Rows have one height, so that only those in view are mounted and a hunk can
 //! be scrolled to exactly. One horizontal offset applies to every mounted row.
+//!
+//! Code is coloured by a small lexer. The state each line starts in is found
+//! once per diff and layout; only mounted rows are split into coloured runs.
 
 use crate::ui::theme::typography::{code_font, sized};
+use std::ops::Range;
+use std::path::Path;
 use std::sync::Arc;
 
 use crownui::prelude::*;
@@ -14,6 +19,8 @@ use super::{Item, Line, LineKind, Local, line_color, request};
 use crate::ui::{App, table};
 
 const ROW_HEIGHT: f32 = 20.0;
+/// The most coloured runs, and so text nodes, in one line of code.
+const MAX_SPANS: usize = 48;
 
 /// One displayed row.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,6 +29,379 @@ enum Row {
     Full(Line),
     /// The old and new sides of a side by side diff.
     Pair(Option<Line>, Option<Line>),
+}
+
+#[derive(Debug)]
+struct Language {
+    extensions: &'static str,
+    keywords: &'static str,
+    line_comment: &'static str,
+    block_comment: Option<(&'static str, &'static str)>,
+    quotes: &'static str,
+    /// Quotes whose strings may run over several lines.
+    multiline: &'static str,
+    /// Shell and configuration files: `#` and quotes only open something at
+    /// the start of a word, and capitals and calls mean nothing.
+    words: bool,
+}
+
+const C_BLOCK: Option<(&str, &str)> = Some(("/*", "*/"));
+
+static LANGUAGES: [Language; 8] = [
+    Language {
+        extensions: "rs",
+        keywords: "as async await break const continue crate dyn else enum extern false fn for if \
+                   impl in let loop match mod move mut pub ref return self Self static struct super \
+                   trait true type unsafe use where while",
+        line_comment: "//",
+        block_comment: C_BLOCK,
+        quotes: "\"",
+        multiline: "\"",
+        words: false,
+    },
+    Language {
+        extensions: "js jsx mjs cjs ts tsx mts cts",
+        keywords: "as async await break case catch class const continue default delete do else enum \
+                   export extends false finally for from function if import in instanceof interface \
+                   let new null of return static super switch this throw true try type typeof \
+                   undefined var void while yield",
+        line_comment: "//",
+        block_comment: C_BLOCK,
+        quotes: "\"'`",
+        multiline: "`",
+        words: false,
+    },
+    Language {
+        extensions: "py pyi",
+        keywords: "and as assert async await break class continue def del elif else except False \
+                   finally for from global if import in is lambda None nonlocal not or pass raise \
+                   return True try while with yield",
+        line_comment: "#",
+        block_comment: None,
+        quotes: "\"'",
+        multiline: "",
+        words: false,
+    },
+    Language {
+        extensions: "go",
+        keywords: "break case chan const continue default defer else fallthrough false for func go \
+                   goto if import interface map nil package range return select struct switch true \
+                   type var",
+        line_comment: "//",
+        block_comment: C_BLOCK,
+        quotes: "\"'`",
+        multiline: "`",
+        words: false,
+    },
+    Language {
+        extensions: "c h cc cpp cxx hpp java",
+        keywords: "auto bool break case catch char class const continue default delete do double \
+                   else enum extends extern false final float for if implements import inline int \
+                   interface long namespace new null nullptr private protected public return short \
+                   signed sizeof static struct switch template this throw true try typedef union \
+                   unsigned using virtual void volatile while",
+        line_comment: "//",
+        block_comment: C_BLOCK,
+        quotes: "\"'",
+        multiline: "",
+        words: false,
+    },
+    Language {
+        extensions: "sh bash zsh",
+        keywords: "case do done elif else esac export fi for function if in local return then until \
+                   while",
+        line_comment: "#",
+        block_comment: None,
+        quotes: "\"'",
+        multiline: "\"'",
+        words: true,
+    },
+    Language {
+        extensions: "toml yaml yml",
+        keywords: "true false null",
+        line_comment: "#",
+        block_comment: None,
+        quotes: "\"'",
+        multiline: "",
+        words: true,
+    },
+    Language {
+        extensions: "json",
+        keywords: "true false null",
+        line_comment: "",
+        block_comment: None,
+        quotes: "\"",
+        multiline: "",
+        words: false,
+    },
+];
+
+fn language(path: &Path) -> Option<&'static Language> {
+    let extension = path.extension()?.to_str()?;
+    LANGUAGES.iter().find(|language| {
+        language
+            .extensions
+            .split(' ')
+            .any(|known| known.eq_ignore_ascii_case(extension))
+    })
+}
+
+/// What a line starts or ends inside.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum State {
+    #[default]
+    Code,
+    Comment,
+    Text(u8),
+    /// A Python string in three quotes.
+    Triple(u8),
+    /// A Rust raw string closed by a quote and this many `#`.
+    Raw(u8),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Class {
+    Plain,
+    Keyword,
+    Type,
+    Function,
+    Number,
+    Text,
+    Comment,
+}
+
+/// The end of the string opened before `from`, if it closes on this line.
+fn closing(line: &[u8], from: usize, close: &[u8], escapes: bool) -> Option<usize> {
+    let mut at = from;
+    while at < line.len() {
+        if escapes && line[at] == b'\\' {
+            at += 2;
+        } else if line[at..].starts_with(close) {
+            return Some(at + close.len());
+        } else {
+            at += 1;
+        }
+    }
+    None
+}
+
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || !byte.is_ascii()
+}
+
+/// Reports the coloured tokens of `line`, and returns the state it ends in.
+/// Every reported range starts and ends on a character boundary.
+fn lex(
+    language: &Language,
+    mut state: State,
+    line: &str,
+    mut emit: impl FnMut(Range<usize>, Class),
+) -> State {
+    let bytes = line.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        let start = at;
+        let rest = &bytes[at..];
+        let byte = rest[0];
+        let boundary = start == 0 || bytes[start - 1].is_ascii_whitespace();
+        // What the token opens, and where its content begins.
+        if state == State::Code {
+            if !language.line_comment.is_empty()
+                && rest.starts_with(language.line_comment.as_bytes())
+                && (!language.words || boundary)
+            {
+                emit(start..bytes.len(), Class::Comment);
+                break;
+            }
+            if let Some((open, _)) = language.block_comment
+                && rest.starts_with(open.as_bytes())
+            {
+                state = State::Comment;
+                at += open.len();
+            } else if language.extensions.starts_with("py")
+                && (rest.starts_with(b"\"\"\"") || rest.starts_with(b"'''"))
+            {
+                state = State::Triple(byte);
+                at += 3;
+            } else if language.quotes.as_bytes().contains(&byte)
+                && !(language.words && start > 0 && is_word(bytes[start - 1]))
+            {
+                state = State::Text(byte);
+                at += 1;
+            } else if language.extensions == "rs" && byte == b'\'' {
+                // A character, unless it is a lifetime.
+                let mut chars = line[at + 1..].chars();
+                let escaped = chars.next() == Some('\\');
+                if (escaped || chars.next() == Some('\''))
+                    && let Some(end) = closing(bytes, at + 1, b"'", true)
+                {
+                    emit(start..end, Class::Text);
+                    at = end;
+                } else {
+                    at += 1;
+                }
+                continue;
+            } else if is_word(byte) {
+                let number = byte.is_ascii_digit();
+                at += 1;
+                while at < bytes.len()
+                    && (is_word(bytes[at])
+                        || number
+                            && bytes[at] == b'.'
+                            && bytes.get(at + 1).is_some_and(u8::is_ascii_digit))
+                {
+                    at += 1;
+                }
+                let word = &line[start..at];
+                let hashes = bytes[at..].iter().take_while(|b| **b == b'#').count();
+                if language.extensions == "rs"
+                    && matches!(word, "r" | "br" | "cr")
+                    && bytes.get(at + hashes) == Some(&b'"')
+                {
+                    state = State::Raw(u8::try_from(hashes).unwrap_or(u8::MAX));
+                    at += hashes + 1;
+                } else {
+                    let class = if number {
+                        Class::Number
+                    } else if language.keywords.split(' ').any(|keyword| keyword == word) {
+                        Class::Keyword
+                    } else if language.words {
+                        Class::Plain
+                    } else if byte.is_ascii_uppercase() {
+                        Class::Type
+                    } else if bytes.get(at) == Some(&b'(') {
+                        Class::Function
+                    } else {
+                        Class::Plain
+                    };
+                    if class != Class::Plain {
+                        emit(start..at, class);
+                    }
+                    continue;
+                }
+            } else {
+                at += 1;
+                continue;
+            }
+        }
+        // Inside a comment or string, from `at`.
+        let (end, class) = match state {
+            State::Code => continue,
+            State::Comment => {
+                let close = language.block_comment.map_or("*/", |(_, close)| close);
+                (closing(bytes, at, close.as_bytes(), false), Class::Comment)
+            }
+            State::Text(quote) => {
+                let literal = quote == b'`' && language.extensions == "go"
+                    || quote == b'\'' && language.words;
+                (closing(bytes, at, &[quote], !literal), Class::Text)
+            }
+            State::Triple(quote) => (closing(bytes, at, &[quote; 3], true), Class::Text),
+            State::Raw(hashes) => {
+                let mut close = vec![b'#'; usize::from(hashes) + 1];
+                close[0] = b'"';
+                (closing(bytes, at, &close, false), Class::Text)
+            }
+        };
+        at = end.unwrap_or(bytes.len());
+        emit(start..at, class);
+        if end.is_some() {
+            state = State::Code;
+        }
+    }
+    match state {
+        State::Text(quote) if !language.multiline.as_bytes().contains(&quote) => State::Code,
+        state => state,
+    }
+}
+
+/// The runs covering all of `text`, a diff line with its one column prefix.
+/// Runs do not end in whitespace, which text layout may not measure; it starts
+/// the following run instead.
+fn spans(language: &Language, state: State, text: &str) -> Vec<(Range<usize>, Class)> {
+    fn push(runs: &mut Vec<(Range<usize>, Class)>, text: &str, end: usize, class: Class) {
+        let done = runs.last().map_or(0, |run| run.0.end);
+        if end <= done {
+            return;
+        }
+        let end = done + text[done..end].trim_end().len();
+        if end == done {
+            return;
+        }
+        let room = runs.len() + 1 < MAX_SPANS;
+        match runs.last_mut() {
+            Some(last) if last.1 == class => last.0.end = end,
+            _ if room => runs.push((done..end, class)),
+            // Full: the rest of the line is added as one plain run.
+            _ => {}
+        }
+    }
+    let prefix = text.chars().next().map_or(0, char::len_utf8);
+    let mut runs = Vec::new();
+    lex(language, state, &text[prefix..], |range, class| {
+        if runs.len() + 1 < MAX_SPANS {
+            push(&mut runs, text, prefix + range.start, Class::Plain);
+            push(&mut runs, text, prefix + range.end, class);
+        }
+    });
+    let done = runs.last().map_or(0, |run| run.0.end);
+    if done < text.len() {
+        runs.push((done..text.len(), Class::Plain));
+    }
+    runs
+}
+
+/// Whether `line` is code from one side or both. Headers, notes and combined
+/// diffs, which have no line numbers, are not.
+fn is_code(line: &Line) -> bool {
+    line.old.is_some() || line.new.is_some()
+}
+
+/// The states each row's old and new code start in. A hunk is taken to start
+/// outside any comment or string, as what precedes it is not in the patch.
+fn states(rows: &[Row], language: Option<&Language>) -> Vec<[State; 2]> {
+    let Some(language) = language else {
+        return Vec::new();
+    };
+    let mut running = [State::Code; 2];
+    let advance = |state: State, line: &Line| {
+        let prefix = line.text.chars().next().map_or(0, char::len_utf8);
+        lex(language, state, &line.text[prefix..], |_, _| {})
+    };
+    rows.iter()
+        .map(|row| {
+            let mut start = running;
+            match row {
+                Row::Full(line) if is_code(line) => {
+                    // An unchanged line shows the new side's state.
+                    if line.new.is_none() {
+                        start = [running[0]; 2];
+                    } else {
+                        start = [running[1]; 2];
+                    }
+                    if line.old.is_some() {
+                        running[0] = advance(running[0], line);
+                    }
+                    if line.new.is_some() {
+                        running[1] = advance(running[1], line);
+                    }
+                }
+                Row::Full(line) => {
+                    if matches!(line.kind, LineKind::Hunk | LineKind::File) {
+                        running = [State::Code; 2];
+                    }
+                }
+                Row::Pair(old, new) => {
+                    for (side, line) in [old, new].into_iter().enumerate() {
+                        if let Some(line) = line.as_ref().filter(|line| is_code(line)) {
+                            running[side] = advance(running[side], line);
+                        }
+                    }
+                }
+            }
+            start
+        })
+        .collect()
 }
 
 /// The hunk last scrolled to, and where that left the scroll position. Near the
@@ -173,6 +553,9 @@ fn content_width(lines: &[Line], split: bool) -> f32 {
 struct Pane {
     totals: Signal<(usize, usize)>,
     rows: Signal<Vec<Row>>,
+    language: Signal<Option<&'static Language>>,
+    /// Parallel to `rows`; empty for an unknown language.
+    states: Signal<Vec<[State; 2]>>,
     count: Signal<usize>,
     revision: Signal<u64>,
     hunks: Signal<Vec<usize>>,
@@ -189,6 +572,8 @@ pub(super) fn view(app: App, local: Local) -> impl View {
         let pane = Pane {
             totals: cx.signal((0, 0)),
             rows: cx.signal(Vec::new()),
+            language: cx.signal(None),
+            states: cx.signal(Vec::new()),
             count: cx.signal(0),
             revision: cx.signal(0),
             hunks: cx.signal(Vec::new()),
@@ -205,6 +590,12 @@ pub(super) fn view(app: App, local: Local) -> impl View {
                     content_width(lines, split),
                 )
             });
+            // The lines are cleared whenever another change is chosen.
+            let known = local.wanted.with_untracked(rt, |(_, item)| {
+                item.as_ref().and_then(|item| language(&item.path))
+            });
+            pane.language.set(rt, known);
+            pane.states.set(rt, states(&rows, known));
             pane.totals.set(rt, totals);
             width.set(rt, extent);
             horizontal.offset().set(rt, Vector::ZERO);
@@ -215,24 +606,32 @@ pub(super) fn view(app: App, local: Local) -> impl View {
             pane.jump.set(rt, None);
             pane.handle.offset().set(rt, Vector::ZERO);
         });
-        let list = lazy_list(
-            pane.count,
-            pane.revision,
-            ROW_HEIGHT,
-            move |cx, index| match pane
+        let list = lazy_list(pane.count, pane.revision, ROW_HEIGHT, move |cx, index| {
+            let known = pane.language.with_untracked(cx, |language| *language);
+            let start = pane
+                .states
+                .with_untracked(cx, |states| states.get(index).copied())
+                .unwrap_or_default();
+            match pane
                 .rows
                 .with_untracked(cx, |rows| rows.get(index).cloned())
             {
-                Some(Row::Full(line)) => full_row(ui.scheme, line).boxed(),
-                Some(Row::Pair(old, new)) => {
-                    hstack((half(ui.scheme, old, false), half(ui.scheme, new, true)))
-                        .items_stretch()
-                        .gap(2.0)
-                        .boxed()
+                Some(Row::Full(line)) => {
+                    let hunk = pane
+                        .hunks
+                        .with_untracked(cx, |hunks| hunks.binary_search(&index).ok());
+                    full_row(ui.scheme, line, hunk, known, start[0]).boxed()
                 }
+                Some(Row::Pair(old, new)) => hstack((
+                    half(ui.scheme, old, false, known, start[0]),
+                    half(ui.scheme, new, true, known, start[1]),
+                ))
+                .items_stretch()
+                .gap(2.0)
+                .boxed(),
                 None => vstack(()).boxed(),
-            },
-        )
+            }
+        })
         .scroll_handle(pane.handle)
         .min_w(bind(move |rt| width.get(rt)))
         .flex_1()
@@ -306,14 +705,25 @@ fn summary(rt: &mut Runtime, local: Local, pane: Pane) -> String {
     let hunk = pane.hunks.with(rt, |hunks| {
         (!hunks.is_empty()).then(|| {
             let at = current(hunks, jump, offset);
-            format!("Hunk {} of {}", at + 1, hunks.len())
+            (at, hunks.len(), hunks.get(at).copied())
         })
     });
-    parts.extend(hunk);
+    if let Some((at, total, row)) = hunk {
+        let mut label = format!("Hunk {} of {total}", at + 1);
+        pane.rows.with(rt, |rows| {
+            if let Some(Row::Full(line)) = row.and_then(|row| rows.get(row))
+                && !line.context.is_empty()
+            {
+                label = format!("{label}: {}", line.context);
+            }
+        });
+        parts.push(label);
+    }
     let (added, removed) = pane.totals.get(rt);
     if pane.count.get(rt) != 0 {
         // Counted from the lines shown, which the note says if cut short.
-        parts.push(format!("+{added} −{removed}"));
+        // Ahead of the hunk, whose long context may be cut off.
+        parts.insert(parts.len().min(1), format!("+{added} −{removed}"));
     }
     parts.join(" · ")
 }
@@ -362,13 +772,42 @@ fn hunk_button(scheme: Signal<Look>, pane: Pane, label: &'static str, forward: b
         })
 }
 
-fn code(scheme: Signal<Look>, content: Arc<str>) -> impl View {
-    text(content.to_string())
-        .modifier(code_font())
-        .text_size(sized(12.0))
-        .text_color(tone(scheme, |p| p.text))
-        .truncate()
-        .min_w(0.0)
+fn syntax_color(look: Look, class: Class) -> Color {
+    let dark = look.scheme == ColorScheme::Dark;
+    let pick = |on_dark, on_light| rgb(if dark { on_dark } else { on_light });
+    match class {
+        Class::Plain => theme::palette(look).text,
+        Class::Comment => theme::palette(look).muted,
+        Class::Keyword => pick(0xc792ea, 0x8839ac),
+        Class::Type => pick(0xffcb6b, 0x8a5a00),
+        Class::Function => pick(0x82aaff, 0x2457c5),
+        Class::Number => pick(0xf78c6c, 0xa8441b),
+        Class::Text => pick(0xa5d68a, 0x2e6f1e),
+    }
+}
+
+/// One line of code as a run of text per colour.
+fn code(
+    scheme: Signal<Look>,
+    content: Arc<str>,
+    language: Option<&Language>,
+    state: State,
+) -> impl View {
+    let runs = match language {
+        Some(language) => spans(language, state, &content),
+        None => vec![(0..content.len(), Class::Plain)],
+    };
+    let runs: Vec<_> = runs
+        .into_iter()
+        .map(|(range, class)| {
+            text(content[range].to_owned())
+                .modifier(code_font())
+                .text_size(sized(12.0))
+                .text_color(bind(move |rt| syntax_color(scheme.get(rt), class)))
+                .shrink(0.0)
+        })
+        .collect();
+    hstack(runs).min_w(0.0).overflow_hidden()
 }
 
 fn number(scheme: Signal<Look>, shown: String) -> impl View {
@@ -383,12 +822,27 @@ fn digits(n: Option<u32>) -> String {
     n.map_or_else(String::new, |n| n.to_string())
 }
 
-fn full_row(scheme: Signal<Look>, line: Line) -> impl View {
+/// Both line numbers, or on a hunk header its place among the hunks.
+fn gutter(line: &Line, hunk: Option<usize>) -> String {
+    match hunk {
+        Some(hunk) => format!("{:>11}", format!("Hunk {}", hunk + 1)),
+        None => format!("{:>5} {:>5}", digits(line.old), digits(line.new)),
+    }
+}
+
+fn full_row(
+    scheme: Signal<Look>,
+    line: Line,
+    hunk: Option<usize>,
+    language: Option<&Language>,
+    state: State,
+) -> impl View {
     let kind = line.kind;
-    let numbers = format!("{:>5} {:>5}", digits(line.old), digits(line.new));
+    let numbers = gutter(&line, hunk);
+    let language = language.filter(|_| is_code(&line));
     hstack((
         number(scheme, numbers),
-        code(scheme, line.text),
+        code(scheme, line.text, language, state),
         text(line.context.to_string())
             .modifier(code_font())
             .text_size(sized(12.0))
@@ -404,15 +858,22 @@ fn full_row(scheme: Signal<Look>, line: Line) -> impl View {
 }
 
 /// One side of a pair; blank where the other side has no counterpart.
-fn half(scheme: Signal<Look>, line: Option<Line>, new: bool) -> impl View {
+fn half(
+    scheme: Signal<Look>,
+    line: Option<Line>,
+    new: bool,
+    language: Option<&Language>,
+    state: State,
+) -> impl View {
     let kind = line.as_ref().map(|l| l.kind);
+    let language = language.filter(|_| line.as_ref().is_some_and(is_code));
     let (shown, content) = line.map_or_else(
         || (None, Arc::from("")),
         |l| (if new { l.new } else { l.old }, l.text),
     );
     hstack((
         number(scheme, format!("{:>5}", digits(shown))),
-        code(scheme, content),
+        code(scheme, content, language, state),
     ))
     .items_center()
     .gap(8.0)
@@ -434,6 +895,105 @@ fn half(scheme: Signal<Look>, line: Option<Line>, new: bool) -> impl View {
 mod tests {
     use super::super::{STAGED, UNSTAGED, parse};
     use super::*;
+
+    fn lang(name: &str) -> &'static Language {
+        language(Path::new(name)).unwrap_or_else(|| panic!("missing language for {name}"))
+    }
+
+    /// The coloured runs, without the whitespace which may lead them.
+    fn coloured<'a>(name: &str, state: State, text: &'a str) -> Vec<(&'a str, Class)> {
+        spans(lang(name), state, text)
+            .into_iter()
+            .filter(|run| run.1 != Class::Plain)
+            .map(|(range, class)| (text[range].trim_start(), class))
+            .collect()
+    }
+
+    #[test]
+    fn colours_code_by_the_files_language() {
+        use Class::*;
+        assert!(language(Path::new("notes")).is_none());
+        assert!(language(Path::new("a.txt")).is_none());
+        assert_eq!(
+            coloured("a.RS", State::Code, "+let a: Vec<'a> = f('x', 1.5); // é"),
+            [
+                ("let", Keyword),
+                ("Vec", Type),
+                ("f", Function),
+                ("'x'", Text),
+                ("1.5", Number),
+                ("// é", Comment),
+            ]
+        );
+        assert_eq!(
+            coloured("a.sh", State::Code, " echo ${#x} don't # why"),
+            [("# why", Comment)]
+        );
+        assert_eq!(
+            coloured("a.py", State::Code, "-x = 'a\\'b' # c"),
+            [("'a\\'b'", Text), ("# c", Comment)]
+        );
+    }
+
+    #[test]
+    fn runs_cover_the_line_and_stay_bounded() {
+        for text in [
+            "",
+            " ",
+            "+    let é = \"ü\\",
+            "-\t'",
+            "+r#\"x",
+            &"+a(1) ".repeat(200),
+        ] {
+            let runs = spans(lang("a.rs"), State::Code, text);
+            assert!(runs.len() <= MAX_SPANS);
+            let joined: String = runs.iter().map(|run| &text[run.0.clone()]).collect();
+            assert_eq!(joined, text);
+            for run in runs.iter().rev().skip(1) {
+                assert!(!text[run.0.clone()].ends_with(char::is_whitespace));
+            }
+        }
+    }
+
+    #[test]
+    fn carries_comments_and_strings_across_each_sides_lines() {
+        let (lines, _) =
+            parse(b"@@ -1,3 +1,3 @@\n /* a\n-old */\n+new\n end */\n@@ -9 +9 @@\n x\n");
+        let known = Some(lang("a.rs"));
+        let unified = states(&arrange(&lines, false), known);
+        let comment = State::Comment;
+        assert_eq!(unified[2][0], comment);
+        assert_eq!(unified[3][0], comment);
+        assert_eq!(unified[4][0], comment);
+        // A new hunk starts afresh.
+        assert_eq!(unified[6][0], State::Code);
+        let split = states(&arrange(&lines, true), known);
+        assert_eq!(split[2], [comment, comment]);
+        // The old side closed its comment, the new side did not.
+        assert_eq!(split[3], [State::Code, comment]);
+        assert!(states(&arrange(&lines, true), None).is_empty());
+    }
+
+    #[test]
+    fn follows_multiline_strings_only_where_allowed() {
+        let end = |name, line| lex(lang(name), State::Code, line, |_, _| {});
+        assert_eq!(end("a.rs", "r##\"a\"# "), State::Raw(2));
+        assert_eq!(
+            lex(lang("a.rs"), State::Raw(2), "\"## x", |_, _| {}),
+            State::Code
+        );
+        assert_eq!(end("a.py", "\"\"\"doc"), State::Triple(b'"'));
+        assert_eq!(end("a.js", "`a"), State::Text(b'`'));
+        assert_eq!(end("a.js", "'a"), State::Code);
+        assert_eq!(end("a.yaml", "a: it's"), State::Code);
+    }
+
+    #[test]
+    fn labels_hunk_headers_in_the_gutter() {
+        let (lines, _) = parse(b"@@ -7 +7 @@\n same\n");
+        assert_eq!(gutter(&lines[0], Some(1)), "     Hunk 2");
+        assert_eq!(gutter(&lines[1], None), "    7     7");
+    }
 
     #[test]
     fn empty_files_drop_horizontal_overflow() {
