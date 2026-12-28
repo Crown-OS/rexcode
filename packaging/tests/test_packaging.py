@@ -199,6 +199,28 @@ class PackagingTest(unittest.TestCase):
         self.installed("--rollback")
         self.assertEqual(self.version(), "one")
 
+    def test_license_batches_preserve_foreign_files_modes_and_links(self):
+        package = self.unpack("headless")
+        source = package / "share/doc/licenses"
+        names = [f"notice {n}" for n in range(136)]
+        for name in names:
+            (source / name).write_text(name)
+        docs = self.prefix / "share/doc/rexcode/licenses"
+        docs.mkdir(parents=True)
+        original = docs / "local"
+        original.write_text("local")
+        link = docs / names[0]
+        link.symlink_to(original)
+        self.install(package)
+        self.assertEqual(original.read_text(), "local")
+        for name in names:
+            self.assertEqual((docs / name).read_text(), name)
+            self.assertEqual((docs / name).stat().st_mode & 0o777, 0o644)
+        self.installed("--rollback")
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.read_text(), "local")
+        self.assertFalse(any((docs / name).exists() for name in names[1:]))
+
     def test_rollback_of_first_install_restores_foreign_file(self):
         foreign = self.prefix / "bin/rexcoded"
         foreign.parent.mkdir(parents=True)

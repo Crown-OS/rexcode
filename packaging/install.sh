@@ -123,7 +123,7 @@ make_backup() {
   while IFS= read -r path; do
     [[ -e $path || -L $path ]] || continue
     [[ ! -d $path || -L $path ]] || die "$path is a directory"
-    mkdir -p "$partial/files${path%/*}"
+    [[ -d "$partial/files${path%/*}" ]] || mkdir -p "$partial/files${path%/*}"
     cp -a "$path" "$partial/files$path"
     echo "$path" >>"$partial/saved"
   done < <(sort -u "$partial/manifest" "$@")
@@ -136,8 +136,10 @@ make_backup() {
 remove_installed() {
   local path
   [[ -f $manifest ]] || return 0
-  while IFS= read -r path; do
-    rm -f "$path"
+  # Keep argument lists bounded even for hundreds of license files.
+  local -a batch
+  while mapfile -t -n 64 batch && ((${#batch[@]})); do
+    rm -f -- "${batch[@]}"
   done <"$manifest"
   for path in "$lib_dir" "$doc_dir"; do
     [[ ! -d $path ]] || find "$path" -depth -type d -empty -delete
@@ -152,9 +154,8 @@ restore_files() {
     if [[ -f $path ]]; then place "$path" "$meta/${path##*/}" 755; fi
   done
   while IFS= read -r path; do
-    mkdir -p "${path%/*}"
-    rm -f "$path"
-    cp -a "$from/files$path" "$path"
+    [[ -d "${path%/*}" ]] || mkdir -p "${path%/*}"
+    cp -aT --remove-destination -- "$from/files$path" "$path"
   done <"$from/saved"
   [[ ! -s $from/manifest ]] || cp "$from/manifest" "$manifest"
 }
@@ -176,10 +177,7 @@ replace_state() {
 
 place() {
   local from=$1 to=$2 permissions=$3
-  mkdir -p "${to%/*}"
-  rm -f "$to"
-  cp "$from" "$to"
-  chmod "$permissions" "$to"
+  install -DT -m "$permissions" -- "$from" "$to"
 }
 
 # Writes a template with @BINDIR@ and @PROVIDER@ filled in.
