@@ -8,10 +8,11 @@ use std::ffi::OsStr;
 
 use crownui::ext::{Key, Keybind, Modifiers, NodeId};
 use crownui::prelude::*;
+use rexcode_protocol::ConversationId;
 
 use super::super::theme::tone;
 use super::super::{App, accented};
-use super::elapsed;
+use super::{elapsed, mentions};
 use crate::Controller;
 
 /// Gives the draft the keyboard from anywhere on the chat screen.
@@ -24,25 +25,35 @@ const FOCUS: Keybind = Keybind {
 };
 
 /// `shown` is told the node of the draft, so that others can focus it.
-pub(super) fn composer(app: App, follow: Signal<bool>, shown: Store<Option<NodeId>>) -> impl View {
+pub(super) fn composer(
+    app: App,
+    id: ConversationId,
+    follow: Signal<bool>,
+    shown: Store<Option<NodeId>>,
+) -> impl View {
     component(move |cx| {
         // Built ahead of its container, which needs the node to focus it.
         let field = cx.build(draft(app.clone(), follow));
         shown.update(cx, |shown| *shown = Some(field));
         cx.request_focus(field);
-        vstack((Built(field), actions(app, follow)))
-            .role(Role::Group)
-            .label("Composer")
-            .items_stretch()
-            .gap(8.0)
-            .px(20.0)
-            .pt(8.0)
-            .pb(16.0)
-            .shrink(0.0)
-            // Not a Tab stop: the click and shortcut only hand on to the draft.
-            .focusable(false)
-            .shortcut(FOCUS)
-            .on_click(move |cx, _| cx.request_focus(field))
+        vstack((
+            mentions::chips(app.clone(), id, field),
+            Built(field),
+            mentions::picker(app.clone(), id, field),
+            actions(app, follow),
+        ))
+        .role(Role::Group)
+        .label("Composer")
+        .items_stretch()
+        .gap(8.0)
+        .px(20.0)
+        .pt(8.0)
+        .pb(16.0)
+        .shrink(0.0)
+        // Not a Tab stop: the click and shortcut only hand on to the draft.
+        .focusable(false)
+        .shortcut(FOCUS)
+        .on_click(move |cx, _| cx.request_focus(field))
     })
 }
 
@@ -139,7 +150,9 @@ fn actions(app: App, follow: Signal<bool>) -> impl View {
                     .bg(tone(ui.scheme, |p| p.raised))
                     .disabled(bind(move |rt| {
                         ui.chrome.with(rt, |c| c.sending)
-                            || (!lifted && ui.draft.with(rt, |d| d.trim().is_empty()))
+                            || (!lifted
+                                && ui.chrome.with(rt, |c| c.attached.is_empty())
+                                && ui.draft.with(rt, |d| d.trim().is_empty()))
                     }))
                     .when_disabled(|style| style.opacity(0.45))
                     .on_click(move |cx, event| {

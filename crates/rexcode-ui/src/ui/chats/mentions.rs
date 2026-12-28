@@ -1,0 +1,190 @@
+//! Chats attached to a draft: their chips, the picker and the links on sent
+//! messages. Only a chat's ID and title ever leave this desktop with them.
+
+use crownui::ext::NodeId;
+use crownui::prelude::*;
+use rexcode_protocol::ConversationId;
+
+use super::super::theme::tone;
+use super::super::{App, Signals};
+use crate::model::{Reference, compose_message};
+
+/// Matches listed at once. The filter reaches the others.
+const SHOWN: usize = 8;
+
+/// A button that goes to `reference`, disabled while that chat is not listed
+/// here, so that following a link never adds an unknown chat.
+fn link(app: App, reference: &Reference, action: &str) -> impl View + use<> {
+    let ui = app.ui;
+    let id = reference.id;
+    button(reference.title.clone())
+        .label(format!("{action} {}", reference.title))
+        .text_size(12.0)
+        .bg(tone(ui.scheme, |p| p.raised))
+        .disabled(bind(move |rt| !listed(ui, rt, id)))
+        .when_disabled(|style| style.opacity(0.45))
+        .on_click(move |cx, event| {
+            event.stop_propagation();
+            app.act(cx, |controller| controller.open(id));
+        })
+}
+
+fn listed(ui: Signals, runtime: &mut Runtime, id: ConversationId) -> bool {
+    ui.chats
+        .with(runtime, |chats| chats.iter().any(|chat| chat.id == id))
+}
+
+/// Links to the chats a sent message named.
+pub(super) fn cards(app: App, references: Vec<Reference>) -> impl View {
+    let links: Vec<_> = references
+        .iter()
+        .map(|reference| link(app.clone(), reference, "Open chat"))
+        .collect();
+    hstack(links).flex_row().flex_wrap().gap(6.0)
+}
+
+/// The chips of the draft of `target`, with the text they add to the message.
+/// `field` gets the keyboard back after a change.
+pub(super) fn chips(app: App, target: ConversationId, field: NodeId) -> impl View {
+    let ui = app.ui;
+    keyed(
+        move |rt| ui.chrome.with(rt, |c| c.attached.clone()),
+        move |_, attached| {
+            if attached.is_empty() {
+                return vstack(()).display_none().boxed();
+            }
+            let chips: Vec<_> = attached
+                .iter()
+                .map(|reference| {
+                    let remove = app.clone();
+                    let id = reference.id;
+                    hstack((
+                        link(app.clone(), reference, "Open attached chat"),
+                        button("×")
+                            .label(format!("Remove attached chat {}", reference.title))
+                            .text_size(12.0)
+                            .bg(tone(ui.scheme, |p| p.raised))
+                            .disabled(bind(move |rt| ui.chrome.with(rt, |c| c.sending)))
+                            .when_disabled(|style| style.opacity(0.45))
+                            .on_click(move |cx, event| {
+                                event.stop_propagation();
+                                remove.act(cx, |controller| controller.detach(target, id));
+                                cx.request_focus(field);
+                            }),
+                    ))
+                    .gap(2.0)
+                })
+                .collect();
+            let preview = format!(
+                "Sent after your message:\n{}",
+                compose_message("", &attached)
+            );
+            vstack((
+                hstack(chips).flex_row().flex_wrap().gap(6.0),
+                text(preview)
+                    .text_size(11.0)
+                    .text_color(tone(ui.scheme, |p| p.muted)),
+            ))
+            .items_stretch()
+            .gap(4.0)
+            .boxed()
+        },
+    )
+    .shrink(0.0)
+}
+
+/// A button that lists the other chats, to attach one to `target`.
+pub(super) fn picker(app: App, target: ConversationId, field: NodeId) -> impl View {
+    component(move |cx| {
+        let ui = app.ui;
+        // What is on offer while the list is open.
+        let offered = cx.signal(None::<Vec<Reference>>);
+        let query = cx.signal(String::new());
+        let toggle = app.clone();
+        let panel = keyed(
+            move |rt| offered.with(rt, Option::is_some),
+            move |_, open| {
+                if !open {
+                    return vstack(()).display_none().boxed();
+                }
+                let app = app.clone();
+                let matches = keyed(
+                    move |rt| {
+                        let wanted = query.with(rt, |query| query.trim().to_lowercase());
+                        offered.with(rt, |offered| {
+                            offered
+                                .iter()
+                                .flatten()
+                                .filter(|r| r.title.to_lowercase().contains(&wanted))
+                                .take(SHOWN)
+                                .cloned()
+                                .collect::<Vec<_>>()
+                        })
+                    },
+                    move |_, found| {
+                        if found.is_empty() {
+                            return text("No chats to attach")
+                                .text_color(tone(ui.scheme, |p| p.muted))
+                                .boxed();
+                        }
+                        let rows: Vec<_> = found
+                            .into_iter()
+                            .map(|reference| {
+                                let app = app.clone();
+                                let id = reference.id;
+                                button(reference.title.clone())
+                                    .label(format!("Attach {}", reference.title))
+                                    .justify_start()
+                                    .bg(tone(ui.scheme, |p| p.surface))
+                                    .on_click(move |cx, event| {
+                                        event.stop_propagation();
+                                        app.act(cx, |controller| controller.attach(target, id));
+                                        offered.set(cx, None);
+                                        cx.request_focus(field);
+                                    })
+                            })
+                            .collect();
+                        vstack(rows).items_stretch().gap(2.0).boxed()
+                    },
+                );
+                vstack((
+                    text_field(query, "Find a chat to attach")
+                        .label("Find a chat to attach")
+                        .w_full()
+                        .on_click(|_, event| event.stop_propagation()),
+                    matches,
+                ))
+                .items_stretch()
+                .gap(4.0)
+                .p(8.0)
+                .rounded(8.0)
+                .border(1.0)
+                .border_color(tone(ui.scheme, |p| p.border))
+                .boxed()
+            },
+        );
+        vstack((
+            panel,
+            button("Attach chat")
+                .self_start()
+                .text_size(12.0)
+                .bg(tone(ui.scheme, |p| p.raised))
+                .disabled(bind(move |rt| ui.chrome.with(rt, |c| c.sending)))
+                .when_disabled(|style| style.opacity(0.45))
+                .on_click(move |cx, event| {
+                    event.stop_propagation();
+                    let next = if offered.with_untracked(cx, Option::is_some) {
+                        None
+                    } else {
+                        let controller = toggle.controller.borrow();
+                        controller.as_ref().map(|c| c.attachable(target))
+                    };
+                    query.set(cx, String::new());
+                    offered.set(cx, next);
+                }),
+        ))
+        .items_stretch()
+        .gap(4.0)
+        .shrink(0.0)
+    })
+}

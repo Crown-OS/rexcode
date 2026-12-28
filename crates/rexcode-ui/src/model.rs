@@ -65,12 +65,92 @@ struct Running {
 struct Pending {
     request: Request,
     error: Option<String>,
+    /// What a message was made from, to clear it from the composer.
+    sent: Option<Sent>,
+}
+
+#[derive(Debug)]
+struct Sent {
+    draft: String,
+    attached: Vec<Reference>,
+}
+
+/// The most chats [`Model::attach`] puts on one draft.
+pub const MAX_REFERENCES: usize = 8;
+const REFERENCES_HEADER: &str = "Chats attached:\n";
+const REFERENCE_SCHEME: &str = "](rexcode-chat:";
+
+/// Another chat named by a draft. Only its ID and title are ever sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reference {
+    pub id: ConversationId,
+    /// The title when attached, without characters that would break the link.
+    pub title: String,
+}
+
+impl Reference {
+    fn new(id: ConversationId, title: &str) -> Self {
+        let title = title
+            .chars()
+            .map(|c| match c {
+                '[' => '(',
+                ']' => ')',
+                c if c.is_control() => ' ',
+                c => c,
+            })
+            .collect();
+        Self { id, title }
+    }
+
+    fn parse(line: &str) -> Option<Self> {
+        let line = line.strip_prefix("- [")?.strip_suffix(')')?;
+        let (title, id) = line.rsplit_once(REFERENCE_SCHEME)?;
+        Some(Self::new(id.parse().ok()?, title))
+    }
+}
+
+/// The exact text sent for `draft` with `attached`.
+pub fn compose_message(draft: &str, attached: &[Reference]) -> String {
+    let mut text = draft.to_owned();
+    if attached.is_empty() {
+        return text;
+    }
+    if !text.is_empty() {
+        text.push_str("\n\n");
+    }
+    text.push_str(REFERENCES_HEADER);
+    for (index, reference) in attached.iter().enumerate() {
+        if index > 0 {
+            text.push('\n');
+        }
+        text.push_str("- [");
+        text.push_str(&reference.title);
+        text.push_str(REFERENCE_SCHEME);
+        text.push_str(&reference.id.to_string());
+        text.push(')');
+    }
+    text
+}
+
+/// Undoes [`compose_message`]. Text without a well formed list at its end is
+/// returned whole.
+pub fn split_message(text: &str) -> (&str, Vec<Reference>) {
+    let parts = text
+        .rsplit_once("\n\nChats attached:\n")
+        .or_else(|| Some(("", text.strip_prefix(REFERENCES_HEADER)?)));
+    if let Some((body, list)) = parts
+        && let Some(attached) = list.split('\n').map(Reference::parse).collect()
+    {
+        return (body, attached);
+    }
+    (text, Vec::new())
 }
 
 #[derive(Debug)]
 pub struct Conversation {
     state: ConversationState,
     draft: String,
+    attached: Vec<Reference>,
     pending: Option<Pending>,
     running: BTreeMap<CommandId, Running>,
     notices: Vec<Notice>,
@@ -84,6 +164,7 @@ impl Conversation {
         Self {
             state: ConversationState::new(id),
             draft: String::new(),
+            attached: Vec::new(),
             pending: None,
             running: BTreeMap::new(),
             notices: Vec::new(),
@@ -104,6 +185,20 @@ impl Conversation {
 
     pub fn draft(&self) -> &str {
         &self.draft
+    }
+
+    /// The chats that go with the selected chat's next message.
+    pub fn attached(&self) -> &[Reference] {
+        &self.attached
+    }
+
+    /// Adds those not already attached.
+    fn merge(&mut self, references: Vec<Reference>) {
+        for reference in references {
+            if self.attached.iter().all(|r| r.id != reference.id) {
+                self.attached.push(reference);
+            }
+        }
     }
 
     /// Why the last submission has no receipt, if it failed.
@@ -280,10 +375,11 @@ impl Conversation {
         }
     }
 
-    fn submit(&mut self, request: Request) -> Job {
+    fn submit(&mut self, request: Request, sent: Option<Sent>) -> Job {
         self.pending = Some(Pending {
             request: request.clone(),
             error: None,
+            sent,
         });
         Job::Submit {
             conversation: self.state.conversation(),
@@ -303,18 +399,14 @@ impl Conversation {
             }
             return;
         }
-        let Some(pending) = self.pending.take() else {
+        let Some(sent) = self.pending.take().and_then(|pending| pending.sent) else {
             return;
         };
-        if let Request::Submit(CommandEnvelope {
-            command: Command::SendMessage { text, .. },
-            ..
-        }) = pending.request
-            // Keep anything typed while the message was in flight.
-            && self.draft == text
-        {
+        // Keep anything typed or attached while the message was in flight.
+        if self.draft == sent.draft {
             self.draft.clear();
         }
+        self.attached.retain(|r| !sent.attached.contains(r));
     }
 }
 
@@ -406,7 +498,58 @@ impl Model {
         let request = request::create_conversation(command, title.into())?;
         self.open(id);
         let conversation = self.conversations.get_mut(&id).context("unknown chat")?;
-        Ok(conversation.submit(request))
+        Ok(conversation.submit(request, None))
+    }
+
+    /// The chats that can be attached to `target`, newest first.
+    pub fn attachable(&self, target: ConversationId) -> Vec<Reference> {
+        let Some(chat) = self.conversations.get(&target) else {
+            return Vec::new();
+        };
+        if chat.attached.len() >= MAX_REFERENCES {
+            return Vec::new();
+        }
+        self.order
+            .iter()
+            .rev()
+            .filter(|id| **id != target && chat.attached.iter().all(|r| r.id != **id))
+            .filter_map(|id| Some(Reference::new(*id, self.conversations.get(id)?.title()?)))
+            .collect()
+    }
+
+    /// Attaches the chat `id` to the draft of `target`. Returns whether it was
+    /// added, which it is not while `target` is sending.
+    pub fn attach(&mut self, target: ConversationId, id: ConversationId) -> bool {
+        let Some(reference) = self.attachable(target).into_iter().find(|r| r.id == id) else {
+            return false;
+        };
+        match self.conversations.get_mut(&target) {
+            Some(chat) if !chat.is_sending() => {
+                chat.attached.push(reference);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn detach(&mut self, target: ConversationId, id: ConversationId) {
+        if let Some(chat) = self.conversations.get_mut(&target)
+            && !chat.is_sending()
+        {
+            chat.attached.retain(|r| r.id != id);
+        }
+    }
+
+    /// Puts an unsent message back into an empty selected draft, with the
+    /// chats it named attached again.
+    pub fn restore_draft(&mut self, text: &str) {
+        if let Some(chat) = self.selected_mut()
+            && chat.draft.is_empty()
+        {
+            let (body, attached) = split_message(text);
+            chat.draft = body.to_owned();
+            chat.merge(attached);
+        }
     }
 
     pub fn set_draft(&mut self, text: impl Into<String>) {
@@ -433,33 +576,57 @@ impl Model {
         if chat.is_sending() {
             return;
         }
-        if let Some(text) = self.lifted.take() {
+        if let Some(lifted) = self.lifted.take() {
+            let (text, attached) = split_message(&lifted);
             if chat.draft.is_empty() {
-                chat.draft = text;
-            } else {
+                chat.draft = text.to_owned();
+            } else if !text.is_empty() {
                 chat.draft.reserve(2 + text.len());
                 chat.draft.push_str("\n\n");
-                chat.draft.push_str(&text);
+                chat.draft.push_str(text);
             }
-        } else if !chat.draft.trim().is_empty() {
-            self.lifted = Some(std::mem::take(&mut chat.draft));
+            chat.merge(attached);
+        } else if !chat.draft.trim().is_empty() || !chat.attached.is_empty() {
+            // The transfer slot holds text, so chips travel as they are sent.
+            self.lifted = Some(compose_message(&chat.draft, &chat.attached));
+            chat.draft.clear();
+            chat.attached.clear();
         }
     }
 
     /// Sends the selected draft. The draft is kept until a receipt arrives.
     pub fn send(&mut self, command: CommandId) -> anyhow::Result<Job> {
-        self.send_to(self.selected.context("no chat is selected")?, command)
+        self.send_message(self.selected.context("no chat is selected")?, command, true)
     }
 
-    /// [`Self::send`] for any chat, leaving the selection alone.
+    /// Sends the draft of any chat, leaving the selection alone. This is for
+    /// side panes, which show no chips, so attached chats stay behind.
     pub fn send_to(&mut self, id: ConversationId, command: CommandId) -> anyhow::Result<Job> {
+        self.send_message(id, command, false)
+    }
+
+    fn send_message(
+        &mut self,
+        id: ConversationId,
+        command: CommandId,
+        with_attached: bool,
+    ) -> anyhow::Result<Job> {
         let conversation = self
             .conversations
             .get_mut(&id)
             .context("chat is no longer available")?;
         ensure!(conversation.can_send(), "the chat cannot send yet");
-        let request = request::send_message(command, id, conversation.draft.clone())?;
-        Ok(conversation.submit(request))
+        let sent = Sent {
+            draft: conversation.draft.clone(),
+            attached: if with_attached {
+                conversation.attached.clone()
+            } else {
+                Vec::new()
+            },
+        };
+        let text = compose_message(&sent.draft, &sent.attached);
+        let request = request::send_message(command, id, text)?;
+        Ok(conversation.submit(request, Some(sent)))
     }
 
     pub fn interrupt(&mut self, command: CommandId) -> anyhow::Result<Job> {
@@ -483,7 +650,7 @@ impl Model {
             conversation: conversation.state.conversation(),
             command: Command::Interrupt { target },
         });
-        Ok(conversation.submit(request))
+        Ok(conversation.submit(request, None))
     }
 
     /// Resends the failed submission of the selected chat.
@@ -493,10 +660,12 @@ impl Model {
 
     pub fn retry_chat(&mut self, id: ConversationId) -> Option<Job> {
         let conversation = self.conversations.get_mut(&id)?;
-        let pending = conversation.pending.as_ref()?;
-        pending.error.as_ref()?;
-        let request = pending.request.clone();
-        Some(conversation.submit(request))
+        let pending = conversation.pending.as_mut()?;
+        pending.error.take()?;
+        Some(Job::Submit {
+            conversation: id,
+            request: pending.request.clone(),
+        })
     }
 
     /// Gives up on a failed submission. The daemon may still have recorded it.

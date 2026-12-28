@@ -227,6 +227,50 @@ fn creates_a_chat_sends_and_offers_interrupt() -> anyhow::Result<()> {
 }
 
 #[test]
+fn attaches_a_chat_sends_its_link_and_follows_it() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let index = Index::new(directory.path().join("list.json"));
+    let (commands, sent) = mpsc::channel();
+    let daemon = Daemon {
+        events: Mutex::default(),
+        commands,
+    };
+    let mut desktop = Desktop::start(move || Controller::new(daemon, index, None))?;
+    for title in ["First", "Second"] {
+        desktop.type_into("New chat title", title)?;
+        desktop.click("New chat")?;
+        desktop.wait_for(&format!("Tab: {title}"))?;
+        desktop.wait_for("No messages yet.")?;
+        sent.recv_timeout(Duration::from_secs(5))?;
+    }
+
+    desktop.click("Attach chat")?;
+    desktop.click("Attach First")?;
+    assert!(desktop.shows("Sent after your message:"));
+    desktop.click("Remove attached chat First")?;
+    assert!(!desktop.shows("Sent after your message:"));
+    desktop.click("Attach chat")?;
+    desktop.click("Attach First")?;
+    desktop.type_into("Message", "compare")?;
+    desktop.click("Send")?;
+    desktop.wait_for("Open chat First")?;
+    assert!(matches!(
+        sent.recv_timeout(Duration::from_secs(5))?,
+        Command::SendMessage { text, .. }
+            if text.starts_with("compare\n\nChats attached:\n- [First](rexcode-chat:")
+    ));
+    assert!(
+        desktop
+            .find(Role::Button, "Open attached chat First")
+            .is_err()
+    );
+
+    desktop.click("Open chat First")?;
+    desktop.wait_for("No messages yet.")?;
+    Ok(())
+}
+
+#[test]
 fn goes_back_and_forward_and_closes_chat_tabs() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let index = Index::new(directory.path().join("list.json"));

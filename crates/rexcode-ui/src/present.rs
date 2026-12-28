@@ -5,7 +5,7 @@ use rexcode_protocol::{CommandId, ConversationId, MessageId, Outcome};
 
 use crate::Controller;
 use crate::files::Files;
-use crate::model::{Author, Conversation, Row, Screen};
+use crate::model::{Author, Conversation, Reference, Row, Screen};
 use crate::tasks::{Dashboard, Status, Task};
 
 /// One row of the sidebar.
@@ -128,6 +128,8 @@ pub struct Chrome {
     /// Shown instead of an empty transcript.
     pub transcript_hint: &'static str,
     pub can_send: bool,
+    /// Chats attached to the selected draft.
+    pub attached: Vec<Reference>,
     pub lifted: bool,
     pub sending: bool,
     pub can_interrupt: bool,
@@ -214,6 +216,7 @@ impl Snapshot {
             let pane = PaneChrome::of(conversation);
             chrome.heading = pane.title;
             chrome.can_send = pane.can_send;
+            chrome.attached = conversation.attached().to_vec();
             chrome.lifted = model.has_lifted_draft();
             chrome.sending = pane.sending;
             chrome.can_interrupt = pane.can_interrupt;

@@ -107,7 +107,7 @@ apps/zgx/ui/tests/annotation_flow.test.luau,8b52cba119cb02cb50795860cf3cb06d7964
 apps/zgx/ui/tests/appearance_fonts.test.luau,24acd50d92af1dc39db7acc312d26b1085d18f3f,pending,,
 apps/zgx/ui/tests/appearance_heavier_text.test.luau,c928bfcb76f8a997cb470ef76c9fbe5f39a36359,mapped,text weight,choices_apply_at_once_and_survive_a_relaunch covers weight controls. Host font comparisons pending.
 apps/zgx/ui/tests/appshots.test.luau,d8a698f8ea2553c2670722bd6a0fb7672463a6a3,pending,,
-apps/zgx/ui/tests/attached_chat_card.test.luau,c89072248875d6c71207772d064a60fc6f8c564b,pending,,
+apps/zgx/ui/tests/attached_chat_card.test.luau,c89072248875d6c71207772d064a60fc6f8c564b,mapped,sent chat reference,attaches_a_chat_sends_its_link_and_follows_it checks opening sent references. Inline chips and card appearance remain unverified.
 apps/zgx/ui/tests/attachment_mentions.test.luau,b3d6535562da37e0789124c09f04f6e74a2e7b91,pending,,
 apps/zgx/ui/tests/browser_downloads.test.luau,14dfeb605a26b23ae98ad2379ef800448dff9c78,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.
 apps/zgx/ui/tests/browser_in_place.test.luau,6365d34205b9ba186694f09743d033370076b079,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.

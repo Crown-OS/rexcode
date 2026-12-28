@@ -12,7 +12,7 @@ use rexcode_protocol::{CommandId, ConversationId};
 
 use crate::files::Files;
 use crate::index::Index;
-use crate::model::{Model, Screen};
+use crate::model::{Model, Reference, Screen, compose_message};
 use crate::tasks::{Dashboard, RUN_PATH};
 use crate::worker::{Job, Transport, Worker};
 
@@ -309,6 +309,25 @@ impl Controller {
         self.model.set_draft(text);
     }
 
+    /// The chats a picker offers for `target`. Archived ones are left out.
+    pub fn attachable(&self, target: ConversationId) -> Vec<Reference> {
+        let mut found = self.model.attachable(target);
+        found.retain(|r| !self.archived.contains(&r.id));
+        found
+    }
+
+    pub fn attach(&mut self, target: ConversationId, id: ConversationId) {
+        self.model.attach(target, id);
+    }
+
+    pub fn detach(&mut self, target: ConversationId, id: ConversationId) {
+        self.model.detach(target, id);
+    }
+
+    pub fn restore_draft(&mut self, text: &str) {
+        self.model.restore_draft(text);
+    }
+
     pub fn create(&mut self, title: &str) {
         self.submit(|model, command| model.create(command, title));
     }
@@ -326,13 +345,13 @@ impl Controller {
         }
         let new = if self.model.lifted.is_some() {
             None
-        } else if chat.draft().trim().is_empty() {
+        } else if chat.draft().trim().is_empty() && chat.attached().is_empty() {
             return;
         } else {
-            Some(chat.draft())
+            Some(compose_message(chat.draft(), chat.attached()))
         };
         let Some(index) = &self.index else { return };
-        if let Err(error) = index.change_transfer(self.model.lifted.as_deref(), new) {
+        if let Err(error) = index.change_transfer(self.model.lifted.as_deref(), new.as_deref()) {
             self.error = Some(error.to_string());
             if let Ok(text) = index.transfer() {
                 self.model.lifted = text;

@@ -2,6 +2,7 @@
 
 mod composer;
 mod find;
+mod mentions;
 pub(super) mod scroll;
 
 use crownui::ext::NodeId;
@@ -15,6 +16,7 @@ use super::markdown::mounted;
 use super::theme::{self, Look, tone};
 use super::{App, accented, banner, set};
 use crate::Controller;
+use crate::model::split_message;
 use crate::present::{Entry, EntryKey, Speaker};
 
 /// Scrolled this close to the end, the transcript follows new text.
@@ -206,7 +208,7 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
             Some(format!("Not up to date: {error}"))
         }),
         unconfirmed(app.clone()),
-        composer(app, follow, field),
+        composer(app, id, follow, field),
     ))
     .items_stretch()
     .gap(4.0)
@@ -250,10 +252,15 @@ fn entry(cx: &mut Cx, app: App, item: Signal<Entry>, find: Find) -> impl View + 
                 };
                 // Do not replace something the user is writing.
                 if ui.draft.with_untracked(cx, String::is_empty) {
-                    app.act(cx, |controller| controller.set_draft(unsent));
+                    app.act(cx, |controller| controller.restore_draft(&unsent));
                 }
             })
     });
+    // A sent message never changes, so neither do the chats it names.
+    let linked = (speaker == Speaker::You)
+        .then(|| item.with_untracked(cx, |entry| split_message(&entry.text).1))
+        .filter(|references| !references.is_empty())
+        .map(|references| mentions::cards(app.clone(), references));
     let (left, right) = match speaker {
         Speaker::You => (64.0, 0.0),
         Speaker::Assistant | Speaker::Notice => (0.0, 64.0),
@@ -271,6 +278,7 @@ fn entry(cx: &mut Cx, app: App, item: Signal<Entry>, find: Find) -> impl View + 
                 let plain = text(bind(move |rt| item.with(rt, |entry| entry.text.clone())));
                 mounted(plain.leading(1.4), move |cx, node| hook(cx, (0, 0), node)).boxed()
             },
+            linked,
             restore,
         ))
         .items_stretch()
