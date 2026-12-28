@@ -21,6 +21,51 @@ use crate::ui::projects::{self, Registry};
 use crate::worker::{Job, Transport, Worker};
 
 const INDEX_NAME: &str = "ui-conversations.json";
+/// The most first prompts kept waiting or retryable at once.
+const MAX_STARTS: usize = 8;
+const MAX_TITLE_CHARS: usize = 60;
+
+/// A first prompt waiting for the daemon to create its chat. The text itself
+/// stays in the chat's draft; this copy detects edits and repeated starts.
+struct Start {
+    id: ConversationId,
+    text: String,
+    project: Option<u64>,
+    choice: Choice,
+    /// Creation was rejected or unconfirmed: never send without being asked.
+    failed: bool,
+    /// A subscription asked for here is unanswered.
+    asking: bool,
+}
+
+/// The first line with any text, on one line and at most [`MAX_TITLE_CHARS`].
+fn prompt_title(text: &str) -> String {
+    let mut title = String::new();
+    let mut length = 0;
+    let visible = |word: &&str| word.chars().any(|c| !c.is_control());
+    let line = text
+        .lines()
+        .find(|l| l.split_whitespace().any(|w| visible(&w)));
+    for word in line.unwrap_or_default().split_whitespace().filter(visible) {
+        let space = (!title.is_empty()).then_some(' ');
+        for c in space
+            .into_iter()
+            .chain(word.chars().filter(|c| !c.is_control()))
+        {
+            if length == MAX_TITLE_CHARS {
+                title.pop();
+                title.push('…');
+                return title;
+            }
+            title.push(c);
+            length += 1;
+        }
+    }
+    if title.is_empty() {
+        title.push_str("New chat");
+    }
+    title
+}
 
 pub struct Controller {
     model: Model,
@@ -57,6 +102,8 @@ pub struct Controller {
     draft_warned: bool,
     /// Whether closing was already held back for queued messages.
     queue_warned: bool,
+    /// First prompts from [`Controller::start_prompt`], oldest first.
+    starts: Vec<Start>,
 }
 
 /// One thread that writes archive changes in order, away from the UI thread.
@@ -160,6 +207,7 @@ impl Controller {
             draft_error: None,
             draft_warned: false,
             queue_warned: false,
+            starts: Vec::new(),
             tail_only: false,
             streamed: Vec::new(),
             pending_frames: Vec::new(),
@@ -507,6 +555,14 @@ impl Controller {
     }
 
     fn note_draft(&mut self, id: ConversationId) {
+        // A changed or discarded draft is no longer the prompt to send.
+        if !self.starts.is_empty() {
+            let chat = self.model.conversation(id);
+            self.starts.retain(|start| {
+                start.id != id
+                    || chat.is_some_and(|c| c.draft() == start.text && c.attached().is_empty())
+            });
+        }
         if let Some(drafts) = &mut self.drafts {
             drafts.note(&self.model, id);
         }
@@ -675,6 +731,139 @@ impl Controller {
         }
     }
 
+    /// Makes a chat for a first prompt with the saved choice for the open
+    /// project, keeps `text` as its draft, and sends it once the daemon reports
+    /// the chat. Editing that draft, or a rejected or unconfirmed creation,
+    /// cancels the sending; the draft stays.
+    ///
+    /// Returns `true` if the prompt is staged. Returns `false` for blank text, a
+    /// repeat of a prompt still waiting (its chat is shown), or a failure
+    /// reported by [`Self::error`]; the caller then keeps its text.
+    pub fn start_prompt(&mut self, text: String) -> bool {
+        if text.trim().is_empty() {
+            return false;
+        }
+        let (project, choice) = match self.new_chat_choice() {
+            Ok(found) => found,
+            Err(error) => {
+                self.error = Some(format!("{error:#}"));
+                return false;
+            }
+        };
+        let same = self.starts.iter().position(|start| {
+            start.text == text && start.project == project && start.choice == choice
+        });
+        if let Some(at) = same {
+            let id = self.starts[at].id;
+            if !self.starts[at].failed {
+                self.open(id);
+                return false;
+            }
+            // Ask again with the same command, so that no second chat is made.
+            if let Some(job) = self.model.retry_chat(id) {
+                self.starts[at].failed = false;
+                self.error = None;
+                self.open(id);
+                self.dispatch(job);
+                return true;
+            }
+            self.starts.remove(at);
+        }
+        if self.starts.len() >= MAX_STARTS {
+            let Some(at) = self.starts.iter().position(|start| start.failed) else {
+                self.error = Some("Too many new chats are waiting for the daemon.".into());
+                return false;
+            };
+            self.starts.remove(at);
+        }
+        let job = request::new_command_id().and_then(|command| {
+            self.model
+                .create_with_choice(command, &prompt_title(&text), &choice)
+        });
+        let job = match job {
+            Ok(job) => job,
+            Err(error) => {
+                self.error = Some(format!("{error:#}"));
+                return false;
+            }
+        };
+        let Some(id) = self.model.selected() else {
+            return false;
+        };
+        self.error = None;
+        // Record the chat and its prompt before the daemon can create it.
+        self.save();
+        self.set_draft_for(id, text.as_str());
+        self.starts.push(Start {
+            id,
+            text,
+            project,
+            choice,
+            failed: false,
+            asking: false,
+        });
+        self.dispatch(job);
+        true
+    }
+
+    /// Sends the first prompts whose chats now exist. Returns whether anything
+    /// shown changed.
+    fn advance_starts(&mut self) -> bool {
+        let mut changed = false;
+        let mut at = 0;
+        while at < self.starts.len() {
+            let start = &mut self.starts[at];
+            let id = start.id;
+            let Some(chat) = self.model.conversation(id) else {
+                self.starts.remove(at);
+                continue;
+            };
+            if start.failed {
+                // Retried by hand and created. Sending is up to the user now.
+                if chat.title().is_some() && chat.submission_error().is_none() && !chat.is_sending()
+                {
+                    self.starts.remove(at);
+                } else {
+                    at += 1;
+                }
+                continue;
+            }
+            if let Some(error) = chat.submission_error() {
+                start.failed = true;
+                self.error = Some(format!(
+                    "The chat was not confirmed, so your prompt was not sent: {error}"
+                ));
+                changed = true;
+            } else if chat.can_send() {
+                self.starts.remove(at);
+                changed = true;
+                let job =
+                    request::new_command_id().and_then(|command| self.model.send_to(id, command));
+                match job {
+                    Ok(job) => self.dispatch(job),
+                    Err(error) => self.error = Some(format!("{error:#}")),
+                }
+                continue;
+            } else if !start.asking
+                && chat.title().is_none()
+                && chat.loaded()
+                && !chat.is_sending()
+                && self.model.selected() != Some(id)
+                && !self.model.beside().contains(&id)
+            {
+                // The model no longer follows a loaded chat that is not shown.
+                start.asking = true;
+                let after = rexcode_protocol::Sequence(chat.through());
+                self.dispatch(Job::Poll {
+                    conversation: id,
+                    after,
+                });
+            }
+            at += 1;
+        }
+        changed
+    }
+
     pub fn move_draft(&mut self) {
         let Some(chat) = self
             .model
@@ -837,6 +1026,11 @@ impl Controller {
                 self.tail_only = false;
                 received = true;
             }
+            if let crate::worker::Update::Polled { conversation, .. } = &update
+                && let Some(start) = self.starts.iter_mut().find(|s| s.id == *conversation)
+            {
+                start.asking = false;
+            }
             // A receipt clears the draft that was sent.
             let submitted = match &update {
                 crate::worker::Update::Submitted { conversation, .. } => Some(*conversation),
@@ -882,6 +1076,11 @@ impl Controller {
         }
         for job in self.model.polls() {
             self.dispatch(job);
+        }
+        // After the polls, so that a chat the model follows is not asked twice.
+        if !self.starts.is_empty() && self.advance_starts() {
+            self.tail_only = false;
+            received = true;
         }
         received
     }
