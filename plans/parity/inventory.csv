@@ -102,7 +102,7 @@ apps/zgx/ui/waiting_toasts_fixture.luau,98fb92dc2979c82a895cc788ca71da216ac856d6
 apps/zgx/ui/tests/accent_throughout.test.luau,b20f16d69b70e8678cb7b8cb021b214237ed3fcd,mapped,accent overrides,colors_parse_and_choose_readable_text checks readable accents. Window controls and focus rings pending.
 apps/zgx/ui/tests/add_agent.test.luau,3d6b1a3db798c5c1abccb5c4c01f8da58d86ab40,pending,,
 apps/zgx/ui/tests/agent_mark.test.luau,37ec513a431351f5b8c77f5c83bf832ce109518f,pending,,
-apps/zgx/ui/tests/agent_places.test.luau,a63afbc853625b5055a044b921ba38dffcd45a13,pending,,
+apps/zgx/ui/tests/agent_places.test.luau,a63afbc853625b5055a044b921ba38dffcd45a13,mapped,agent identity in sidebar and palette,"header_sidebar_and_palette_show_each_chats_own_binding checks per-chat labels. Icon loading, switches, mentions, side panes and visual comparison remain."
 apps/zgx/ui/tests/annotation_flow.test.luau,8b52cba119cb02cb50795860cf3cb06d796496fe,pending,,
 apps/zgx/ui/tests/appearance_fonts.test.luau,24acd50d92af1dc39db7acc312d26b1085d18f3f,mapped,system fonts,tests/appearance.rs installed_fonts_are_searched_applied_and_kept and missing font fallback. Render comparisons pending.
 apps/zgx/ui/tests/appearance_heavier_text.test.luau,c928bfcb76f8a997cb470ef76c9fbe5f39a36359,mapped,text weight,choices_apply_at_once_and_survive_a_relaunch covers weight controls. Host font comparisons pending.
@@ -116,7 +116,7 @@ apps/zgx/ui/tests/browser_settings.test.luau,6dc2af599d760a09d0f1e3aee39b0bb33a2
 apps/zgx/ui/tests/card_seed.test.luau,234d3df3a82adb675ba7c9f161fb1ca0747262ba,pending,,
 apps/zgx/ui/tests/chart_hover.test.luau,60f81c6bca302a68bc15110f315a05137048404f,mapped,pointer hover,hovering_names_the_values_without_moving_the_plot tests grouped bars with Taffy layout. Line and horizontal bar comparisons pending.
 apps/zgx/ui/tests/chat_actions.test.luau,f5b2f6ff1d1d7c8149e8e0db3914f5f290f71777,mapped,sending and interruption,"creates_a_chat_sends_and_offers_interrupt. Provider changes, approvals and queue actions not covered."
-apps/zgx/ui/tests/chat_catalog_device.test.luau,0d69ab9adda6ae0cd7fc4617092069b999df45ae,pending,,
+apps/zgx/ui/tests/chat_catalog_device.test.luau,0d69ab9adda6ae0cd7fc4617092069b999df45ae,mapped,per-chat default model labels,"labels_come_from_replay_and_keep_unknown_and_default_apart checks default and explicit model bindings. Remote catalogs, fallback selection and disconnect states remain."
 apps/zgx/ui/tests/chat_comments.test.luau,a15d22924e463fb66929176b6def6a229f40e517,pending,,
 apps/zgx/ui/tests/chat_draft_lift.test.luau,dd449852b6a8cd6258b101efcc4a06eed41adc59,mapped,"lines 6, 28 and 37",See draft-transfer.md for text coverage and outstanding chat reference chips.
 apps/zgx/ui/tests/chat_drop.test.luau,d316419e5e180b6bd8dfa07ce2e46f136f7061e4,mapped,local file drag and drop,"attach_drop tests cover URI validation, symlink containment, deduplication and draft limits. Real drag, Escape, timeout and sidebar session parity still need verification."

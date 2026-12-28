@@ -234,6 +234,13 @@ impl Conversation {
         self.state.title()
     }
 
+    /// What replayed history says the chat is bound to. `None` until it has
+    /// reported the chat's creation, `Some(None)` for a chat that follows the
+    /// daemon's default.
+    pub fn binding(&self) -> Option<Option<&rexcode_protocol::ModelBinding>> {
+        self.state.title().map(|_| self.state.binding())
+    }
+
     pub(crate) fn tail(&self) -> Option<&rexcode_protocol::Message> {
         self.state.messages().last()
     }

@@ -227,8 +227,24 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
     .px(20.0);
     let transcript = place.watch(list);
 
+    let agent = cx.signal(String::new());
+    let source = app.clone();
+    cx.effect(move |runtime| {
+        // A replay that brings a binding also changes the listed title.
+        source.ui.chats.with(runtime, |_| ());
+        if let Some(found) = super::sidebar_activity::agent_of(&source, id) {
+            set(runtime, agent, found);
+        }
+    });
+
     vstack((
         hstack((
+            text(bind(move |rt| agent.with(rt, String::clone)))
+                .truncate()
+                .min_w(0.0)
+                .mr(8.0)
+                .text_size(sized(12.0))
+                .text_color(tone(ui.scheme, |p| p.muted)),
             text(bind(move |rt| {
                 ui.chrome.with(rt, |c| c.transcript_hint.to_owned())
             }))

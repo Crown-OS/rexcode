@@ -7,6 +7,7 @@ use crownui::kit::dialog;
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
+use super::sidebar_activity::agent_of;
 use super::theme::typography::{self, Motion, sized};
 use super::theme::{self, tone};
 use super::{App, set};
@@ -35,6 +36,8 @@ enum Target {
 struct Destination {
     target: Target,
     label: String,
+    /// The agent a chat is bound to, shown beside it. Queries ignore it.
+    agent: Option<String>,
     /// The lowercase text that queries match.
     folded: String,
 }
@@ -44,6 +47,7 @@ impl Destination {
         Self {
             target,
             label: format!("{verb} {name}"),
+            agent: None,
             folded: name.to_lowercase(),
         }
     }
@@ -85,8 +89,14 @@ fn body(app: App, open: Signal<bool>) -> impl View {
         let active = cx.signal(0_usize);
         let handle = ScrollHandle::new(cx);
 
+        let source = app.clone();
         cx.effect(move |runtime| {
-            let found = ui.chats.with(runtime, |chats| destinations(chats));
+            let mut found = ui.chats.with(runtime, |chats| destinations(chats));
+            for destination in &mut found {
+                if let Target::Chat(id) = destination.target {
+                    destination.agent = agent_of(&source, id);
+                }
+            }
             set(runtime, all, found);
         });
         let mut last_needle = String::new();
@@ -195,7 +205,15 @@ fn row(
 ) -> impl View {
     let ui = app.ui;
     let target = found.target;
-    button(found.label)
+    let fill = move |rt: &mut Runtime| {
+        let palette = theme::palette(ui.scheme.get(rt));
+        if active.get(rt) == index {
+            palette.raised
+        } else {
+            palette.surface
+        }
+    };
+    let choose = button(found.label)
         .value(bind(move |rt| {
             if active.get(rt) == index {
                 "Selected".to_owned()
@@ -207,15 +225,19 @@ fn row(
         .focusable(false)
         .justify_start()
         .h(ROW_HEIGHT)
-        .bg(bind(move |rt| {
-            let palette = theme::palette(ui.scheme.get(rt));
-            if active.get(rt) == index {
-                palette.raised
-            } else {
-                palette.surface
-            }
-        }))
-        .on_click(move |cx, _| go(cx, &app, open, target))
+        .flex_1()
+        .min_w(0.0)
+        .bg(bind(fill))
+        .on_click(move |cx, _| go(cx, &app, open, target));
+    let agent = found.agent.map(|agent| {
+        text(agent)
+            .truncate()
+            .max_w(180.0)
+            .px(8.0)
+            .text_size(sized(12.0))
+            .text_color(tone(ui.scheme, |p| p.muted))
+    });
+    hstack((choose, agent)).items_center().bg(bind(fill))
 }
 
 fn go(cx: &mut Cx, app: &App, open: Signal<bool>, target: Target) {

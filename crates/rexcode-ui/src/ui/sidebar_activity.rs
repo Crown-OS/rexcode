@@ -14,7 +14,40 @@ use rexcode_protocol::ConversationId;
 use super::theme::tone;
 use super::theme::typography::sized;
 use super::{App, chat_row, set, sidebar_empty};
-use crate::present::{ChatItem, WORKING};
+use crate::present::{ChatItem, WORKING, binding_label};
+
+/// The [`binding_label`] of a chat. `None` if the chat cannot be read now.
+pub(super) fn agent_of(app: &App, id: ConversationId) -> Option<String> {
+    let controller = app.controller.try_borrow().ok()?;
+    let conversation = controller.as_ref()?.model().conversation(id)?;
+    Some(binding_label(conversation))
+}
+
+/// A chat's row with the agent it is bound to underneath.
+fn bound_row(cx: &mut Cx, app: App, item: Signal<ChatItem>) -> impl View + use<> {
+    let agent = cx.signal(String::new());
+    let scheme = app.ui.scheme;
+    let source = app.clone();
+    cx.effect(move |runtime| {
+        // A replay that brings a binding also changes the listed title.
+        source.ui.chats.with(runtime, |_| ());
+        let id = item.with(runtime, |chat| chat.id);
+        if let Some(found) = agent_of(&source, id) {
+            set(runtime, agent, found);
+        }
+    });
+    vstack((
+        chat_row(app, item),
+        text(bind(move |rt| agent.with(rt, String::clone)))
+            .truncate()
+            .min_w(0.0)
+            .px(10.0)
+            .pb(4.0)
+            .text_size(sized(11.0))
+            .text_color(tone(scheme, |p| p.muted)),
+    ))
+    .items_stretch()
+}
 
 /// Idle chats listed before "Show more".
 const PAGE: usize = 5;
@@ -220,7 +253,7 @@ pub(super) fn list(
         set(runtime, rows, arranged);
     });
 
-    variable_list(rows, row_key, 52.0, move |cx, row: Signal<Row>| {
+    variable_list(rows, row_key, 70.0, move |cx, row: Signal<Row>| {
         match row.with_untracked(cx, Clone::clone) {
             Row::Chat(first) => {
                 // The key keeps this row a chat for as long as it is mounted.
@@ -230,7 +263,7 @@ pub(super) fn list(
                         set(runtime, item, chat);
                     }
                 });
-                chat_row(app.clone(), item).boxed()
+                bound_row(cx, app.clone(), item).boxed()
             }
             Row::More { .. } => fold_button(app.clone(), row, expanded).boxed(),
             Row::Working { .. } => fold_button(app.clone(), row, open).boxed(),

@@ -322,6 +322,26 @@ fn title(conversation: &Conversation) -> String {
     }
 }
 
+/// The provider and model a chat is bound to, on one line. It comes only from
+/// the chat's own history, never from what was last picked for a new chat.
+pub fn binding_label(conversation: &Conversation) -> String {
+    let binding = match conversation.binding() {
+        None => return "Agent unknown".into(),
+        Some(None) => return "Daemon default".into(),
+        Some(Some(binding)) => binding,
+    };
+    let provider = match binding.provider.as_str() {
+        "claude" => "Claude",
+        "codex" => "Codex",
+        "acp" => "ACP",
+        "mock" => "Mock",
+        other => other,
+    };
+    let model = binding.model.as_deref().unwrap_or("default model");
+    // Both strings come from the journal, so keep them to one clean line.
+    terminal_text(&format!("{provider} · {model}")).replace('\n', " ")
+}
+
 fn list_status(conversation: &Conversation) -> &'static str {
     if conversation.submission_error().is_some() {
         "Not confirmed"
