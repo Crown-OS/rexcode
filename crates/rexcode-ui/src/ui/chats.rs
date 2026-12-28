@@ -316,10 +316,17 @@ fn entry(
             })
     });
     // A sent message never changes, so neither do the chats it names.
-    let linked = (speaker == Speaker::You)
-        .then(|| item.with_untracked(cx, |entry| split_message(&entry.text).1))
-        .filter(|references| !references.is_empty())
-        .map(|references| mentions::cards(app.clone(), references));
+    let (sent, references) = if speaker == Speaker::You {
+        item.with_untracked(cx, |entry| {
+            let (body, references) = split_message(&entry.text);
+            let attachments = Pictures::sent_paths(body);
+            (attachments, references)
+        })
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    let sent = pictures.sent(cx, key, sent);
+    let linked = (!references.is_empty()).then(|| mentions::cards(app.clone(), references));
     let answer =
         (speaker != Speaker::Notice).then(|| reply::button_for(app.clone(), item, replies));
     let (left, right) = match speaker {
@@ -345,6 +352,7 @@ fn entry(
                 let plain = text(bind(move |rt| item.with(rt, |entry| entry.text.clone())));
                 mounted(plain.leading(1.4), move |cx, node| hook(cx, (0, 0), node)).boxed()
             },
+            sent,
             linked,
             restore,
             answer,

@@ -14,6 +14,7 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("on this device, a sent picture shows from its path", "sent_project_pictures_open_in_order_without_fetching_other_links"),
     ("ui.markdown: a picture under words", "a_picture_alone_on_its_line_is_a_block"),
     ("ui.markdown: pictures on consecutive lines", "neighbouring_pictures_are_drawn_as_one_block"),
     ("ui.markdown: a picture among words", "pictures_among_words_are_runs_outside_code"),

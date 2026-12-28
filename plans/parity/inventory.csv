@@ -231,7 +231,7 @@ apps/zgx/ui/tests/review_in_place.test.luau,bb250974b1c0765a5e65cc3800d01178debf
 apps/zgx/ui/tests/running_tray.test.luau,8f9893bd4bc6ee3d73b2e2816ac0f2717cdbb99a,mapped,toggle and empty states,lists_working_chats_jumps_and_interrupts_in_place covers running chats. Processes and subagents pending.
 apps/zgx/ui/tests/scrollbars_unfaded.test.luau,397244f9dc3e958c50cf1c1eb5995f30970fb778,pending,,
 apps/zgx/ui/tests/segmented.test.luau,dd8d4ee8a2256380be1d5c99d975896e97011636,pending,,
-apps/zgx/ui/tests/sent_pictures.test.luau,2901cd927060b65fffcf425ec02ecad119de60c8,pending,,
+apps/zgx/ui/tests/sent_pictures.test.luau,2901cd927060b65fffcf425ec02ecad119de60c8,mapped,sent PNG attachments,"sent_project_pictures_open_in_order_without_fetching_other_links covers local files, missing paths, ordering and gallery actions. Transfer and durable cross-device copies remain."
 apps/zgx/ui/tests/session_card_place.test.luau,107174fcc094551ba92d6c73c1f63ab4344c701f,pending,,
 apps/zgx/ui/tests/session_opening.test.luau,25452d1995095eb9684d0c6615dd8a928e7b9024,pending,,
 apps/zgx/ui/tests/session_tabs.test.luau,8e3e17f79fe3f1b4066735efaf057e0ca28d6a23,mapped,chat tabs and navigation,goes_back_and_forward_and_closes_chat_tabs covers close and navigation. Drag reorder and split groups pending.

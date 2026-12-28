@@ -451,6 +451,42 @@ impl Pictures {
         self.toast.set(cx, Some(serial));
     }
 
+    /// Sent messages are immutable. Decode their chips once, before mounting
+    /// a tray, so ordinary text rows need no new signals or observers.
+    pub(super) fn sent_paths(body: &str) -> Vec<String> {
+        super::chips::attached(body)
+            .into_iter()
+            .filter(|path| path.len() <= MAX_TARGET && picture::is_picture(path))
+            .take(MAX_PICTURES)
+            .collect()
+    }
+
+    pub(super) fn sent(&self, cx: &mut Cx, key: EntryKey, paths: Vec<String>) -> Option<AnyView> {
+        if paths.is_empty() {
+            return None;
+        }
+        let scheme = self.scheme;
+        let shown = cx.signal(Vec::new());
+        cx.effect(move |rt| {
+            let hide = scheme.with(rt, |look| look.hide_emails);
+            let items = paths
+                .iter()
+                .map(|path| {
+                    let mut alt = path.rsplit('/').next().unwrap_or(path).to_owned();
+                    if hide {
+                        private::hide(&mut alt, &Default::default(), &mut Vec::new());
+                    }
+                    Reference {
+                        path: path.clone(),
+                        alt,
+                    }
+                })
+                .collect();
+            set(rt, shown, items);
+        });
+        Some(self.tray(cx, key, shown).boxed())
+    }
+
     /// The pictures of the reply `key`, or nothing if it shows none.
     pub(super) fn reply(
         &self,
@@ -465,12 +501,16 @@ impl Pictures {
             let found = item.with(rt, |entry| references(&entry.text, hide));
             set(rt, shown, found);
         });
+        self.tray(cx, key, shown)
+    }
+
+    fn tray(&self, cx: &mut Cx, key: EntryKey, shown: Signal<Vec<Reference>>) -> impl View + use<> {
         let room = cx.signal(Size::ZERO);
         let menu = Menu::new(cx);
         let pictures = self.clone();
         let tray = for_each(
             shown,
-            |reference: &Reference| reference.path.clone(),
+            |reference: &Reference| (reference.path.clone(), reference.alt.clone()),
             move |cx, reference| {
                 let reference = reference.with_untracked(cx, Reference::clone);
                 pictures.one(cx, key, reference, shown, room, menu)
@@ -1083,6 +1123,41 @@ mod tests {
                 ui.complete_task(id, Box::new(()));
             }
         }
+    }
+
+    #[test]
+    fn sent_project_pictures_open_in_order_without_fetching_other_links() -> anyhow::Result<()> {
+        let project = tempfile::tempdir()?;
+        fs::write(project.path().join("shot.png"), png(4, 4)?)?;
+        fs::write(project.path().join("two words.png"), png(2, 2)?)?;
+        let root = project.path().to_owned();
+        let mut ui = Ui::new(component(move |cx| {
+            let scheme = cx.signal(Look {
+                hide_emails: false,
+                scheme: ColorScheme::Light,
+                accent: None,
+                weight: Default::default(),
+            });
+            let pictures = Pictures::new(cx, scheme, move || Some(root.clone()));
+            assert!(Pictures::sent_paths("`[@a](a.png)` [@web](https://example.org/a.png) [@outside](%2E%2E/a.png) [@file](README.md)").is_empty());
+            let text = "[@shot](shot.png) [@again](shot.png) [@missing](missing.png) [@two](two%20words.png)";
+            vstack((
+                pictures.sent(cx, message(), Pictures::sent_paths(text)),
+                pictures.lightbox(),
+            ))
+        }));
+        let (sender, tasks) = mpsc::channel();
+        ui.set_task_executor(Box::new(Tasks(sender)));
+        wait(&mut ui, &tasks, Role::Text, "missing.png couldn't be shown")?;
+        wait(&mut ui, &tasks, Role::Button, "Open two words.png")?;
+        let first = wait(&mut ui, &tasks, Role::Button, "Open shot.png")?;
+        ui.perform(first, &UiAction::Click)?;
+        wait(&mut ui, &tasks, Role::Text, "1 of 2")?;
+        wait(&mut ui, &tasks, Role::Image, "shot.png")?;
+        let next = wait(&mut ui, &tasks, Role::Button, "Next")?;
+        ui.perform(next, &UiAction::Click)?;
+        wait(&mut ui, &tasks, Role::Image, "two words.png")?;
+        Ok(())
     }
 
     #[test]
