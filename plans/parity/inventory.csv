@@ -18,7 +18,7 @@ apps/zgx/ui/composer_transition_fixture.luau,e30875ecf40fda722b18b0f6cdd84d34192
 apps/zgx/ui/consent_fixture.luau,ac66d675938a42d174b2d1ce648b8be1a7da2c8d,pending,,
 apps/zgx/ui/date_picker_fixture.luau,470fea4bc01ebbf56ae0be5409318e3725c5d8b9,mapped,calendar grid,date_picker.rs the_grid_starts_on_monday_and_dates_are_padded and shorter month clamping. Date inserted at draft end.
 apps/zgx/ui/demo_fixture.luau,3879548eea26ddac4361219f3eea3125291f9358,pending,,
-apps/zgx/ui/dictation_fixture.luau,a038795f294c54b342721d4c6fcbc87386d2b3b4,pending,,
+apps/zgx/ui/dictation_fixture.luau,a038795f294c54b342721d4c6fcbc87386d2b3b4,mapped,local microphone,tests/panel_fit.rs dictation_appends_only_to_the_unchanged_draft uses synthetic capture with cancel and draft edits. Real microphone checks outstanding.
 apps/zgx/ui/display_tools_fixture.luau,7c566921493ea3a83d6fc15deaf0d0447c7fce34,pending,,
 apps/zgx/ui/dropdown_long_fixture.luau,355be6ec675e0eae1c764b7e9b4479642af31f4a,pending,,
 apps/zgx/ui/editor_menu_fixture.luau,793528768ed999912bad7d85681f321d9c3aed20,mapped,editable document,editor_menu_selects_copies_and_cuts_the_live_text opens the live text area menu. Read-only and other field variants pending.
@@ -291,6 +291,6 @@ apps/zgx/ui/tests/transcript_tall_reply_scroll.test.luau,278812ac94b997624d210d0
 apps/zgx/ui/tests/ui_errors.test.luau,9ac981996579fddcd381a88ba2ca89e6a9963c30,pending,,
 apps/zgx/ui/tests/updates_button.test.luau,a02b1530966715fda0bd463a56a585c5f853388e,pending,,
 apps/zgx/ui/tests/voice_models.test.luau,cba6b8874ecf7d387a09dd27b8fed7f02840442d,pending,,
-apps/zgx/ui/tests/voice_wave.test.luau,f3cbac53c0b8a9ff002e6e590f60694d11f0867e,pending,,
+apps/zgx/ui/tests/voice_wave.test.luau,f3cbac53c0b8a9ff002e6e590f60694d11f0867e,mapped,voice levels,dictation.rs the_newest_level_is_at_the_trailing_edge covers trailing order and amplitude. Starting and finalizing motion remain incomplete.
 apps/zgx/ui/tests/waiting_toasts.test.luau,5aadaf52d31a642f3683759b174d2d0d735f3701,mapped,four visible notices,bounded_and_only_shown_toasts_expire tests queue order and expiry. Plugin review not covered.
 apps/zgx/ui/tests/wallpaper.test.luau,954029a244ec2c574df77dfead0ccbb6bffff5c4,pending,,

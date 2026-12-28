@@ -8,6 +8,7 @@ mod chat_filter;
 mod chats;
 mod dashboard;
 mod date_picker;
+mod dictation;
 mod file_links;
 pub(crate) mod files;
 mod history;

@@ -190,7 +190,14 @@ pub(super) fn composer(
             let card = vstack((
                 Built(row),
                 spacer(),
-                toolbar(app.clone(), follow, commands, more),
+                toolbar(
+                    app.clone(),
+                    follow,
+                    commands,
+                    more,
+                    id,
+                    completion.generation,
+                ),
             ))
             .items_stretch()
             .gap(8.0)
@@ -385,7 +392,14 @@ fn field_text(workspace: bool) -> (&'static str, f32) {
 
 /// The workspace card's bottom row: more actions on the left, stop while there
 /// is something to stop, and send on the right.
-fn toolbar(app: App, follow: Signal<bool>, commands: Commands, more: Signal<bool>) -> impl View {
+fn toolbar(
+    app: App,
+    follow: Signal<bool>,
+    commands: Commands,
+    more: Signal<bool>,
+    id: ConversationId,
+    generation: Signal<u64>,
+) -> impl View {
     let ui = app.ui;
     let stop = app.clone();
     hstack((
@@ -403,6 +417,7 @@ fn toolbar(app: App, follow: Signal<bool>, commands: Commands, more: Signal<bool
                 more.update(cx, |open| *open = !*open);
             }),
         spacer(),
+        super::super::dictation::button(app.clone(), ui.draft, generation, Some(id)),
         keyed(
             move |rt| ui.chrome.with(rt, |c| c.can_interrupt),
             move |_, can| {

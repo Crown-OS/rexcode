@@ -37,6 +37,24 @@ on a worker, skips symlinks, and can include files ignored by Git.
 Removing a chip removes the matching links from the text. The file contents
 are not uploaded. Selecting a file sends nothing. Check the path in your draft before sending.
 
+### Local dictation
+
+Install ALSA's `arecord` and the whisper.cpp `whisper-cli` on your PATH. Set
+`REXCODE_WHISPER_MODEL` to the path of a local whisper.cpp model file before
+starting Rexcode. These programs and the model are separate from the package.
+
+Click the microphone in a new or active main chat to start recording. Press
+the check mark to transcribe, or the cross to cancel. Recording stops after
+one minute. Editing the draft, switching chats, or leaving the composer
+cancels the session. Review the appended text before sending it.
+
+Rexcode uses a private temporary directory for the mono 16 kHz recording
+and removes it on completion, failure, or cancellation. A forced process
+exit can leave temporary data behind. Use trusted local executables and a
+private temporary directory when working with sensitive audio.
+
+### Draft storage
+
 Draft text, queued messages and attached chat references are saved locally as plain text
 in `ui-conversations.drafts` with mode 0600. The writer batches edits for
 500 ms of quiet time or two seconds of continuous typing. A crash can

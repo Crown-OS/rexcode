@@ -385,3 +385,77 @@ fn workspace_shortcuts_reach_search_and_the_named_chat_dialog() -> anyhow::Resul
     ensure!(desktop.has(Role::TextField, "Title for the new chat"));
     Ok(())
 }
+
+/// Give only the child test process synthetic recorder and decoder binaries.
+/// Never open the system microphone or change the environment of sibling tests.
+#[test]
+fn dictation_appends_only_to_the_unchanged_draft() -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::{fs, process::Command};
+    let directory = tempfile::tempdir()?;
+    let root = directory.path();
+    if std::env::var_os("REXCODE_TEST_FAKE_AUDIO").is_none() {
+        for (name, body) in [
+            (
+                "arecord",
+                "/usr/bin/head -c 6400 /dev/zero; exec /usr/bin/sleep 20",
+            ),
+            ("whisper-cli", "echo '你好 🌎'"),
+        ] {
+            let file = root.join(name);
+            fs::write(&file, format!("#!/bin/sh\n{body}\n"))?;
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o700))?;
+        }
+        let output = Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "dictation_appends_only_to_the_unchanged_draft",
+                "--nocapture",
+            ])
+            .env("PATH", root)
+            .env("REXCODE_TEST_FAKE_AUDIO", root)
+            .env("REXCODE_WHISPER_MODEL", root.join("whisper-cli"))
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "{} {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return Ok(());
+    }
+    ensure!(std::env::var_os("PATH") == std::env::var_os("REXCODE_TEST_FAKE_AUDIO"));
+    let mut desktop = Desktop::workspace(root, 960.)?;
+    desktop.act(
+        Role::TextField,
+        "Message",
+        &UiAction::TypeText {
+            text: "Hello".into(),
+        },
+    )?;
+    desktop.click("Dictate")?;
+    desktop.click("Finish dictation")?;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !desktop.has(Role::Button, "Dictate") {
+        ensure!(Instant::now() < deadline, "no dictation result");
+        std::thread::sleep(Duration::from_millis(15));
+        desktop.tick()?;
+    }
+    let draft = desktop
+        .find(Role::TextField, "Message")
+        .context("no draft")?
+        .1;
+    ensure!(draft == "Hello 你好 🌎", "unexpected draft {draft:?}");
+    desktop.click("Dictate")?;
+    desktop.act(
+        Role::TextField,
+        "Message",
+        &UiAction::TypeText { text: "!".into() },
+    )?;
+    ensure!(!desktop.has(Role::Button, "Cancel dictation"));
+    ensure!(desktop.has(Role::Group, "New chat composer"));
+    desktop.click("Dictate")?;
+    desktop.click("Cancel dictation")?;
+    ensure!(desktop.has(Role::Button, "Dictate"));
+    Ok(())
+}

@@ -159,9 +159,11 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
             hstack((
                 attach(app.clone(), draft, generation),
                 spacer(),
+                super::dictation::button(app.clone(), draft, generation, None),
                 send(app.clone(), draft),
             ))
             .items_center()
+            .gap(8.0)
             .px(INSET)
             .shrink(0.0),
         ))
