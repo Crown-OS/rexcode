@@ -5,7 +5,7 @@
 //! project that was open. A project is empty while none of its chats is listed
 //! and unarchived.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crownui::ext::NodeId;
 use crownui::kit::{context_menu_at, dialog, menu_item};
@@ -149,6 +149,13 @@ impl Folds {
         if self.projects.with_untracked(cx, |shown| shown != found) {
             self.projects.set(cx, found.clone());
         }
+    }
+
+    /// The workspace tree shares the live project list and membership map.
+    pub(super) fn tree(self, rt: &mut Runtime) -> (Vec<Project>, BTreeMap<ConversationId, u64>) {
+        let projects = self.projects.get(rt);
+        let members = self.saved.with(rt, |s| s.members.iter().copied().collect());
+        (projects, members)
     }
 
     /// Applies `change` here and to the file, which is left alone if damaged.

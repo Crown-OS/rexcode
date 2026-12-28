@@ -20,8 +20,6 @@ use crate::present::{ChatItem, WORKING};
 
 /// The sidecar of the chat list that keeps [`Folded`].
 const FOLDED: &str = "rail";
-/// The sidecar in which `sidebar_empty` notes the project of each chat.
-const MEMBERS: &str = "folds";
 /// The group of the chats of no listed project.
 const LOOSE: &str = "Chats";
 
@@ -37,12 +35,6 @@ const LINE_AT: f32 = SQUARE / 2.0;
 #[serde(default)]
 struct Folded {
     groups: BTreeSet<Option<u64>>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Members {
-    members: Vec<(ConversationId, u64)>,
 }
 
 /// Which agent a chat is bound to, for its glyph.
@@ -189,49 +181,47 @@ fn follow(cx: &mut Cx, app: &App, folded: Signal<BTreeSet<Option<u64>>>) -> Sign
     let controller = app.controller.clone();
     let source = cx.signal(Source::default());
     let mut loaded = false;
-    // The chats for which the members were last read.
-    let mut read_for: Option<Vec<ConversationId>> = None;
-    let mut members = BTreeMap::new();
     cx.effect(move |runtime| {
-        // Changes with the screen, so project edits show on leaving Files.
+        // Subscribe to chrome only until the controller is available.
+        if loaded {
+            return;
+        }
         ui.chrome.with(runtime, |_| ());
-        let ids: Vec<_> = ui
-            .chats
-            .with(runtime, |chats| chats.iter().map(|chat| chat.id).collect());
         let Ok(controller) = controller.try_borrow() else {
             return;
         };
         let Some(controller) = controller.as_ref() else {
             return;
         };
-        if !loaded {
-            loaded = true;
-            if let Some(index) = controller.index() {
-                match index.load_sidecar::<Folded>(FOLDED) {
-                    Ok(saved) => set(runtime, folded, saved.groups),
-                    Err(error) => eprintln!("cannot load the collapsed projects: {error:#}"),
-                }
+        loaded = true;
+        if let Some(index) = controller.index() {
+            match index.load_sidecar::<Folded>(FOLDED) {
+                Ok(saved) => set(runtime, folded, saved.groups),
+                Err(error) => eprintln!("cannot load the collapsed projects: {error:#}"),
             }
         }
-        if read_for.as_ref() != Some(&ids) {
-            if let Some(index) = controller.index() {
-                match index.load_sidecar::<Members>(MEMBERS) {
-                    Ok(saved) => members = saved.members.into_iter().collect(),
-                    Err(error) => eprintln!("cannot load the projects of the chats: {error:#}"),
-                }
-            }
-            read_for = Some(ids.clone());
-        }
-        let agents = ids
-            .iter()
-            .filter_map(|id| {
-                let binding = controller.model().conversation(*id)?.binding()??;
-                Some((*id, Agent::of(&binding.provider)))
-            })
-            .collect();
+    });
+    let controller = app.controller.clone();
+    cx.effect(move |runtime| {
+        let (projects, members) = ui.folds.tree(runtime);
+        let agents = ui.chats.with(runtime, |chats| {
+            let Ok(controller) = controller.try_borrow() else {
+                return BTreeMap::new();
+            };
+            let Some(controller) = controller.as_ref() else {
+                return BTreeMap::new();
+            };
+            chats
+                .iter()
+                .filter_map(|chat| {
+                    let binding = controller.model().conversation(chat.id)?.binding()??;
+                    Some((chat.id, Agent::of(&binding.provider)))
+                })
+                .collect()
+        });
         let found = Source {
-            projects: controller.projects().projects.clone(),
-            members: members.clone(),
+            projects,
+            members,
             agents,
         };
         set(runtime, source, found);
