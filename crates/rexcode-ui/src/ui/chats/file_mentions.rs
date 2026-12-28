@@ -95,7 +95,7 @@ fn moved(dismissed: usize, change: Change, new: &str) -> Option<usize> {
     (new.as_bytes().get(at) == Some(&b'@')).then_some(at)
 }
 
-/// The `@word` that ends at `caret`, outside fenced code.
+/// The word around the caret. Filter by the typed prefix and replace the full token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Token {
     start: usize,
@@ -120,13 +120,18 @@ fn token(draft: &str, caret: usize) -> Option<Token> {
         return None;
     }
     let query = before[start..].strip_prefix('@')?;
+    let rest = &draft[caret..];
+    let end = caret + rest.find(char::is_whitespace).unwrap_or(rest.len());
+    if end - start > MAX_QUERY {
+        return None;
+    }
     let fences = before[..start]
         .lines()
         .filter(|line| line.trim_start().starts_with("```"))
         .count();
     (fences % 2 == 0).then(|| Token {
         start,
-        end: caret,
+        end,
         query: query.to_owned(),
     })
 }
@@ -428,7 +433,11 @@ fn accept(cx: &mut Cx, app: &App, completion: Completion, path: &str) {
         return;
     };
     let draft = app.ui.draft.get(cx);
-    if draft.get(token.start..token.end).is_none() {
+    if !draft
+        .get(token.start..token.end)
+        .and_then(|s| s.strip_prefix('@'))
+        .is_some_and(|s| s.starts_with(&token.query) && !s.contains(char::is_whitespace))
+    {
         return;
     }
     let next = complete(&draft, &token, path);
@@ -598,7 +607,20 @@ mod tests {
         }
         assert_eq!(at_end(&format!("@{}", "é".repeat(MAX_QUERY))), None);
         let inside = token("@ab cd", 2).map(|t| (t.start, t.end, t.query));
-        assert_eq!(inside, Some((0, 2, "a".into())));
+        assert_eq!(inside, Some((0, 3, "a".into())));
+    }
+
+    #[test]
+    fn completing_inside_a_token_leaves_the_next_mention_intact() -> anyhow::Result<()> {
+        let draft = "see @libé @other";
+        for caret in [5, 6, 8, 10] {
+            let word = token(draft, caret).ok_or_else(|| anyhow::anyhow!("token missing"))?;
+            assert_eq!(
+                complete(draft, &word, "src/lib.rs"),
+                "see [@lib.rs](src/lib.rs) @other"
+            );
+        }
+        Ok(())
     }
 
     #[test]

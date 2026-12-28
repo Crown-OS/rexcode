@@ -186,7 +186,7 @@ apps/zgx/ui/tests/markdown_window.test.luau,0a33627de0b08d1a38b7f74b19b99bfd9af6
 apps/zgx/ui/tests/math_in_place.test.luau,9f7c516ba6775dcdc9aa70735670fe7f7619ba11,pending,,
 apps/zgx/ui/tests/mention_launcher.test.luau,eb32c304844d50615f1963ed59d9d88068f638a5,mapped,file completion,a_file_mention_is_completed_as_a_link_without_sending. Main composer only.
 apps/zgx/ui/tests/mention_sessions.test.luau,e24862d9752ddb6984d1f144b5693e83a1e4e51b,mapped,Escape in file picker,escape_keeps_the_file_list_away_until_another_mention and edits_give_the_caret_and_move_or_drop_a_dismissal. Caret inferred from edits. Slash commands pending.
-apps/zgx/ui/tests/mentions.test.luau,ef9aad8f451d045c5cb3d67aebc10ce26ceeaf9b,pending,,
+apps/zgx/ui/tests/mentions.test.luau,ef9aad8f451d045c5cb3d67aebc10ce26ceeaf9b,mapped,replace complete file tokens,completing_inside_a_token_leaves_the_next_mention_intact covers an interior caret and a second mention. Commands and skills pending.
 apps/zgx/ui/tests/menu_list_follows.test.luau,1e37d679ce95dc93f5a3d418b2af88dcb1f69e92,pending,,
 apps/zgx/ui/tests/menu_list_inset.test.luau,a3c48cd8d880dbeb8cb22e736f003ac9926bf837,pending,,
 apps/zgx/ui/tests/mermaid.test.luau,9a69c5d824f1056b7000e040941f831a5c61b11f,pending,,
