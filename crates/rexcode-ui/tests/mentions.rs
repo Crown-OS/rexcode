@@ -99,16 +99,19 @@ fn a_failed_send_keeps_chips_and_retries_the_same_text() -> anyhow::Result<()> {
 }
 
 #[test]
-fn chips_stay_with_their_chat_and_side_panes_do_not_send_them() -> anyhow::Result<()> {
+fn side_panes_send_only_their_own_chips_and_keep_them_until_receipt() -> anyhow::Result<()> {
     let (mut model, [here, long, other]) = chats()?;
     model.attach(here, long);
     model.set_draft("hi");
     assert_eq!(attached(&model, other)?, []);
     model.open(other);
     let job = model.send_to(here, command(9)?)?;
-    assert_eq!(sent_text(&job)?, "hi");
-    model.apply(receipt(here)?);
+    let (body, refs) = split_message(sent_text(&job)?);
+    assert_eq!(body, "hi");
+    assert_eq!(refs.iter().map(|r| r.id).collect::<Vec<_>>(), [long]);
     assert_eq!(attached(&model, here)?, [long]);
+    model.apply(receipt(here)?);
+    assert!(attached(&model, here)?.is_empty());
     Ok(())
 }
 

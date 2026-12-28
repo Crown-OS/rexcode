@@ -10,7 +10,8 @@ use crownui::prelude::*;
 use super::super::theme::tone;
 use super::super::theme::typography::sized;
 use super::super::{App, file_links};
-use super::file_mentions::Completion;
+use super::file_mentions::{Completion, link};
+use crate::present::FilesChrome;
 
 /// The most chips shown for one draft.
 const MAX_CHIPS: usize = 32;
@@ -185,20 +186,104 @@ pub(super) fn draft(app: App, completion: Completion) -> impl View {
     .shrink(0.0)
 }
 
-/// A button that starts an `@` in the draft, which opens the project file list.
+/// `draft` attaching `path`, or `None` where a link would not become a chip:
+/// inside code, or past the chip limit.
+pub(in crate::ui) fn with_file(draft: &str, path: &str) -> Option<String> {
+    let holds = |draft: &str| attached(draft).iter().any(|p| p == path);
+    if holds(draft) {
+        return Some(draft.to_owned());
+    }
+    let fence = draft
+        .lines()
+        .next_back()
+        .is_some_and(|line| line.trim_start().starts_with("```"));
+    let spaced = draft.is_empty()
+        || draft.ends_with('\n')
+        || (!fence && draft.ends_with(char::is_whitespace));
+    let space = if spaced {
+        ""
+    } else if fence {
+        // Text on the line of a closing fence would reopen it.
+        "\n"
+    } else {
+        " "
+    };
+    let next = format!("{draft}{space}{} ", link(path));
+    holds(&next).then_some(next)
+}
+
+/// The text file open in Files. Not an image, nor a file being replaced.
+pub(in crate::ui) fn open_file(files: &FilesChrome) -> Option<String> {
+    files
+        .path
+        .clone()
+        .filter(|_| files.picture.is_none() && !files.loading)
+}
+
+/// Whether Files still has `path` open, for a press on an offer made earlier.
+pub(in crate::ui) fn still_open(app: &App, path: &str) -> bool {
+    app.controller.try_borrow().is_ok_and(|controller| {
+        controller.as_ref().is_some_and(|controller| {
+            let files = controller.files();
+            files.path() == Some(path) && files.picture_id().is_none() && !files.loading()
+        })
+    })
+}
+
+/// A button that starts an `@` in the draft, which opens the project file list,
+/// and one for the file open in Files.
 pub(super) fn add(app: App, completion: Completion) -> impl View {
     let ui = app.ui;
-    button("Attach file")
-        .bg(tone(ui.scheme, |p| p.raised))
-        .disabled(bind(move |rt| ui.chrome.with(rt, |c| c.sending)))
-        .when_disabled(|style| style.opacity(0.45))
-        .on_click(move |cx, event| {
-            event.stop_propagation();
-            if let Some(next) = ui.draft.with_untracked(cx, |draft| with_mention(draft)) {
-                app.act(cx, |controller| controller.set_draft(next));
-                completion.generation.update(cx, |g| *g = g.wrapping_add(1));
-            }
-        })
+    let opened = app.clone();
+    hstack((
+        button("Attach file")
+            .bg(tone(ui.scheme, |p| p.raised))
+            .disabled(bind(move |rt| ui.chrome.with(rt, |c| c.sending)))
+            .when_disabled(|style| style.opacity(0.45))
+            .on_click(move |cx, event| {
+                event.stop_propagation();
+                if let Some(next) = ui.draft.with_untracked(cx, |draft| with_mention(draft)) {
+                    app.act(cx, |controller| controller.set_draft(next));
+                    completion.generation.update(cx, |g| *g = g.wrapping_add(1));
+                }
+            }),
+        keyed(
+            move |rt| ui.chrome.with(rt, |c| open_file(&c.files)),
+            move |_, path: Option<String>| match path {
+                Some(path) => add_open(opened.clone(), completion, path).boxed(),
+                None => vstack(()).display_none().boxed(),
+            },
+        ),
+    ))
+}
+
+/// Attaches `path` itself. Disabled once attached, or where it cannot be.
+fn add_open(app: App, completion: Completion, path: String) -> impl View {
+    let ui = app.ui;
+    let offered = path.clone();
+    vstack(
+        button("Attach open file")
+            .label(format!("Attach open file {path}"))
+            .bg(tone(ui.scheme, |p| p.raised))
+            .disabled(bind(move |rt| {
+                ui.chrome.with(rt, |c| c.sending)
+                    || ui.draft.with(rt, |draft| {
+                        with_file(draft, &offered).is_none_or(|next| next == *draft)
+                    })
+            }))
+            .when_disabled(|style| style.opacity(0.45))
+            .on_click(move |cx, event| {
+                event.stop_propagation();
+                if !still_open(&app, &path) {
+                    return;
+                }
+                if let Some(next) = ui.draft.with_untracked(cx, |draft| with_file(draft, &path)) {
+                    app.act(cx, |controller| controller.set_draft(next));
+                    completion.generation.update(cx, |g| *g = g.wrapping_add(1));
+                }
+            }),
+    )
+    .pl(8.0)
 }
 
 #[cfg(test)]

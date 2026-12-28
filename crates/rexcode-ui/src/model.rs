@@ -788,21 +788,11 @@ impl Model {
 
     /// Sends the selected draft. The draft is kept until a receipt arrives.
     pub fn send(&mut self, command: CommandId) -> anyhow::Result<Job> {
-        self.send_message(self.selected.context("no chat is selected")?, command, true)
+        self.send_to(self.selected.context("no chat is selected")?, command)
     }
 
-    /// Sends the draft of any chat, leaving the selection alone. This is for
-    /// side panes, which show no chips, so attached chats stay behind.
+    /// Sends the draft and its visible attachments without changing selection.
     pub fn send_to(&mut self, id: ConversationId, command: CommandId) -> anyhow::Result<Job> {
-        self.send_message(id, command, false)
-    }
-
-    fn send_message(
-        &mut self,
-        id: ConversationId,
-        command: CommandId,
-        with_attached: bool,
-    ) -> anyhow::Result<Job> {
         let conversation = self
             .conversations
             .get_mut(&id)
@@ -810,11 +800,7 @@ impl Model {
         ensure!(conversation.can_send(), "the chat cannot send yet");
         let sent = Sent {
             draft: conversation.draft.clone(),
-            attached: if with_attached {
-                conversation.attached.clone()
-            } else {
-                Vec::new()
-            },
+            attached: conversation.attached.clone(),
         };
         let text = compose_message(&sent.draft, &sent.attached);
         let request = request::send_message(command, id, text)?;
@@ -848,16 +834,11 @@ impl Model {
     }
 
     /// Moves the draft of a chat to its queue. Returns whether it was queued.
-    /// As with [`Model::send_to`], side panes leave attached chats behind.
-    pub fn enqueue(&mut self, id: ConversationId, with_attached: bool) -> bool {
+    pub fn enqueue(&mut self, id: ConversationId) -> bool {
         let Some(chat) = self.conversations.get_mut(&id).filter(|c| c.can_queue()) else {
             return false;
         };
-        let attached = if with_attached {
-            std::mem::take(&mut chat.attached)
-        } else {
-            Vec::new()
-        };
+        let attached = std::mem::take(&mut chat.attached);
         chat.queue.push(compose_message(&chat.draft, &attached));
         chat.draft.clear();
         true

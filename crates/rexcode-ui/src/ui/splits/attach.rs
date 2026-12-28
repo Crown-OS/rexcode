@@ -1,8 +1,9 @@
-//! Project files attached to a side pane's draft.
+//! Project files and chats attached to a side pane's draft.
 //!
-//! An attachment is the same Markdown link the main composer writes, so its
-//! chips, removal and sending work alike, and each draft keeps its own. Files
-//! are picked a folder at a time; only names are listed, never contents.
+//! A file is the same Markdown link the main composer writes, so its chips,
+//! removal and sending work alike, and each draft keeps its own. Files are
+//! picked a folder at a time, or as open in Files; only names are listed, never
+//! contents. A chat is named after the message, as the main composer does.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -19,6 +20,7 @@ use super::super::chats::chips;
 use super::super::theme::tone;
 use super::super::theme::typography::sized;
 use super::Slot;
+use crate::model::Reference;
 use crate::ui::App;
 
 /// Rows listed at once. The filter reaches the others.
@@ -43,34 +45,6 @@ impl Attach {
     }
 }
 
-use super::super::chats::file_mentions::link;
-
-/// `draft` attaching `path`, or `None` where a link would not become a chip:
-/// inside code, or past the chip limit.
-fn with_file(draft: &str, path: &str) -> Option<String> {
-    let holds = |draft: &str| chips::attached(draft).iter().any(|p| p == path);
-    if holds(draft) {
-        return Some(draft.to_owned());
-    }
-    let fence = draft
-        .lines()
-        .next_back()
-        .is_some_and(|line| line.trim_start().starts_with("```"));
-    let spaced = draft.is_empty()
-        || draft.ends_with('\n')
-        || (!fence && draft.ends_with(char::is_whitespace));
-    let space = if spaced {
-        ""
-    } else if fence {
-        // Text on the line of a closing fence would reopen it.
-        "\n"
-    } else {
-        " "
-    };
-    let next = format!("{draft}{space}{} ", link(path));
-    holds(&next).then_some(next)
-}
-
 /// Writes a changed draft and hands the keyboard back to the end of it.
 fn rewrite(
     cx: &mut Cx,
@@ -91,6 +65,50 @@ fn rewrite(
     true
 }
 
+/// The chips of the chats attached to the pane's draft.
+fn chat_chips(
+    app: &App,
+    id: ConversationId,
+    slot: Slot,
+    title: &str,
+    references: Vec<Reference>,
+) -> AnyView {
+    if references.is_empty() {
+        return vstack(()).display_none().boxed();
+    }
+    let scheme = app.ui.scheme;
+    let chrome = slot.chrome;
+    let chips: Vec<_> = references
+        .into_iter()
+        .map(|reference| {
+            let open = app.clone();
+            let remove = app.clone();
+            let chat = reference.id;
+            hstack((
+                button(reference.title.clone())
+                    .label(format!("Open attached chat {} in {title}", reference.title))
+                    .text_size(sized(12.0))
+                    .bg(tone(scheme, |p| p.raised))
+                    .on_click(move |cx, _| open.act(cx, |controller| controller.open(chat))),
+                button("×")
+                    .label(format!(
+                        "Remove attached chat {} in {title}",
+                        reference.title
+                    ))
+                    .text_size(sized(12.0))
+                    .bg(tone(scheme, |p| p.raised))
+                    .disabled(bind(move |rt| chrome.with(rt, |c| c.sending)))
+                    .when_disabled(|style| style.opacity(0.45))
+                    .on_click(move |cx, _| {
+                        remove.act(cx, |controller| controller.detach(id, chat));
+                    }),
+            ))
+            .gap(2.0)
+        })
+        .collect();
+    hstack(chips).flex_row().flex_wrap().gap(6.0).boxed()
+}
+
 /// The chips of the pane's draft.
 pub(super) fn chip_row(
     app: App,
@@ -102,11 +120,12 @@ pub(super) fn chip_row(
     keyed(
         move |rt| {
             let paths = slot.draft.with(rt, |draft| chips::attached(draft));
-            (paths, chrome.with(rt, |c| c.title.clone()))
+            let title = chrome.with(rt, |c| c.title.clone());
+            (paths, title, slot.attached.with(rt, Vec::clone))
         },
-        move |_, (paths, title)| {
+        move |_, (paths, title, references)| {
             let edit = app.clone();
-            chips::row(
+            let files = chips::row(
                 &app,
                 paths,
                 &format!(" in {title}"),
@@ -116,7 +135,10 @@ pub(super) fn chip_row(
                         Some(chips::without(draft, path))
                     });
                 },
-            )
+            );
+            vstack((files, chat_chips(&app, id, slot, &title, references)))
+                .items_stretch()
+                .gap(4.0)
         },
     )
     .flex_col()
@@ -211,6 +233,86 @@ fn wait(cx: &mut Cx, running: Rc<RefCell<Receiver<Folder>>>, found: Signal<Optio
     });
 }
 
+/// What needs no browsing: the file open in Files, and the other chats shown.
+fn offers(
+    app: App,
+    id: ConversationId,
+    slot: Slot,
+    attach: Attach,
+    title: String,
+    refused: Signal<bool>,
+) -> impl View + use<> {
+    let ui = app.ui;
+    let source = app.clone();
+    keyed(
+        move |rt| {
+            let (path, selected) = ui
+                .chrome
+                .with(rt, |c| (chips::open_file(&c.files), c.selected));
+            let mut shown: Vec<_> = ui
+                .panes
+                .open
+                .with(rt, |open| open.iter().map(|pane| pane.id).collect());
+            shown.extend(selected);
+            // What can be attached changes with these.
+            slot.attached.with(rt, |_| ());
+            ui.chats.with(rt, |_| ());
+            let mut chats = source
+                .controller
+                .try_borrow()
+                .ok()
+                .and_then(|c| Some(c.as_ref()?.attachable(id)))
+                .unwrap_or_default();
+            chats.retain(|chat| shown.contains(&chat.id));
+            (path, chats)
+        },
+        move |_, (path, chats): (Option<String>, Vec<Reference>)| {
+            let file = path.map(|path| {
+                let app = app.clone();
+                button(format!("Open file: {path}"))
+                    .label(format!("Attach open file {path} to {title}"))
+                    .justify_start()
+                    .text_size(sized(12.0))
+                    .bg(tone(ui.scheme, |p| p.surface))
+                    .on_click(move |cx, _| {
+                        if chips::still_open(&app, &path)
+                            && rewrite(cx, &app, id, slot, attach, |draft| {
+                                chips::with_file(draft, &path)
+                            })
+                        {
+                            attach.open.set(cx, false);
+                        } else {
+                            refused.set(cx, true);
+                        }
+                    })
+            });
+            let chats: Vec<_> = chats
+                .into_iter()
+                .map(|chat| {
+                    let app = app.clone();
+                    button(format!("Chat: {}", chat.title))
+                        .label(format!("Attach chat {} to {title}", chat.title))
+                        .justify_start()
+                        .text_size(sized(12.0))
+                        .bg(tone(ui.scheme, |p| p.surface))
+                        .disabled(bind(move |rt| slot.chrome.with(rt, |c| c.sending)))
+                        .when_disabled(|style| style.opacity(0.45))
+                        .on_click(move |cx, _| {
+                            app.act(cx, |controller| controller.attach(id, chat.id));
+                            attach.open.set(cx, false);
+                            attach.generation.update(cx, |g| *g = g.wrapping_add(1));
+                        })
+                })
+                .collect();
+            vstack((file, vstack(chats).items_stretch().gap(2.0)))
+                .items_stretch()
+                .gap(2.0)
+        },
+    )
+    .flex_col()
+    .items_stretch()
+}
+
 /// The file list, while open. Each folder is read off the UI thread.
 pub(super) fn picker(
     app: App,
@@ -281,6 +383,8 @@ fn panel(
     ))
     .items_center()
     .gap(4.0);
+
+    let offered = offers(app.clone(), id, slot, attach, title.clone(), refused);
 
     let rows = keyed(move |rt| directory.get(rt), {
         let title = title.clone();
@@ -353,7 +457,7 @@ fn panel(
                                         query.set(cx, String::new());
                                         directory.set(cx, path.clone());
                                     } else if rewrite(cx, &app, id, slot, attach, |draft| {
-                                        with_file(draft, &path)
+                                        chips::with_file(draft, &path)
                                     }) {
                                         attach.open.set(cx, false);
                                     } else {
@@ -389,6 +493,7 @@ fn panel(
     );
 
     vstack((
+        offered,
         header,
         text_field(query, "Find a file")
             .label(format!("Find a file for {title}"))
@@ -416,6 +521,7 @@ fn panel(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chips::with_file;
 
     #[test]
     fn attached_links_are_chips_and_leave_the_text_as_written() {

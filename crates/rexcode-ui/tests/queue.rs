@@ -75,7 +75,7 @@ impl Chat {
 
     fn queue(&mut self, text: &str) -> bool {
         self.model.set_draft(text);
-        self.model.enqueue(self.id, true)
+        self.model.enqueue(self.id)
     }
 
     fn chat(&self) -> anyhow::Result<&Conversation> {

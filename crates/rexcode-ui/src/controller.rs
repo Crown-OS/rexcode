@@ -556,7 +556,7 @@ impl Controller {
     /// Sends the draft of any chat, or queues it behind a running turn. Does
     /// nothing while it can do neither.
     pub fn send_to(&mut self, target: ConversationId) {
-        if self.enqueue(target, false) {
+        if self.enqueue(target) {
             return;
         }
         if self
@@ -568,8 +568,8 @@ impl Controller {
         }
     }
 
-    fn enqueue(&mut self, target: ConversationId, with_attached: bool) -> bool {
-        let queued = self.model.enqueue(target, with_attached);
+    fn enqueue(&mut self, target: ConversationId) -> bool {
+        let queued = self.model.enqueue(target);
         if queued {
             self.queue_warned = false;
             self.note_draft(target);
@@ -717,7 +717,7 @@ impl Controller {
 
     pub fn send(&mut self) {
         if let Some(id) = self.model.selected()
-            && self.enqueue(id, true)
+            && self.enqueue(id)
         {
             return;
         }

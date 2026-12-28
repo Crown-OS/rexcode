@@ -19,7 +19,7 @@ use super::theme::typography::sized;
 use super::theme::{self, tone};
 use super::{App, accented, chats, set};
 use crate::Controller;
-use crate::model::{Conversation, MAX_PANES, Model};
+use crate::model::{Conversation, MAX_PANES, Model, Reference};
 use crate::present::{Entry, EntryKey, PaneChrome, Speaker, transcript_changes};
 
 const SLOTS: usize = MAX_PANES - 1;
@@ -46,6 +46,8 @@ struct Slot {
     version: Version,
     entries: Signal<Vec<Entry>>,
     draft: Signal<String>,
+    /// Chats attached to the draft.
+    attached: Signal<Vec<Reference>>,
     chrome: Signal<PaneChrome>,
 }
 
@@ -67,6 +69,7 @@ impl Panes {
                 version: cx.signal(None),
                 entries: cx.signal(Vec::new()),
                 draft: cx.signal(String::new()),
+                attached: cx.signal(Vec::new()),
                 chrome: cx.signal(PaneChrome::default()),
             }),
             weights: std::array::from_fn(|_| cx.signal(Vec::new())),
@@ -170,6 +173,12 @@ pub(super) fn publish(cx: &mut Cx, panes: Panes, model: &Model) {
         let slot = panes.slots[pane.slot];
         refresh(cx, slot.entries, slot.version, Some((pane.id, chat)));
         set(cx, slot.draft, chat.draft().to_owned());
+        if slot
+            .attached
+            .with_untracked(cx, |old| old != chat.attached())
+        {
+            slot.attached.set(cx, chat.attached().to_vec());
+        }
         set(cx, slot.chrome, PaneChrome::of(chat));
     }
     let freed: Vec<usize> = previous

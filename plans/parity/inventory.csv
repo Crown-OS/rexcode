@@ -49,7 +49,7 @@ apps/zgx/ui/math_live_fixture.luau,5022e7a6733fbe5485221778eece977a886648cb,mapp
 apps/zgx/ui/mcp_page_fixture.luau,4a238676e8e0f0729c23b0efbd712103d7cd8ae8,mapped,private stdio server list,"tests/mcp.rs the_list_is_private_and_survives_a_reload. Discovery runs on demand, separate from agent chats."
 apps/zgx/ui/md_blocks_fixture.luau,d173d20935223102183ff3885e662e97cbaf9971,mapped,heading and fenced code,creates_a_chat_sends_and_offers_interrupt checks styled reply content. Inline styles and math pending.
 apps/zgx/ui/mermaid_fixture.luau,7970b5c80461a787d45102cb6a26b5be987d9ccf,mapped,flowcharts,ui/mermaid.rs reads_shapes_links_chains_and_groups and lays_out_every_direction_without_overlap. Other diagram kinds show code.
-apps/zgx/ui/panel_context_fixture.luau,fe26ad98454cdda726f2e774d5067ebf7bffe7e1,pending,,
+apps/zgx/ui/panel_context_fixture.luau,fe26ad98454cdda726f2e774d5067ebf7bffe7e1,mapped,pane attachments,panel_context.rs uses two drafts with separate file and chat chips. Native tab drag pending.
 apps/zgx/ui/panel_fixture.luau,18176929a59d4d9b7ad4011b696a085f16d9edd3,mapped,terminal dock,tests/terminal_dock.rs opens_beside_the_chats_resizes_closes_and_returns. Other panel routes pending.
 apps/zgx/ui/panel_home_fixture.luau,92fc52ea9276539047d628b4e9976443b82e3c91,pending,,
 apps/zgx/ui/panel_route_fixture.luau,5647852fcde384ba48164b9e1b70c585c2b4e284,pending,,
@@ -202,7 +202,7 @@ apps/zgx/ui/tests/new_project_cloud.test.luau,282797366c2a145851e61d190fd1418d53
 apps/zgx/ui/tests/onboarding_order.test.luau,0477f69e94e6a3dea161919f1757bca031011896,pending,,
 apps/zgx/ui/tests/open_links.test.luau,ab80be78b71be9413a5b36a7e0681bacecb21c73,mapped,desktop opener,ui/web_links.rs accepts_only_plain_web_addresses and opening_reports_why_it_failed. Live opener verification pending.
 apps/zgx/ui/tests/pane_floor.test.luau,cdf92b0c76f495bfd3f6fbe73903aa5a30476589,mapped,fit sidebar and terminal beside chats,"dock_makes_room_then_releases_it and resizing_keeps_what_the_user_chose exercise laid-out split chats. Floating file tree, alternate stacked layouts and visual checks remain."
-apps/zgx/ui/tests/panel_context.test.luau,14eb36d72b15ba7ea6f4f0e46ae0395c1b9f6799,pending,,
+apps/zgx/ui/tests/panel_context.test.luau,14eb36d72b15ba7ea6f4f0e46ae0395c1b9f6799,mapped,attach from another pane,panel_context.rs the_main_draft_takes_the_file_now_open_and_sends_nothing_itself and a_side_draft_takes_the_open_file_and_a_shown_chat. Dragging tabs pending.
 apps/zgx/ui/tests/panel_corner.test.luau,14a48c9cc635ff2db754857253c47bd57c104573,pending,,
 apps/zgx/ui/tests/panel_home.test.luau,e15a4d06e8a9bed5b53badaf9a803f13dafea3c7,pending,,
 apps/zgx/ui/tests/panel_in_place.test.luau,6627b32bdbd848056fa1bfa3f9362b5a50d15a57,pending,,
