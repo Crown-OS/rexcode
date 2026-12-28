@@ -3,6 +3,11 @@
 //! The draft takes the keyboard when it is built, which is when a chat comes
 //! into view; streamed text never rebuilds it, so never takes focus. Ctrl+L or
 //! a press on the composer's blank room brings the keyboard back.
+//!
+//! A short draft is compact: one line, with Send beside it. A draft of several
+//! lines, or one too long for that room, is expanded: the field takes the full
+//! width and grows with its lines, and Send wraps below it. Both arrangements
+//! are the same nodes restyled, so typing never loses the caret or the focus.
 
 use std::ffi::OsStr;
 
@@ -24,7 +29,75 @@ const FOCUS: Keybind = Keybind {
     },
 };
 
-/// `shown` is told the node of the draft, so that others can focus it.
+/// The height of one line of the text area.
+const LINE: f32 = 20.0;
+/// The text area's padding and border, above and below its lines together.
+const CHROME: f32 = 18.0;
+/// The fewest and most lines an expanded field makes room for.
+const EXPANDED_LINES: (usize, usize) = (3, 10);
+/// The assumed width of a character. The toolkit offers no text measurement to
+/// views, and its text area does not wrap, so an estimate is enough.
+const CHARACTER: f32 = 7.0;
+/// The room beside a compact field taken by Send, the gap and the field's own
+/// padding.
+const BESIDE: f32 = 90.0;
+/// How much shorter than the room a line must get to become compact again.
+const HYSTERESIS: f32 = 32.0;
+
+/// The size of a draft.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Metrics {
+    /// Unicode scalar values, line breaks included.
+    characters: usize,
+    /// At least one: an empty draft has an empty line.
+    lines: usize,
+}
+
+/// Counts in two passes over the text, without allocating.
+fn composer_metrics(draft: &str) -> Metrics {
+    Metrics {
+        characters: draft.chars().count(),
+        lines: draft.bytes().filter(|&byte| byte == b'\n').count() + 1,
+    }
+}
+
+/// The live count, which says nothing about an empty draft.
+fn composer_count(Metrics { characters, lines }: Metrics) -> String {
+    let plural = if characters == 1 { "" } else { "s" };
+    match (characters, lines) {
+        (0, _) => String::new(),
+        (_, 1) => format!("{characters} character{plural}"),
+        _ => format!("{characters} character{plural} · {lines} lines"),
+    }
+}
+
+/// Whether the draft needs the expanded arrangement in a composer `width`
+/// wide. While the width is unknown, a single line stays as it `was`.
+fn composer_layout(metrics: Metrics, width: f32, was: bool) -> bool {
+    if metrics.lines > 1 {
+        return true;
+    }
+    if metrics.characters == 0 {
+        return false;
+    }
+    if width <= 0.0 {
+        return was;
+    }
+    let slack = if was { HYSTERESIS } else { 0.0 };
+    metrics.characters as f32 * CHARACTER > width - BESIDE - slack
+}
+
+/// Where the field goes: its height, and the least width it takes of a
+/// composer `width` wide. The full width leaves Send no room beside it.
+fn composer_place(metrics: Metrics, width: f32, expanded: bool) -> (f32, f32) {
+    if !expanded {
+        return (LINE + CHROME, 0.0);
+    }
+    let (fewest, most) = EXPANDED_LINES;
+    let lines = metrics.lines.clamp(fewest, most);
+    (lines as f32 * LINE + CHROME, width)
+}
+
 pub(super) fn composer(
     app: App,
     id: ConversationId,
@@ -32,15 +105,52 @@ pub(super) fn composer(
     shown: Store<Option<NodeId>>,
 ) -> impl View {
     component(move |cx| {
-        // Built ahead of its container, which needs the node to focus it.
-        let field = cx.build(draft(app.clone(), follow));
+        let ui = app.ui;
+        let metrics = cx.memo(move |rt| ui.draft.with(rt, |draft| composer_metrics(draft)));
+        let width = cx.signal(0.0_f32);
+        let expanded = cx.signal(false);
+        cx.effect(move |rt| {
+            let (metrics, width) = (metrics.get(rt), width.get(rt));
+            let was = expanded.with_untracked(rt, |expanded| *expanded);
+            let next = composer_layout(metrics, width, was);
+            if next != was {
+                expanded.set(rt, next);
+            }
+        });
+        let place = move |rt: &mut Runtime| {
+            composer_place(metrics.get(rt), width.get(rt), expanded.get(rt))
+        };
+
+        // Built ahead of its containers, which need the node to focus it.
+        let field = cx.build(
+            draft(app.clone(), follow)
+                .flex_1()
+                .h(bind(move |rt| place(rt).0))
+                .min_w(bind(move |rt| place(rt).1)),
+        );
         shown.update(cx, |shown| *shown = Some(field));
         cx.request_focus(field);
+        let row = cx.build(
+            hstack((Built(field), send_button(app.clone(), follow)))
+                .flex_wrap()
+                .items_end()
+                .justify_end()
+                .gap(8.0)
+                .min_w(0.0),
+        );
+        let size = cx.observe_size(row);
+        cx.effect(move |rt| {
+            let next = size.get(rt).width;
+            if width.with_untracked(rt, |width| *width != next) {
+                width.set(rt, next);
+            }
+        });
+
         vstack((
             mentions::chips(app.clone(), id, field),
-            Built(field),
+            Built(row),
             mentions::picker(app.clone(), id, field),
-            actions(app, follow),
+            actions(app, metrics),
         ))
         .role(Role::Group)
         .label("Composer")
@@ -78,15 +188,13 @@ fn send(cx: &mut Cx, app: &App, follow: Signal<bool>) {
     }
 }
 
-fn draft(app: App, follow: Signal<bool>) -> impl View {
+fn draft(app: App, follow: Signal<bool>) -> Element<impl crownui::ext::Kind> {
     let ui = app.ui;
     let edit = app.clone();
     let enter_sends = enter_sends();
     text_area(ui.draft, "Message the assistant")
         .configure(move |kind| kind.submit_on_enter(enter_sends))
         .label("Message")
-        .w_full()
-        .h(96.0)
         .bg(tone(ui.scheme, |p| p.surface))
         .border(1.0)
         .border_color(tone(ui.scheme, |p| p.border))
@@ -109,13 +217,25 @@ fn draft(app: App, follow: Signal<bool>) -> impl View {
         .on_click(|_, event| event.stop_propagation())
 }
 
-/// The status line and buttons. Each button keeps its click to itself, so that
-/// using it does not also move the keyboard to the draft.
-fn actions(app: App, follow: Signal<bool>) -> impl View {
+/// Each button keeps its click to itself, so that using it does not also move
+/// the keyboard to the draft.
+fn send_button(app: App, follow: Signal<bool>) -> impl View {
+    let ui = app.ui;
+    accented(button("Send"), ui.scheme)
+        .shrink(0.0)
+        .disabled(bind(move |rt| !ui.chrome.with(rt, |c| c.can_send)))
+        .on_click(move |cx, event| {
+            event.stop_propagation();
+            send(cx, &app, follow);
+        })
+}
+
+/// The status line, the draft's count and the other buttons.
+fn actions(app: App, metrics: Memo<Metrics>) -> impl View {
     let ui = app.ui;
     let enter_sends = enter_sends();
     let transfer = app.clone();
-    let interrupt = app.clone();
+    let interrupt = app;
     hstack((
         text(bind(move |rt| {
             let running = ui.elapsed.get(rt);
@@ -142,6 +262,10 @@ fn actions(app: App, follow: Signal<bool>) -> impl View {
         .truncate()
         .min_w(0.0),
         spacer(),
+        text(bind(move |rt| composer_count(metrics.get(rt))))
+            .text_size(12.0)
+            .text_color(tone(ui.scheme, |p| p.muted))
+            .shrink(0.0),
         keyed(
             move |rt| ui.chrome.with(rt, |c| c.lifted),
             move |_, lifted| {
@@ -169,13 +293,73 @@ fn actions(app: App, follow: Signal<bool>) -> impl View {
                 event.stop_propagation();
                 interrupt.act(cx, Controller::interrupt);
             }),
-        accented(button("Send"), ui.scheme)
-            .disabled(bind(move |rt| !ui.chrome.with(rt, |c| c.can_send)))
-            .on_click(move |cx, event| {
-                event.stop_propagation();
-                send(cx, &app, follow);
-            }),
     ))
     .items_center()
     .gap(8.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(characters: usize) -> Metrics {
+        Metrics {
+            characters,
+            lines: 1,
+        }
+    }
+
+    #[test]
+    fn metrics_count_characters_not_bytes_and_every_line() {
+        for (draft, characters, lines) in [
+            ("", 0, 1),
+            ("héllo 日本", 8, 1),
+            ("one\ntwo", 7, 2),
+            ("end\n", 4, 2),
+            ("\n\n", 2, 3),
+        ] {
+            assert_eq!(composer_metrics(draft), Metrics { characters, lines });
+        }
+        let huge = composer_metrics(&"line\n".repeat(100_000));
+        assert_eq!((huge.characters, huge.lines), (500_000, 100_001));
+    }
+
+    #[test]
+    fn the_count_is_silent_when_empty_and_names_lines_past_one() {
+        assert_eq!(composer_count(composer_metrics("")), "");
+        assert_eq!(composer_count(composer_metrics("a")), "1 character");
+        assert_eq!(composer_count(composer_metrics("ab")), "2 characters");
+        assert_eq!(
+            composer_count(composer_metrics("a\nb")),
+            "3 characters · 2 lines"
+        );
+    }
+
+    #[test]
+    fn a_line_break_or_a_long_line_expands_with_hysteresis() {
+        let width = BESIDE + 100.0 * CHARACTER;
+        assert!(!composer_layout(line(100), width, false));
+        assert!(composer_layout(line(101), width, false));
+        // Just under the room, an expanded composer stays expanded.
+        assert!(composer_layout(line(99), width, true));
+        assert!(!composer_layout(line(99), width, false));
+        assert!(!composer_layout(line(95), width, true));
+        assert!(composer_layout(composer_metrics("a\n"), width, false));
+        // An emptied draft is compact at once.
+        assert!(!composer_layout(line(0), 1.0, true));
+        assert!(composer_layout(line(5), 0.0, true));
+        assert!(!composer_layout(line(5), 0.0, false));
+    }
+
+    #[test]
+    fn the_field_grows_with_its_lines_up_to_a_cap() {
+        let lines = |lines| Metrics {
+            characters: 1,
+            lines,
+        };
+        assert_eq!(composer_place(line(1), 600.0, false), (38.0, 0.0));
+        assert_eq!(composer_place(lines(1), 600.0, true), (78.0, 600.0));
+        assert_eq!(composer_place(lines(5), 600.0, true), (118.0, 600.0));
+        assert_eq!(composer_place(lines(100_000), 600.0, true), (218.0, 600.0));
+    }
 }

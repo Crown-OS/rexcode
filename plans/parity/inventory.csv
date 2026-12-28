@@ -12,7 +12,7 @@ apps/zgx/ui/chimes_fixture.luau,b861df993d1a0a6e2cbf6adb8bc43ee93c1d92fc,pending
 apps/zgx/ui/command_palette_order_fixture.luau,e0a43812b23f310f4d71bd8a9c79580981ce1bcd,mapped,search destinations,Ctrl+K semantic tests and search ranking. Other command categories pending.
 apps/zgx/ui/composer_count_fixture.luau,ac03c599f418fe8a0024d281e095643bbaeb1bc8,pending,,
 apps/zgx/ui/composer_fixture.luau,f1aafa6b7a19dcce288c288054c7ae5924b43326,mapped,composer input,shift_enter_breaks_the_line_and_enter_sends checks delivery. Focus tests cover navigation and streaming. Other fixture states pending.
-apps/zgx/ui/composer_metrics_fixture.luau,ed634b407813f76f06e9b41184dfb5444f805b17,pending,,
+apps/zgx/ui/composer_metrics_fixture.luau,ed634b407813f76f06e9b41184dfb5444f805b17,mapped,draft measurement,metrics_count_characters_not_bytes_and_every_line. Width is estimated.
 apps/zgx/ui/composer_place_fixture.luau,0461359c880ed5d3f602359a9e86b29ad2fea477,pending,,
 apps/zgx/ui/composer_transition_fixture.luau,e30875ecf40fda722b18b0f6cdd84d34192a0af2,pending,,
 apps/zgx/ui/consent_fixture.luau,ac66d675938a42d174b2d1ce648b8be1a7da2c8d,pending,,
@@ -143,9 +143,9 @@ apps/zgx/ui/tests/cloud_machine.test.luau,c7acb1b3e8dd930a977a7960a0340e1b3700bd
 apps/zgx/ui/tests/codex_resets.test.luau,6f8e7b86deada280e147fd5bdee67c7ee9526428,pending,,
 apps/zgx/ui/tests/command_palette_order.test.luau,57872fc7a7b6eb0afcc4296b17255418aceef81d,mapped,ranking and narrowing,"palette.rs tests cover prefix, scattered matching and narrowing over chat and screen names. Paired captures pending."
 apps/zgx/ui/tests/composer_deck.test.luau,8dcabe01cdaea4f16c62dde2853ea20159429a60,pending,,
-apps/zgx/ui/tests/composer_focus.test.luau,27f554665438b2d334c2c225b94237313d01b670,pending,,
+apps/zgx/ui/tests/composer_focus.test.luau,27f554665438b2d334c2c225b94237313d01b670,mapped,chat navigation focus,going_to_a_chat_focuses_its_composer and each_pane_jumps_to_its_latest_and_takes_the_keyboard. Settings and slash commands pending.
 apps/zgx/ui/tests/composer_in_place.test.luau,002befef4ee2d6fccf7f8ee63f62e4f2cfdbdb2c,pending,,
-apps/zgx/ui/tests/composer_layout.test.luau,0b88224aae9e670d809084969c039415ae08392e,pending,,
+apps/zgx/ui/tests/composer_layout.test.luau,0b88224aae9e670d809084969c039415ae08392e,mapped,compact and expanded composer,a_line_break_or_a_long_line_expands_with_hysteresis plus the_field_grows_with_its_lines_up_to_a_cap. Primary chat only.
 apps/zgx/ui/tests/composer_motion.test.luau,4500813721c738b070f4a47c65e368b1d3b40aba,pending,,
 apps/zgx/ui/tests/composer_place.test.luau,4ac2c2f58422c9546a8fbc46e7d15225350e7ba3,pending,,
 apps/zgx/ui/tests/composer_press.test.luau,cb08102fff2bebfb7878a57af4d45767a76d938e,mapped,blank composer space,Desktop semantic test checks blank press and button behavior. Real pointer input pending.
