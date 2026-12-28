@@ -39,7 +39,7 @@ apps/zgx/ui/hit_fixture.luau,6c8b97851e1210439c4184c77b7f5f55bdea9f14,pending,,
 apps/zgx/ui/host_toasts_fixture.luau,6a189c83b986fafb387619787c416705f6245078,mapped,background notifications,"tests/toasts.rs tests view, dismiss and suppression. Host-specific sources pending."
 apps/zgx/ui/invite_fixture.luau,1c409291d97a3fec7abc5e061ab6e1d36e292e81,pending,,
 apps/zgx/ui/lanes_fixture.luau,d21d166b59b2e2b0a70be3140fb37058a9dfab46,mapped,side chats,six_visible_panes_follow_ten_thousand_messages_each checks six mounted transcripts and deltas. Reference geometry pending.
-apps/zgx/ui/lightbox_fixture.luau,331d9ca69f6b0725c09891675c567b556b1d51f5,pending,,
+apps/zgx/ui/lightbox_fixture.luau,331d9ca69f6b0725c09891675c567b556b1d51f5,mapped,project PNG zoom,ui/files/picture.rs opens_pictures_in_place_of_text_without_losing_edits and fitting_shrinks_but_never_enlarges. No gallery.
 apps/zgx/ui/long_chat_fixture.luau,5671bc5513ae3c5cdb5eddb25a027edb9d456688,pending,,
 apps/zgx/ui/markdown_pictures_fixture.luau,34b69c0b505e0e071d029cf5a975819b44ab67fa,pending,,
 apps/zgx/ui/markdown_stream_fixture.luau,8ba4fff0d3e3022d3e040f6e18a489a50e554da5,mapped,streaming blocks,ui::markdown tests compare incremental blocks to fresh parses and check reuse for long lines and tables. Visual checkpoints pending.
@@ -56,7 +56,7 @@ apps/zgx/ui/panel_route_fixture.luau,5647852fcde384ba48164b9e1b70c585c2b4e284,pe
 apps/zgx/ui/parity_fixture.luau,1e72a5b58fc45116f15cfdad4557d3f934cf4a8c,pending,,
 apps/zgx/ui/picker_fixture.luau,02012557e4ddf5e5bfc4e57d6e9038b0ece16023,pending,,
 apps/zgx/ui/picker_sources_fixture.luau,a97f0d33231df1f97522fe63c73a3119580a112b,pending,,
-apps/zgx/ui/picture_aspect_fixture.luau,89e0f0507cec4fb7a81b0e9b8df48a4c41e167a5,pending,,
+apps/zgx/ui/picture_aspect_fixture.luau,89e0f0507cec4fb7a81b0e9b8df48a4c41e167a5,mapped,fit scaling,ui/files/picture.rs fitting_shrinks_but_never_enlarges. Other image types pending.
 apps/zgx/ui/plugin_settings_fixture.luau,f6a63e39a87b0537856cb3d944df25d9ebfb81ff,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
 apps/zgx/ui/plugin_surfaces_fixture.luau,df0b6b9a433d865366d86c1c3b70c8c65a12aa73,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
 apps/zgx/ui/plugins_devices_fixture.luau,dcc8538e4c56c40523839e4b0b72c6e846837cc0,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
@@ -176,7 +176,7 @@ apps/zgx/ui/tests/lanes_in_place.test.luau,626fafc91d2db7fcca55e9eaf4a0c11d92714
 apps/zgx/ui/tests/language.test.luau,ceb3d2f0d894f3bb9e34f37cb95aab11293cdfbd,pending,,
 apps/zgx/ui/tests/launch_keys.test.luau,aac3dfae1ee46357eea817474d6fb30b1bc9b406,pending,,
 apps/zgx/ui/tests/lazy_markdown.test.luau,bb0ebc17fc6fddbe380ffddc51eea55a4750c318,pending,,
-apps/zgx/ui/tests/lightbox.test.luau,2f0748a7912d87e54783d2964a74dcce44c59f2e,pending,,
+apps/zgx/ui/tests/lightbox.test.luau,2f0748a7912d87e54783d2964a74dcce44c59f2e,mapped,fit and actual size,"Project PNG viewer supports Escape and fit or actual size. Keyboard, focus and thumbnail comparisons pending."
 apps/zgx/ui/tests/link_menus.test.luau,888db272a534b8e7e5230896651f68d598d5123d,mapped,web link menu,tests/file_links.rs a_web_link_menu_copies_the_address. File reveal and internal browser pending.
 apps/zgx/ui/tests/markdown_edit.test.luau,99f8f1d4f6198dc1bfd1758f899c655d2c91e2fa,pending,,
 apps/zgx/ui/tests/markdown_pictures.test.luau,86a46e216a0ffc3e9b1d37b03720710d5e3bde01,pending,,

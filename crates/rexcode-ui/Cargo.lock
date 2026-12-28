@@ -1653,6 +1653,7 @@ dependencies = [
  "anyhow",
  "crownui",
  "graphics",
+ "png",
  "rexcode-cli",
  "rexcode-git",
  "rexcode-protocol",

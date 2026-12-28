@@ -132,7 +132,8 @@ impl Workspace {
         })
     }
 
-    pub(crate) fn bytes(&self, path: &RelativePath) -> Result<Vec<u8>> {
+    /// Read a bounded regular file via the workspace directory without following links.
+    pub fn bytes(&self, path: &RelativePath) -> Result<Vec<u8>> {
         let (parents, name) = path.split()?;
         let directory = self.directory(parents)?;
         read_file(&directory, name, &path.to_string())

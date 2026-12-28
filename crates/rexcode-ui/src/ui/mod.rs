@@ -8,7 +8,7 @@ mod chats;
 mod dashboard;
 mod date_picker;
 mod file_links;
-mod files;
+pub(crate) mod files;
 mod history;
 mod markdown;
 mod math;

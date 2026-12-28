@@ -18,6 +18,7 @@ name = "rexcode"
 path = "src/main.rs"
 
 [dependencies]
+png = "0.18.1"
 tempfile = "3.23.0"
 alacritty_terminal = "0.25.1"
 anyhow = "1.0.100"

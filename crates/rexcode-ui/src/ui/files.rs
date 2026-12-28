@@ -4,6 +4,7 @@ mod changes;
 mod filter;
 mod github;
 mod panes;
+pub(crate) mod picture;
 
 use crownui::prelude::*;
 
@@ -29,6 +30,8 @@ struct Local {
     autosave: Signal<bool>,
     panes: Signal<Panes>,
     tree: Memo<bool>,
+    /// Whether the open image covers the view.
+    lightbox: Signal<bool>,
 }
 
 pub(super) fn view(app: App) -> impl View {
@@ -65,7 +68,9 @@ pub(super) fn view(app: App) -> impl View {
             autosave,
             panes,
             tree,
+            lightbox: cx.signal(false),
         };
+        let lightbox = picture::lightbox(app.clone(), local.lightbox);
         let changing = cx.signal(false);
         // The question about unsaved edits is asked in the editor.
         cx.effect(move |rt| {
@@ -124,6 +129,8 @@ pub(super) fn view(app: App) -> impl View {
             )
             .flex_1()
             .min_h(0.0),
+            // Last, so that it is drawn over the rest.
+            lightbox,
         ))
         .items_stretch()
         .gap(8.0)
@@ -323,6 +330,7 @@ fn editor(app: App, local: Local) -> impl View {
         autosave,
         panes,
         tree,
+        lightbox,
         ..
     } = local;
     // Under a narrow tree the editor is only hidden, at its full width, so
@@ -361,7 +369,7 @@ fn editor(app: App, local: Local) -> impl View {
         close_question(app.clone()),
         confirmation(app.clone()),
         conflict(app.clone()),
-        contents(app, autosave),
+        contents(app, autosave, lightbox),
     ))
     .items_stretch()
     .gap(8.0)
@@ -433,13 +441,19 @@ fn conflict(app: App) -> impl View {
 }
 
 /// Built anew for each file, so scroll position and caret do not carry over.
-fn contents(app: App, autosave: Signal<bool>) -> impl View {
+fn contents(app: App, autosave: Signal<bool>, lightbox: Signal<bool>) -> impl View {
     let ui = app.ui;
     keyed(
-        move |rt| ui.chrome.with(rt, |c| c.files.path.clone()),
-        move |_, path| {
+        move |rt| {
+            ui.chrome
+                .with(rt, |c| (c.files.path.clone(), c.files.picture))
+        },
+        move |_, (path, image)| {
             if path.is_none() {
                 return vstack(()).flex_1().boxed();
+            }
+            if image.is_some() {
+                return picture::viewer(app.clone(), lightbox).boxed();
             }
             let edit = app.clone();
             let submit = app.clone();

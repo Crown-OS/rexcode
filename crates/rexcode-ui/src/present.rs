@@ -176,6 +176,8 @@ pub struct FilesChrome {
     pub directory: String,
     pub listing_note: String,
     pub path: Option<String>,
+    /// Set when the open file is an image; changes when it is read again.
+    pub picture: Option<u64>,
     pub dirty: bool,
     pub loading: bool,
     pub saving: bool,
@@ -189,6 +191,7 @@ fn files_chrome(files: &Files) -> FilesChrome {
         directory: files.directory().to_owned(),
         listing_note: files.listing_note().to_owned(),
         path: files.path().map(str::to_owned),
+        picture: files.picture_id(),
         dirty: files.dirty(),
         loading: files.loading(),
         saving: files.saving(),

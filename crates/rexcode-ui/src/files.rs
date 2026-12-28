@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -19,6 +20,8 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::Context;
 use rexcode_git::{Entry as GitEntry, EntryKind as GitKind, Repository};
 use rexcode_workspace::{Document, EntryKind, Error, Listing, Revision, Saved, Workspace};
+
+use crate::ui::files::picture::{self, Picture};
 
 /// How often the listed directory and open file are checked.
 const WATCH_INTERVAL: Duration = Duration::from_millis(400);
@@ -82,6 +85,15 @@ impl Open {
     }
 }
 
+/// An open image. Nothing about it can be edited.
+#[derive(Debug)]
+struct OpenPicture {
+    path: String,
+    /// The read that produced it, which tells a reload apart.
+    id: u64,
+    image: Arc<Picture>,
+}
+
 #[derive(Debug)]
 struct Loading {
     id: u64,
@@ -96,6 +108,10 @@ enum Job {
     /// Stops watching a directory and those inside it.
     Unwatch(String),
     Read {
+        id: u64,
+        path: String,
+    },
+    Picture {
         id: u64,
         path: String,
     },
@@ -120,6 +136,11 @@ enum Update {
         id: u64,
         path: String,
         result: Result<Document, String>,
+    },
+    Picture {
+        id: u64,
+        path: String,
+        result: Result<Picture, String>,
     },
     Saved {
         path: String,
@@ -411,6 +432,12 @@ fn perform(workspace: &mut Option<Workspace>, watch: &mut Watch, job: Job) -> Op
                 .and_then(editable);
             Update::Read { id, path, result }
         }
+        Job::Picture { id, path } => {
+            let result = opened
+                .map_err(|e| e.to_string())
+                .and_then(|w| picture::load(w, &path));
+            Update::Picture { id, path, result }
+        }
         Job::Save {
             path,
             text,
@@ -501,6 +528,8 @@ pub struct Files {
     git_running: bool,
     git_stale: bool,
     open: Option<Open>,
+    /// Shown instead of `open`; never both.
+    picture: Option<OpenPicture>,
     text_version: u64,
     edits: u64,
     reads: u64,
@@ -534,6 +563,7 @@ impl Files {
             git_running: false,
             git_stale: false,
             open: None,
+            picture: None,
             text_version: 0,
             edits: 0,
             reads: 0,
@@ -668,7 +698,23 @@ impl Files {
     }
 
     pub fn path(&self) -> Option<&str> {
-        self.open.as_ref().map(|open| open.path.as_str())
+        let picture = self.picture.as_ref().map(|picture| picture.path.as_str());
+        self.open
+            .as_ref()
+            .map(|open| open.path.as_str())
+            .or(picture)
+    }
+
+    /// The open image, if the open file is one.
+    pub(crate) fn picture(&self) -> Option<Arc<Picture>> {
+        self.picture
+            .as_ref()
+            .map(|picture| Arc::clone(&picture.image))
+    }
+
+    /// Changes each time an image is read.
+    pub(crate) fn picture_id(&self) -> Option<u64> {
+        self.picture.as_ref().map(|picture| picture.id)
     }
 
     /// The editor contents, including unsaved edits.
@@ -863,10 +909,37 @@ impl Files {
         });
         self.confirm = None;
         self.message.clear();
-        self.dispatch(Job::Read {
-            id: self.reads,
-            path,
+        let id = self.reads;
+        self.dispatch(if picture::is_picture(&path) {
+            Job::Picture { id, path }
+        } else {
+            Job::Read { id, path }
         });
+    }
+
+    fn read_picture(&mut self, id: u64, path: String, result: Result<Picture, String>) {
+        let Some(loading) = self.loading.take_if(|loading| loading.id == id) else {
+            return;
+        };
+        let image = match result {
+            Ok(image) => Arc::new(image),
+            Err(error) => {
+                self.message = format!("Could not open {path}: {error}");
+                return;
+            }
+        };
+        // Typed while the image was loading.
+        if self.dirty() && loading.discard != Some(self.edits) {
+            self.confirm = Some(path);
+            return;
+        }
+        self.mark(&path);
+        self.open = None;
+        self.picture = Some(OpenPicture { path, id, image });
+        self.conflict = None;
+        self.typed = None;
+        self.text_version += 1;
+        self.dispatch(Job::Watch(None));
     }
 
     fn write(&mut self, expected: Option<Revision>) {
@@ -934,6 +1007,7 @@ impl Files {
                 }
             }
             Update::Read { id, path, result } => self.read(id, path, result),
+            Update::Picture { id, path, result } => self.read_picture(id, path, result),
             Update::Saved { path, text, result } => self.saved(&path, text, result),
             Update::Changed { path, result } => self.changed(&path, result),
             Update::Git(labels) => {
@@ -1056,6 +1130,7 @@ impl Files {
         }
         let watched = (path.clone(), document.revision.clone());
         self.mark(&path);
+        self.picture = None;
         self.open = Some(Open {
             path,
             revision: document.revision,
