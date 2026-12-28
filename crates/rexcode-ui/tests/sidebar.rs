@@ -100,6 +100,20 @@ impl Desktop {
         Ok(())
     }
 
+    fn lay_out(&mut self, size: Size) {
+        let mut layout = view::LayoutState::new(taffy_layout::TaffyEngine::new());
+        let mut text = view::TextCache::new(graphics::RecordingTextSystem);
+        self.ui.set_viewport(size);
+        let start = Instant::now();
+        // Measured sizes reach the views on the following update.
+        for _ in 0..4 {
+            self.ui.update(start.elapsed());
+            self.ui.layout(&mut layout, &mut text);
+            let _ = self.ui.take_frame();
+            text.finish_frame();
+        }
+    }
+
     /// Every named node in reading order.
     fn nodes(&mut self) -> Vec<(SemanticId, Role, String)> {
         // Without frames, a resize is what marks the semantic tree stale.
@@ -303,6 +317,31 @@ fn a_failed_write_is_undone_and_reported() -> anyhow::Result<()> {
     assert!(!controller.flush_archive());
     assert!(controller.archived().is_empty());
     assert!(controller.error().is_some());
+    Ok(())
+}
+
+#[test]
+fn a_long_list_shows_more_and_less() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::start(Index::new(directory.path().join("list.json")))?;
+    for n in 1..=7 {
+        desktop.create(&format!("Chat {n}"))?;
+    }
+    // The Dashboard heading does not repeat a chat title.
+    desktop.click("Dashboard")?;
+    // The list mounts only the rows that fit, so it needs a real height.
+    desktop.lay_out(Size::new(1200.0, 2000.0));
+    assert!(desktop.shows("Chat 3"));
+    assert!(!desktop.shows("Chat 2"));
+
+    desktop.click("Show 2 more")?;
+    assert!(desktop.shows("Chat 1"));
+    desktop.click("Show less")?;
+    assert!(!desktop.shows("Chat 1"));
+
+    // A search reaches past the cut.
+    desktop.type_into("Filter chats", "chat 1")?;
+    assert!(desktop.shows("Chat 1"));
     Ok(())
 }
 

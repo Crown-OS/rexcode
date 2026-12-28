@@ -44,6 +44,31 @@ impl Index {
         self.replace(&self.path.with_extension("tabs"), "tabs.tmp", session)
     }
 
+    /// A file beside the chat list. A missing one is empty.
+    pub(crate) fn load_sidecar<T: Default + serde::de::DeserializeOwned>(
+        &self,
+        extension: &str,
+    ) -> anyhow::Result<T> {
+        match fs::read(self.path.with_extension(extension)) {
+            Ok(bytes) => serde_json::from_slice(&bytes).context("invalid sidecar file"),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(T::default()),
+            Err(error) => Err(error).context("cannot read a sidecar file"),
+        }
+    }
+
+    /// Changes a sidecar under the lock. A damaged one is not overwritten.
+    pub(crate) fn update_sidecar<T: Default + Serialize + serde::de::DeserializeOwned>(
+        &self,
+        extension: &str,
+        change: impl FnOnce(&mut T),
+    ) -> anyhow::Result<()> {
+        let _lock = self.lock()?;
+        let mut contents = self.load_sidecar(extension)?;
+        change(&mut contents);
+        let temporary = format!("{extension}.tmp");
+        self.replace(&self.path.with_extension(extension), &temporary, &contents)
+    }
+
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self { path: path.into() }
     }

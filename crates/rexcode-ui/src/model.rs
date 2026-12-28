@@ -157,7 +157,13 @@ pub struct Conversation {
     polling: bool,
     loaded: bool,
     sync_error: Option<String>,
+    /// When the daemon last answered a subscription with history.
+    answered: Option<std::time::Instant>,
+    watched: bool,
 }
+
+/// Answers closer together than this mean the chat was followed in between.
+const FOLLOWING: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl Conversation {
     fn new(id: ConversationId) -> Self {
@@ -171,7 +177,30 @@ impl Conversation {
             polling: false,
             loaded: false,
             sync_error: None,
+            answered: None,
+            watched: false,
         }
+    }
+
+    /// The sequence of the last event applied.
+    pub(crate) fn through(&self) -> u64 {
+        self.state.through().0
+    }
+
+    /// Whether the latest answer continued from a recent one, so that its
+    /// events are new rather than caught up on.
+    pub(crate) fn watched(&self) -> bool {
+        self.watched
+    }
+
+    fn answer(&mut self) {
+        let now = std::time::Instant::now();
+        self.watched = self
+            .answered
+            .replace(now)
+            .is_some_and(|then| now.duration_since(then) < FOLLOWING);
+        self.loaded = true;
+        self.sync_error = None;
     }
 
     /// `None` until the daemon has reported the conversation.
@@ -285,8 +314,7 @@ impl Conversation {
             }
         };
         if matches!(&replay,Replay::Events(events) if events.is_empty()) {
-            self.loaded = true;
-            self.sync_error = None;
+            self.answer();
             return;
         }
         let before = self.state.messages().len();
@@ -294,8 +322,7 @@ impl Conversation {
             self.sync_error = Some(error.to_string());
             return;
         }
-        self.sync_error = None;
-        self.loaded = true;
+        self.answer();
         let (events, shown) = match &replay {
             Replay::Events(events) => (events, before),
             Replay::Snapshot { snapshot, events } => {

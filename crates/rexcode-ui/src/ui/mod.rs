@@ -1,6 +1,7 @@
 //! The CrownUI views. They show a [`Snapshot`] and forward actions to the
 //! [`Controller`].
 
+pub mod ages;
 mod chart;
 mod chat_filter;
 mod chats;
@@ -11,6 +12,7 @@ mod markdown;
 mod palette;
 mod private;
 mod running;
+mod sidebar_activity;
 mod sidebar_layout;
 mod splits;
 mod table;
@@ -18,7 +20,7 @@ mod theme;
 pub mod toasts;
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -39,6 +41,8 @@ use crate::present::{ChatItem, Chrome, Entry, Snapshot, TaskCard};
 const TICK: Duration = Duration::from_millis(100);
 /// Ticks between reads of the run file.
 const DASHBOARD_TICKS: u32 = 20;
+/// Ticks between refreshes of the sidebar ages while nothing arrives.
+const AGE_TICKS: u32 = 10;
 
 #[derive(Clone, Copy)]
 struct Signals {
@@ -48,6 +52,7 @@ struct Signals {
     elapsed: Signal<Option<u64>>,
     chats: Signal<Vec<ChatItem>>,
     archived: Signal<BTreeSet<ConversationId>>,
+    ages: Signal<BTreeMap<ConversationId, ages::Age>>,
     entries: Signal<Vec<Entry>>,
     history_version: Signal<u64>,
     tasks: Signal<Vec<TaskCard>>,
@@ -75,6 +80,8 @@ struct App {
     /// The chat tabs kept across restarts.
     saved_tabs: history::SavedTabs,
     toasts: toasts::Hook,
+    /// When each chat was last seen to change.
+    ages: ages::Tracker,
 }
 
 fn set<T: PartialEq + 'static>(runtime: &mut Runtime, signal: Signal<T>, value: T) {
@@ -101,6 +108,7 @@ impl App {
         }
         if let Some(controller) = self.controller.borrow().as_ref() {
             self.update_elapsed(cx, controller);
+            self.ages.update(cx, self.ui.ages, controller);
             if self
                 .ui
                 .archived
@@ -207,6 +215,7 @@ where
             }),
             chats: cx.signal(Vec::new()),
             archived: cx.signal(BTreeSet::new()),
+            ages: cx.signal(BTreeMap::new()),
             entries: cx.signal(Vec::new()),
             history_version: cx.signal(0),
             tasks: cx.signal(Vec::new()),
@@ -227,9 +236,11 @@ where
             scroll: Default::default(),
             saved_tabs: Default::default(),
             toasts: toasts::Hook::new(cx),
+            ages: Default::default(),
         };
         let closing = app.clone();
         cx.on_close_requested(move |cx, event| {
+            closing.ages.flush();
             let archive_saved = closing
                 .controller
                 .borrow_mut()
@@ -265,6 +276,7 @@ where
             match connect() {
                 Ok(mut controller) => {
                     app.saved_tabs.restore(&mut controller);
+                    app.ages.restore(&controller);
                     *app.controller.borrow_mut() = Some(controller);
                 }
                 Err(error) => {
@@ -286,6 +298,10 @@ where
             }
             let tick = controller.tick();
             app.update_elapsed(cx, controller);
+            // Streamed text skips `publish`, but is activity all the same.
+            if ticks.is_multiple_of(AGE_TICKS) {
+                app.ages.update(cx, app.ui.ages, controller);
+            }
             let mut patched = false;
             if tick
                 && !changed
@@ -389,12 +405,7 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
             }
         };
         let submit = create.clone();
-        let list = variable_list(shown, chat_key, 52.0, {
-            let app = app.clone();
-            move |_, item| chat_row(app.clone(), item)
-        })
-        .flex_1()
-        .min_h(0.0);
+        let list = sidebar_activity::list(cx, app.clone(), shown, query);
 
         let notifications = toasts::switch(app.clone());
 
@@ -441,10 +452,6 @@ fn nav(app: App, label: &'static str, screen: Screen) -> impl View {
             }
         }))
         .on_click(move |cx, _| app.act(cx, |controller| controller.show(screen)))
-}
-
-fn chat_key(item: &ChatItem) -> ConversationId {
-    item.id
 }
 
 fn chat_row(app: App, item: Signal<ChatItem>) -> impl View {
@@ -524,6 +531,15 @@ fn chat_row(app: App, item: Signal<ChatItem>) -> impl View {
                 let id = item.with_untracked(cx, |i| i.id);
                 app.act(cx, |controller| controller.open(id));
             }),
+            text(bind(move |rt| {
+                let id = item.with(rt, |i| i.id);
+                ui.ages.with(rt, |ages| {
+                    ages.get(&id).map(ToString::to_string).unwrap_or_default()
+                })
+            }))
+            .text_size(11.0)
+            .text_color(tone(ui.scheme, |p| p.muted))
+            .shrink(0.0),
             split,
             toggle,
         ))

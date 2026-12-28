@@ -77,7 +77,7 @@ apps/zgx/ui/segmented_fixture.luau,8e24f11bb4c6700d39dd6bb23f3b3c076ad7e8f6,pend
 apps/zgx/ui/sent_pictures_fixture.luau,705d666b68eca00c6cb2185c1738ce83e994add0,pending,,
 apps/zgx/ui/shell_fixture.luau,5139c2bd8b01f1455b3b8953486fe61ecc09d096,pending,,
 apps/zgx/ui/sidebar_defaults_fixture.luau,b5053ea889ebcf8d63f6481d6fafba43af678244,pending,,
-apps/zgx/ui/sidebar_fixture.luau,737437713be3bc4724b4b65070b65757bc6d99b6,pending,,
+apps/zgx/ui/sidebar_fixture.luau,737437713be3bc4724b4b65070b65757bc6d99b6,mapped,activity rows,tests/sidebar.rs and tests/ages.rs. Group layout comparison pending.
 apps/zgx/ui/table_fixture.luau,5f0756aeab810ff8cfeff4bb9fb85b99ad8ce89d,mapped,header and escaped pipes,reads_tables_and_leaves_lone_pipes_alone. Tables use equal columns. Scrolling and sizing comparisons pending.
 apps/zgx/ui/tall_reply_fixture.luau,607cf117b05603d6e171534eb81a106317d6d850,pending,,
 apps/zgx/ui/template_consent_fixture.luau,e64c2d1ac6ea5c5064c0dc8a1df4f49ab132d12f,pending,,
@@ -249,7 +249,7 @@ apps/zgx/ui/tests/shell_route_motion.test.luau,1e1120a5749aa7014c296418e56f2d8d6
 apps/zgx/ui/tests/side_chat_attach.test.luau,ce355c00111bf4c013c728f554f898d29bcb2339,pending,,
 apps/zgx/ui/tests/side_chat_parity.test.luau,313d820f3a893750f8d9d3aaafa44fe15dba1ed6,mapped,composer and turn control,"tests/splits.rs covers independent send, interrupt and promotion. Full composer controls and project tiles pending."
 apps/zgx/ui/tests/side_chat_queue.test.luau,3688d6666682917a9303c53f8ea16b60d4ea2b12,pending,,
-apps/zgx/ui/tests/sidebar_activity.test.luau,16e27de1e440417e3ec882de64d240c14dd1438e,pending,,
+apps/zgx/ui/tests/sidebar_activity.test.luau,16e27de1e440417e3ec882de64d240c14dd1438e,mapped,working shelf,working_chats_fold_but_keep_the_selected_one plus search and list tests. Approval state pending.
 apps/zgx/ui/tests/sidebar_archived.test.luau,d94b4ec3cf1efad33a7462d597bebe5c978d7c60,mapped,reversible archive,tests/sidebar.rs covers draft retention and restart. Open windows reload changes on restart.
 apps/zgx/ui/tests/sidebar_defaults.test.luau,7f5111138185a02e618f1c8d469c428a49cacf52,pending,,
 apps/zgx/ui/tests/sidebar_delete_children.test.luau,851865c38f29d275f9db8c5e21e06fa089290fb8,pending,,
@@ -257,7 +257,7 @@ apps/zgx/ui/tests/sidebar_delete_refused.test.luau,028b5b9947c8ec5b6eacd92adb527
 apps/zgx/ui/tests/sidebar_device_new_chat.test.luau,f2574562e84261114f60f265c893077c7107fa84,pending,,
 apps/zgx/ui/tests/sidebar_empty_projects.test.luau,32fc1cc49d3862e0d01eaf46db83387d00765c6f,pending,,
 apps/zgx/ui/tests/sidebar_filter_name.test.luau,17c9909fb935fe3690aa66fc9b0b5f23321c9150,pending,,
-apps/zgx/ui/tests/sidebar_groups.test.luau,f3f2433983745575b1f36810b6fb55a17b8fc6c9,pending,,
+apps/zgx/ui/tests/sidebar_groups.test.luau,f3f2433983745575b1f36810b6fb55a17b8fc6c9,mapped,show more and less,a_long_list_shows_more_and_less covers five-row fold and expansion. Project and device groups pending.
 apps/zgx/ui/tests/sidebar_in_place.test.luau,488d73dfa7d5b736d988b5d4bbeb34cb2a6cf88d,pending,,
 apps/zgx/ui/tests/sidebar_jump_hints.test.luau,687d5a22a675a697b5c61c6402d14a51e6224431,pending,,
 apps/zgx/ui/tests/sidebar_motion.test.luau,b40f35baa0777ba199ddc9495eabc32f00b9f9a6,pending,,
@@ -275,7 +275,7 @@ apps/zgx/ui/tests/templates_in_place.test.luau,8bbd2f5439e845c00576dc63c996972af
 apps/zgx/ui/tests/templates_previews.test.luau,487ddef26e5c44e4d1178b16d26762d69c126892,pending,,
 apps/zgx/ui/tests/themes_in_place.test.luau,af3e6183b13013e20f8bd4d4fa9176fd6e426eb6,pending,,
 apps/zgx/ui/tests/thought_fold_motion.test.luau,b45875e3d3be2d926a710e95765db50a7a0a32c6,pending,,
-apps/zgx/ui/tests/time_ago.test.luau,58359079593e9c67fcd39c09ec3d1efb5d6554e2,pending,,
+apps/zgx/ui/tests/time_ago.test.luau,58359079593e9c67fcd39c09ec3d1efb5d6554e2,mapped,sidebar activity times,"tests/ages.rs tests observed times, units and restart. Unknown history is undated."
 apps/zgx/ui/tests/toasts.test.luau,96d507182bb710477cc8cf02f7db035b9ce898f3,pending,,
 apps/zgx/ui/tests/tool_detail.test.luau,62ebe0681d3d6185cb88201a9497af7645acf843,pending,,
 apps/zgx/ui/tests/tool_pictures.test.luau,7172bab18c030a0f94374a77a608b599e39b3cb1,pending,,

@@ -8,6 +8,9 @@ use crate::files::Files;
 use crate::model::{Author, Conversation, Reference, Row, Screen};
 use crate::tasks::{Dashboard, Status, Task};
 
+/// The [`ChatItem::status`] of a chat with a running turn.
+pub const WORKING: &str = "Working…";
+
 /// One row of the sidebar.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatItem {
@@ -283,7 +286,7 @@ fn list_status(conversation: &Conversation) -> &'static str {
     if conversation.submission_error().is_some() {
         "Not confirmed"
     } else if conversation.running_turn().is_some() {
-        "Working…"
+        WORKING
     } else {
         ""
     }
