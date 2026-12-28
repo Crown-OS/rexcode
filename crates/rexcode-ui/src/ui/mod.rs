@@ -478,7 +478,6 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
                 if title.trim().is_empty() {
                     return;
                 }
-                ui.new_title.set(cx, String::new());
                 // The new chat must not be hidden by an earlier search.
                 query.set(cx, String::new());
                 archive_view.set(cx, false);
@@ -488,7 +487,10 @@ fn sidebar(app: App, settings: Settings, layout: sidebar_layout::SidebarLayout) 
                     .as_ref()
                     .and_then(|controller| controller.model().selected());
                 app.act(cx, |controller| controller.create(&title));
-                ui.folds.adopt(cx, &app, selected);
+                if ui.chrome.with_untracked(cx, |c| c.selected != selected) {
+                    ui.new_title.set(cx, String::new());
+                    ui.folds.adopt(cx, &app, selected);
+                }
             }
         };
         let submit = create.clone();

@@ -108,3 +108,45 @@ fn the_selected_model_is_part_of_the_submitted_command() -> anyhow::Result<()> {
     assert!(choice(Agent::Claude, "--resume").binding().is_err());
     Ok(())
 }
+
+#[test]
+fn quick_create_respects_the_saved_provider_and_never_falls_back_on_corruption()
+-> anyhow::Result<()> {
+    use rexcode_protocol::{Command, CommandEnvelope};
+    use std::sync::mpsc;
+    use std::time::Duration;
+    struct Capture(mpsc::Sender<Command>);
+    impl Transport for Capture {
+        fn send(&self, request: &Request) -> anyhow::Result<Response> {
+            if let Request::Submit(envelope) = request {
+                let CommandEnvelope { command, .. } = envelope;
+                self.0.send(command.clone())?;
+            }
+            bail!("offline")
+        }
+    }
+    let state = tempfile::tempdir()?;
+    let (tx, rx) = mpsc::channel();
+    let mut controller = Controller::new(
+        Capture(tx),
+        Index::new(state.path().join("list.json")),
+        None,
+    )?
+    .with_project(state.path());
+    let picked = choice(Agent::Claude, "sonnet");
+    controller.remember_new_chat(None, picked.clone());
+    controller.create("Quick");
+    let Command::CreateBoundConversation { title, binding } =
+        rx.recv_timeout(Duration::from_secs(5))?
+    else {
+        bail!("quick create lost its model")
+    };
+    assert_eq!(title, "Quick");
+    assert_eq!(Some(binding), picked.binding()?);
+    let before = controller.model().selected();
+    fs::write(state.path().join("list.newchat"), "broken")?;
+    controller.create("Refuse");
+    assert_eq!(controller.model().selected(), before);
+    assert!(controller.error().is_some());
+    Ok(())
+}

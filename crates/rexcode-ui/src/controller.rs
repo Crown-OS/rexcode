@@ -575,8 +575,13 @@ impl Controller {
         self.submit(|model, command| model.create_with_choice(command, title, choice));
     }
 
+    /// Quick creation uses the same saved project choice as the dialog. An
+    /// unreadable preference must not silently route a prompt to another agent.
     pub fn create(&mut self, title: &str) {
-        self.submit(|model, command| model.create(command, title));
+        match self.new_chat_choice() {
+            Ok((_, choice)) => self.create_with_choice(title, &choice),
+            Err(error) => self.error = Some(format!("{error:#}")),
+        }
     }
 
     pub fn move_draft(&mut self) {
