@@ -1,6 +1,7 @@
 //! The project's files and an editor for one of them, or its Git changes.
 
 pub(super) mod annotation;
+mod breadcrumbs;
 mod changes;
 mod editor_menu;
 mod filter;
@@ -390,24 +391,13 @@ fn editor(app: App, local: Local) -> impl View {
     let covered = move |rt: &mut Runtime| tree.get(rt) && panes.get(rt).narrow();
     let flex = move |rt: &mut Runtime| if covered(rt) { 0.0 } else { 1.0 };
     vstack((
-        text(bind(move |rt| {
-            ui.chrome.with(rt, |c| {
-                let files = &c.files;
-                let Some(path) = &files.path else {
-                    return "Select a file to edit it.".to_owned();
-                };
-                let state = if files.saving {
-                    " · Saving…"
-                } else if files.dirty {
-                    " · Unsaved changes"
-                } else {
-                    ""
-                };
-                format!("{path}{state}")
-            })
-        }))
-        .font_semibold()
-        .truncate(),
+        text("Select a file to edit it.")
+            .font_semibold()
+            .truncate()
+            .hidden(bind(move |rt| {
+                ui.chrome.with(rt, |c| c.files.path.is_some())
+            })),
+        breadcrumbs::view(app.clone(), local),
         text(bind(move |rt| {
             ui.chrome.with(rt, |c| {
                 if c.files.loading {
