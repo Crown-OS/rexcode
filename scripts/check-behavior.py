@@ -14,6 +14,8 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("streaming markdown with multi-byte UTF-8", "streamed_multi_byte_text_survives_shifting_syntax"),
+    ("fenced code with backslash before multi-byte", "streamed_code_keeps_backslashes_before_multi_byte_text"),
     ("a session's state, title and arrival", "rows_keep_their_identity_through_a_rename_and_an_arrival"),
     ("a launch on the session it was left on", "the_chat_left_on_is_restored_with_the_keys"),
     ("the sidebar opens with Activity", "activity_is_on_by_default_and_the_choice_is_kept"),

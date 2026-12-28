@@ -1531,8 +1531,72 @@ mod tests {
             assert_eq!(grown.line_start, fresh.line_start, "{source:?}");
             let rows = grown.rows();
             assert_eq!(rows, fresh.rows(), "{source:?}");
+            // Segments slice block texts around pictures.
+            assert!(grown.segments().eq(fresh.segments()), "{source:?}");
             _held = rows;
         }
+    }
+
+    /// Streams `source` one character at a time and returns its shown text.
+    fn streamed_text(source: &str) -> String {
+        let pieces = source.char_indices();
+        assert_streams("", pieces.map(|(at, c)| &source[at..at + c.len_utf8()]));
+        let mut document = Document::default();
+        document.update(source);
+        let shown: Vec<_> = document.segments().map(|(_, _, text)| text).collect();
+        shown.join("\n")
+    }
+
+    #[test]
+    fn streamed_multi_byte_text_survives_shifting_syntax() {
+        let source = "Start — **alpha** — *café* — “日本語” and **🚀em—dash** plus \
+                      `code—日本語` and **x*y—z*w** end!\n\n```lua\nlocal s = \"日本語—🚀\"\n```";
+        let shown = streamed_text(source);
+        assert!(shown.contains("**x*y—z*w** end!"), "{shown:?}");
+        assert!(shown.contains("local s = \"日本語—🚀\""), "{shown:?}");
+    }
+
+    #[test]
+    fn streamed_code_keeps_backslashes_before_multi_byte_text() {
+        let lines = [
+            r#"path = "C:\日本語""#,
+            r#"echo "C:\日本語" $'\🚀'"#,
+            r#"const re = /\日本語/g; const s = "\café""#,
+        ];
+        let source = format!(
+            "```python\n{}\n```\n\n```bash\n{}\n```\n\n```javascript\n{}\n```",
+            lines[0], lines[1], lines[2],
+        );
+        let shown = streamed_text(&source);
+        for line in lines {
+            assert!(shown.contains(line), "{line:?} in {shown:?}");
+        }
+        // Escapes skip two bytes, which can end inside a character.
+        streamed_text(r"\é `\日` \$$ ![\🚀](a.png) \—$$x$$ \“");
+    }
+
+    #[test]
+    fn streamed_links_prices_and_inline_code_match_a_fresh_parse() {
+        let source: String = (1..=30)
+            .map(|part| {
+                format!(
+                    "The plan costs $5 and $10 a seat, or \\$3 with the discount; the bound \
+                     is $O(n \\log n)$ for part {part}, and **the rest** follows from it. A \
+                     [link](https://example.com/{part}) and `inline code` too.\n\n"
+                )
+            })
+            .collect();
+        // The text is ASCII, so every chunk is valid on its own.
+        let chunks = source.as_bytes().chunks(24);
+        assert_streams("", chunks.filter_map(|c| std::str::from_utf8(c).ok()));
+        let mut document = Document::default();
+        document.update(&source);
+        assert_eq!(document.blocks.len(), 30);
+        assert!(
+            document
+                .segments()
+                .any(|(_, _, text)| text.contains("for part 30,"))
+        );
     }
 
     #[test]
@@ -1540,7 +1604,7 @@ mod tests {
         const PIECES: &[&str] = &[
             "a", "x y", "{\"k\":", "é表", "İ", " ", "\t", "\n", "\n", "\n\n", "\r", "\r\n", "|",
             "-", "*", "_", "+", "#", "`", "```", "~~~", "chart", "1", ".", ")", ":", "\\", "|---|",
-            "- ", "## ", "$", "$$", "mermaid", "![", "](", "![a](b)",
+            "- ", "## ", "$", "$$", "mermaid", "![", "](", "![a](b)", "—", "🚀", "“", "\u{3000}",
         ];
         // A fixed xorshift sequence, so that a failure can be repeated.
         let mut seed = 0x2545_f491_4f6c_dd1d_u64;
