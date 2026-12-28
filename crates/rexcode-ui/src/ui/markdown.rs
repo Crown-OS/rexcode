@@ -1,8 +1,9 @@
 //! Block-level Markdown for assistant replies.
 //!
-//! Replies are untrusted. Everything is shown as plain text: nothing is
+//! Replies are untrusted. Everything is shown as plain text: nothing here is
 //! clickable or fetched, and HTML and inline markers appear as written. The one
 //! exception is email addresses, which [`super::private`] hides until asked.
+//! Links to project files are listed separately by [`super::file_links`].
 //!
 //! A reply streams in, so [`Document`] keeps the blocks which later text cannot
 //! change and reparses only the tail. Long code, paragraphs and tables are
@@ -61,7 +62,7 @@ enum Block {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Fence {
+pub(super) struct Fence {
     mark: u8,
     length: usize,
     indent: usize,
@@ -351,7 +352,7 @@ fn indentation(line: &str) -> usize {
 }
 
 /// The fence a line opens, and the language named after it.
-fn opening(line: &str) -> Option<(Fence, &str)> {
+pub(super) fn opening(line: &str) -> Option<(Fence, &str)> {
     let indent = indentation(line);
     let rest = &line[indent..];
     let mark = *rest.as_bytes().first()?;
@@ -371,7 +372,7 @@ fn opening(line: &str) -> Option<(Fence, &str)> {
     Some((fence, info.split_whitespace().next().unwrap_or_default()))
 }
 
-fn closes(line: &str, fence: Fence) -> bool {
+pub(super) fn closes(line: &str, fence: Fence) -> bool {
     let rest = line.trim_start_matches(' ').trim_end();
     indentation(line) <= 3
         && rest.len() >= fence.length

@@ -124,7 +124,7 @@ apps/zgx/ui/tests/chat_find.test.luau,b6e297358106a9920060b75a5c839dd8301897ea,m
 apps/zgx/ui/tests/chat_fixture_host.test.luau,b02147e762fc66c6a58c99bc2b0f62d6ad197d5b,pending,,
 apps/zgx/ui/tests/chat_in_place.test.luau,28f27befbe6218204f69d4a23830267cebf5b9a5,pending,,
 apps/zgx/ui/tests/chat_invocations.test.luau,c968c9b3c2c275c02231def0e3c089d005085e93,pending,,
-apps/zgx/ui/tests/chat_links.test.luau,b422f2d7c6fe782f8966f4d6085f3697b497da1d,pending,,
+apps/zgx/ui/tests/chat_links.test.luau,b422f2d7c6fe782f8966f4d6085f3697b497da1d,mapped,project files in assistant messages,"resolves_project_paths_and_line_forms and a_reply_link_opens_the_project_file. File opens without line selection, prompt mentions pending."
 apps/zgx/ui/tests/chat_parity.test.luau,e546ac349aaf8bd3448b8be61595780f41e74945,pending,,
 apps/zgx/ui/tests/chat_question_back.test.luau,43fadbfe18765fdd12f1c35bcec0d09574cba1cd,pending,,
 apps/zgx/ui/tests/chat_sender.test.luau,85c806436f865f4cbcb42e091ea7ac83bd285677,pending,,

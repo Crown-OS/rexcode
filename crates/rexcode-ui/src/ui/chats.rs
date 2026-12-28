@@ -272,7 +272,12 @@ fn entry(cx: &mut Cx, app: App, item: Signal<Entry>, find: Find) -> impl View + 
                 .font_semibold()
                 .text_color(tone(ui.scheme, |p| p.muted)),
             if speaker == Speaker::Assistant {
-                super::markdown::reply(cx, item, ui.scheme, find.text_hook(key)).boxed()
+                vstack((
+                    super::markdown::reply(cx, item, ui.scheme, find.text_hook(key)),
+                    super::file_links::view(cx, app, item),
+                ))
+                .items_stretch()
+                .boxed()
             } else {
                 let hook = find.text_hook(key);
                 let plain = text(bind(move |rt| item.with(rt, |entry| entry.text.clone())));

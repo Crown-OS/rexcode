@@ -6,6 +6,7 @@ mod chart;
 mod chat_filter;
 mod chats;
 mod dashboard;
+mod file_links;
 mod files;
 mod history;
 mod markdown;

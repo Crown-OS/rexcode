@@ -404,7 +404,12 @@ fn row(
         Speaker::Notice => "Notice",
     };
     let body = if speaker == Speaker::Assistant {
-        super::markdown::reply(cx, item, ui.scheme, std::rc::Rc::new(|_, _, _| {})).boxed()
+        vstack((
+            super::markdown::reply(cx, item, ui.scheme, std::rc::Rc::new(|_, _, _| {})),
+            super::file_links::view(cx, app.clone(), item),
+        ))
+        .items_stretch()
+        .boxed()
     } else {
         text(bind(move |rt| item.with(rt, |entry| entry.text.clone())))
             .leading(1.4)
