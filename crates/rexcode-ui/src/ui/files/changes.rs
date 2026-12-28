@@ -6,6 +6,7 @@
 //! of the `keyed` view that made it, so a newer one drops the older result.
 
 mod branches;
+mod diff;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -134,7 +135,7 @@ pub(super) fn view(app: App) -> impl View {
             // Kept mounted, so that the open diff survives a look at branches.
             hstack((
                 list(app.clone(), local),
-                diff(app, local),
+                diff::view(app, local),
                 list_loader(root.clone(), local),
                 diff_loader(root, local),
             ))
@@ -582,40 +583,17 @@ fn line_index(line: &Line) -> usize {
     line.index
 }
 
-fn diff(app: App, local: Local) -> impl View {
-    let ui = app.ui;
-    vstack((
-        text(bind(move |rt| {
-            local.wanted.with(rt, |(_, item)| {
-                item.as_ref()
-                    .map_or_else(String::new, |i| i.label.to_string())
-            })
-        }))
-        .font_semibold()
-        .truncate(),
-        text(bind(move |rt| local.diff_note.get(rt)))
-            .text_size(12.0)
-            .text_color(tone(ui.scheme, |p| p.muted)),
-        // A new list for each request, starting at the top.
-        keyed(
-            move |rt| local.wanted.with(rt, |w| w.0),
-            move |_, _| {
-                variable_list(local.lines, line_index, 20.0, move |_, line| {
-                    line_row(ui.scheme, line)
-                })
-                .flex_1()
-                .min_h(0.0)
-            },
-        )
-        .flex_1()
-        .min_h(0.0),
-    ))
-    .items_stretch()
-    .gap(6.0)
-    .flex_1()
-    .min_w(0.0)
-    .min_h(0.0)
-    .overflow_hidden()
+fn line_color(look: theme::Look, kind: LineKind) -> Color {
+    let dark = look.scheme == ColorScheme::Dark;
+    let palette = theme::palette(look);
+    match kind {
+        LineKind::Added if dark => rgb(0x1d3326),
+        LineKind::Added => rgb(0xe3f5e6),
+        LineKind::Removed if dark => rgb(0x3d2226),
+        LineKind::Removed => rgb(0xfce6e6),
+        LineKind::File | LineKind::Hunk => palette.raised,
+        LineKind::Context | LineKind::Note => palette.surface,
+    }
 }
 
 fn line_row(scheme: Signal<crate::ui::theme::Look>, line: Signal<Line>) -> impl View {
@@ -641,17 +619,7 @@ fn line_row(scheme: Signal<crate::ui::theme::Look>, line: Signal<Line>) -> impl 
     .gap(8.0)
     .px(6.0)
     .bg(bind(move |rt| {
-        let scheme = scheme.get(rt);
-        let dark = scheme.scheme == ColorScheme::Dark;
-        let palette = theme::palette(scheme);
-        match line.with(rt, |l| l.kind) {
-            LineKind::Added if dark => rgb(0x1d3326),
-            LineKind::Added => rgb(0xe3f5e6),
-            LineKind::Removed if dark => rgb(0x3d2226),
-            LineKind::Removed => rgb(0xfce6e6),
-            LineKind::File | LineKind::Hunk => palette.raised,
-            LineKind::Context | LineKind::Note => palette.surface,
-        }
+        line_color(scheme.get(rt), line.with(rt, |l| l.kind))
     }))
 }
 
