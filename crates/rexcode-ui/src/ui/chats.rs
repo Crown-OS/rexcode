@@ -1,5 +1,6 @@
 //! The transcript and composer of the selected chat.
 
+mod checklist;
 mod composer;
 pub(super) mod file_mentions;
 mod find;
@@ -222,6 +223,7 @@ fn chat(cx: &mut Cx, app: App, id: ConversationId) -> impl View + use<> {
             Some(format!("Not up to date: {error}"))
         }),
         unconfirmed(app.clone()),
+        checklist::view(cx, &app, id),
         scroll_view(composer(app, id, follow, field))
             .max_h(240.0)
             .min_h(0.0),
