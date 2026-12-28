@@ -13,6 +13,18 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("relative, absolute and file:// links resolve inside", "resolves_project_paths_and_line_forms"),
+    ("paths decode once; unsafe decodes", "rejects_unsafe_outside_and_unfileshaped_destinations"),
+    ("the palette opening a chat gives its composer the keys", "going_to_a_chat_focuses_its_composer"),
+    ("composer geometry: expansion and contraction have distinct", "a_line_break_or_a_long_line_expands_with_hysteresis"),
+    ("Autosave saves a moment after the typing stops", "autosave_is_opt_in_and_waits_for_typing_to_stop"),
+    ("a long group shows five", "a_long_list_shows_more_and_less"),
+    ("Jump to latest keeps the focus on the pane", "each_pane_jumps_to_its_latest_and_takes_the_keyboard"),
+    ("a stand-in is the same every time", "stand_ins_are_stable_as_long_and_keep_separators"),
+    ("a click shows that one address", "a_switch_reveals_one_address_and_hides_it_again"),
+    ("a draft taken in one chat is put back in another whole", "a_moved_draft_takes_its_chips"),
+    ("a chat attached in the composer is a card", "attaches_a_chat_sends_its_link_and_follows_it"),
+    ("of five, the stack shows its four", "bounded_and_only_shown_toasts_expire"),
     ("a running timer always shows its seconds", "running_timer_always_shows_seconds"),
     ("a draft put back over words already there", "draft_transfer_preserves_the_destination_through_semantic_actions"),
     ("acronym, scattered, and long non-matching queries", "queries_rank_prefixes_words_substrings_then_scattered_letters"),
