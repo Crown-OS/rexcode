@@ -4,6 +4,7 @@
 //! forwards user actions to it and calls [`Controller::tick`] on a timer.
 //! No method blocks on the daemon.
 
+pub mod bots;
 mod controller;
 mod drafts;
 pub mod files;

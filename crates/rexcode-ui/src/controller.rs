@@ -10,6 +10,7 @@ use anyhow::Context;
 use rexcode_cli::{Client, paths, request};
 use rexcode_protocol::{CommandId, ConversationId};
 
+use crate::bots::{self, Bot, Profiles};
 use crate::drafts::Drafts;
 use crate::files::Files;
 use crate::index::Index;
@@ -37,6 +38,9 @@ pub struct Controller {
     error: Option<String>,
     files: Files,
     projects: Registry,
+    /// Bots as last read or written by this window.
+    bots: Profiles,
+    pub(crate) bots_revision: u64,
     /// What the sidebar hides, including changes still being written.
     archived: BTreeSet<ConversationId>,
     /// The archive as last known to be on disk.
@@ -142,7 +146,16 @@ impl Controller {
             drafts = Some(recovered);
             error = failure.or(error);
         }
+        let mut profiles = Profiles::default();
+        if let Some(index) = &index {
+            match bots::load(index) {
+                Ok(loaded) => profiles = loaded,
+                Err(failure) => error = error.or(Some(format!("{failure:#}"))),
+            }
+        }
         let mut controller = Self {
+            bots: profiles,
+            bots_revision: 1,
             drafts,
             draft_error: None,
             draft_warned: false,
@@ -308,6 +321,84 @@ impl Controller {
         };
         self.projects = registry;
         Ok(value)
+    }
+
+    pub fn bots(&self) -> &[Bot] {
+        &self.bots.bots
+    }
+
+    /// Inserts a bot with ID zero, or changes a saved one, and returns its ID.
+    /// The home and chats of `bot` are ignored; saved ones are kept.
+    pub fn save_bot(&mut self, bot: Bot) -> anyhow::Result<u64> {
+        self.change_bots(|profiles| profiles.put(bot))
+    }
+
+    /// Removes the profile only. Its chats stay.
+    pub fn delete_bot(&mut self, id: u64) -> anyhow::Result<()> {
+        self.change_bots(|profiles| profiles.remove(id))
+    }
+
+    /// Shows the home chat of a bot, making it first if there is none. A new one
+    /// has the bot's guidance in its draft. Nothing is sent.
+    pub fn open_bot(&mut self, id: u64) -> anyhow::Result<()> {
+        let index = self.index.as_ref().context("there is no chat list")?;
+        let saved = bots::load(index)?;
+        if saved.bots != self.bots.bots {
+            self.bots = saved;
+            self.bots_revision = self.bots_revision.wrapping_add(1);
+        }
+        let home = self.bots.get(id)?.home;
+        match home {
+            Some(home) => {
+                self.open(home);
+                Ok(())
+            }
+            None => self.start_bot_chat(id, None),
+        }
+    }
+
+    /// Makes another chat for a bot, with its guidance in the draft. Nothing is
+    /// sent.
+    pub fn new_bot_chat(&mut self, id: u64, title: &str) -> anyhow::Result<()> {
+        let title = title.trim();
+        anyhow::ensure!(!title.is_empty(), "a chat needs a title");
+        self.start_bot_chat(id, Some(title))
+    }
+
+    fn change_bots<T>(
+        &mut self,
+        edit: impl FnOnce(&mut Profiles) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        let index = self.index.as_ref().context("there is no chat list")?;
+        let (profiles, value) = bots::change(index, edit)?;
+        self.bots = profiles;
+        self.bots_revision = self.bots_revision.wrapping_add(1);
+        Ok(value)
+    }
+
+    /// Makes the home chat if there is no `title`.
+    fn start_bot_chat(&mut self, id: u64, title: Option<&str>) -> anyhow::Result<()> {
+        let command = request::new_command_id()?;
+        let chat = request::created_conversation(command)?;
+        // Record who owns the chat before the daemon can create it.
+        let (existing, bot) = self.change_bots(|profiles| {
+            let existing = profiles.link(id, chat, title.is_none())?;
+            Ok((existing, profiles.get(id)?.clone()))
+        })?;
+        // Another window made the home first.
+        if let Some(home) = existing {
+            self.open(home);
+            return Ok(());
+        }
+        let title = title.unwrap_or(&bot.name);
+        let job = self.model.create_with_choice(command, title, &bot.choice)?;
+        self.error = None;
+        if let Some(guidance) = bot.guidance() {
+            self.set_draft_for(chat, guidance);
+        }
+        self.save();
+        self.dispatch(job);
+        Ok(())
     }
 
     /// The listed project that is open, and the agent and model last picked
@@ -671,6 +762,18 @@ impl Controller {
             }
             if let Some(index) = &self.index
                 && let Err(error) = index.remove(id)
+            {
+                self.error = Some(format!("{error:#}"));
+            }
+            let owned = self
+                .bots()
+                .iter()
+                .any(|bot| bot.home == Some(id) || bot.chats.contains(&id));
+            if owned
+                && let Err(error) = self.change_bots(|profiles| {
+                    profiles.forget(id);
+                    Ok(())
+                })
             {
                 self.error = Some(format!("{error:#}"));
             }

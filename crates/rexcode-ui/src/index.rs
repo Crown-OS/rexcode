@@ -49,7 +49,29 @@ impl Index {
         &self,
         extension: &str,
     ) -> anyhow::Result<T> {
-        match fs::read(self.path.with_extension(extension)) {
+        self.read_bounded(extension, u64::MAX)
+    }
+
+    pub(crate) fn read_bounded<T: Default + serde::de::DeserializeOwned>(
+        &self,
+        extension: &str,
+        limit: u64,
+    ) -> anyhow::Result<T> {
+        use std::io::Read;
+        let read = |mut file: fs::File| -> io::Result<Vec<u8>> {
+            if !file.metadata()?.is_file() {
+                return Err(io::Error::other("expected a regular file"));
+            }
+            let mut bytes = Vec::new();
+            Read::by_ref(&mut file)
+                .take(limit.saturating_add(1))
+                .read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > limit {
+                return Err(io::Error::other("sidecar exceeds size limit"));
+            }
+            Ok(bytes)
+        };
+        match fs::File::open(self.path.with_extension(extension)).and_then(read) {
             Ok(bytes) => serde_json::from_slice(&bytes).context("invalid sidecar file"),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(T::default()),
             Err(error) => Err(error).context("cannot read a sidecar file"),
@@ -78,10 +100,27 @@ impl Index {
     where
         T: Default + Serialize + serde::de::DeserializeOwned,
     {
+        self.edit_private(extension, u64::MAX, |contents| {
+            change(contents);
+            Ok(())
+        })
+        .map(drop)
+    }
+
+    /// Validate the edit under the lock before creating a replacement file.
+    pub(crate) fn edit_private<T, R>(
+        &self,
+        extension: &str,
+        limit: u64,
+        edit: impl FnOnce(&mut T) -> anyhow::Result<R>,
+    ) -> anyhow::Result<(T, R)>
+    where
+        T: Default + Serialize + serde::de::DeserializeOwned,
+    {
         use std::os::unix::fs::OpenOptionsExt;
         let _lock = self.lock()?;
-        let mut contents = self.load_sidecar(extension)?;
-        change(&mut contents);
+        let mut contents = self.read_bounded(extension, limit)?;
+        let result = edit(&mut contents)?;
         let temporary = self.path.with_extension(format!("{extension}.tmp"));
         // A leftover would keep its old permissions.
         match fs::remove_file(&temporary) {
@@ -97,7 +136,7 @@ impl Index {
         file.sync_all()?;
         fs::rename(&temporary, self.path.with_extension(extension))?;
         fs::File::open(self.parent())?.sync_all()?;
-        Ok(())
+        Ok((contents, result))
     }
 
     pub fn new(path: impl Into<PathBuf>) -> Self {
