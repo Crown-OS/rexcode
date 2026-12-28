@@ -13,6 +13,8 @@ DESKTOP = ROOT / "crates/rexcode-ui"
 # Substrings of upstream test names and their related Rust tests. The assertions
 # are independent. Passing these checks does not certify pixel or input parity.
 CHECKS = [
+    ("editor menu: each item is enabled", "only_what_can_be_done_is_enabled"),
+    ("editor menu: each item does its action", "editor_menu_selects_copies_and_cuts_the_live_text"),
     ("a break in a list item continues it", "a_break_inside_a_long_draft_keeps_the_caret_in_the_new_item"),
     ("a break in a fenced block is plain", "a_break_over_a_selection_or_in_a_fence_is_plain"),
     ("history arriving above the top of the rows shown", "restoring_corrects_to_the_same_place_in_the_same_message"),

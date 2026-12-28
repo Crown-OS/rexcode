@@ -1,6 +1,7 @@
 //! The project's files and an editor for one of them, or its Git changes.
 
 mod changes;
+mod editor_menu;
 mod filter;
 mod github;
 mod panes;
@@ -508,7 +509,9 @@ fn contents(app: App, autosave: Signal<bool>, lightbox: Signal<bool>) -> impl Vi
             let edit = app.clone();
             let submit = app.clone();
             let toggle = app.clone();
+            let handle = TextAreaHandle::new(cx);
             let editor = text_area(ui.file_text, "Empty file")
+                .configure(|kind| kind.handle(handle))
                 .label("File contents")
                 .text_size(sized(14.0))
                 .w_full()
@@ -538,6 +541,7 @@ fn contents(app: App, autosave: Signal<bool>, lightbox: Signal<bool>) -> impl Vi
                     }
                 })
                 .on_submit(move |cx, _| act(&submit, cx, Files::save));
+            let editor = editor_menu::view(cx, editor, handle, ui.file_text);
             vstack((
                 preview::view(cx, ui.scheme, ui.file_text, &path, editor),
                 hstack((

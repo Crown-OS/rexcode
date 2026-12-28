@@ -21,7 +21,7 @@ apps/zgx/ui/demo_fixture.luau,3879548eea26ddac4361219f3eea3125291f9358,pending,,
 apps/zgx/ui/dictation_fixture.luau,a038795f294c54b342721d4c6fcbc87386d2b3b4,pending,,
 apps/zgx/ui/display_tools_fixture.luau,7c566921493ea3a83d6fc15deaf0d0447c7fce34,pending,,
 apps/zgx/ui/dropdown_long_fixture.luau,355be6ec675e0eae1c764b7e9b4479642af31f4a,pending,,
-apps/zgx/ui/editor_menu_fixture.luau,793528768ed999912bad7d85681f321d9c3aed20,pending,,
+apps/zgx/ui/editor_menu_fixture.luau,793528768ed999912bad7d85681f321d9c3aed20,mapped,editable document,editor_menu_selects_copies_and_cuts_the_live_text opens the live text area menu. Read-only and other field variants pending.
 apps/zgx/ui/elapsed_fixture.luau,87b1ce13340a68c77e7604bfed77ba04bda306ac,mapped,42 / 60 / 202 / 3922 seconds,running_timer_always_shows_seconds checks all four labels. Paired captures pending.
 apps/zgx/ui/engine_update_fixture.luau,2d5ce90d047f10072ec6bf1fb3e449c9b13d9d9e,pending,,
 apps/zgx/ui/files_fixture.luau,744d1dca0dd18086284527be3473fce81efa4ac3,mapped,tree and editor,edits_and_saves_a_project_file drives filter and toggles tree. Paired captures pending.
@@ -151,7 +151,7 @@ apps/zgx/ui/tests/composer_place.test.luau,4ac2c2f58422c9546a8fbc46e7d15225350e7
 apps/zgx/ui/tests/composer_press.test.luau,cb08102fff2bebfb7878a57af4d45767a76d938e,mapped,blank composer space,Desktop semantic test checks blank press and button behavior. Real pointer input pending.
 apps/zgx/ui/tests/date_picker.test.luau,360e87e42ac1232efac015eb150e1b8feb55f8a2,mapped,calendar keyboard navigation,tests/date_picker.rs the_keyboard_picks_a_day_into_the_draft. Minimum and time control pending.
 apps/zgx/ui/tests/dropdown_long.test.luau,c9a6d136ed8e82da60d09a9fcbef6e0fac96ebaa,pending,,
-apps/zgx/ui/tests/editor_menu.test.luau,0619f589a56def325332bffc0566daeb0968dcb8,pending,,
+apps/zgx/ui/tests/editor_menu.test.luau,0619f589a56def325332bffc0566daeb0968dcb8,mapped,file editor menu,"editor_menu_selects_copies_and_cuts_the_live_text, only_what_can_be_done_is_enabled and paste_reaches_the_editor exercise native actions. Platform lookup and pointer comparison pending."
 apps/zgx/ui/tests/elapsed_time.test.luau,1472d90b82cfe89a91e1e6f3cb1950c97ebb3f86,mapped,line 1,zgx test ui 'running timer' passed. Desktop creates_a_chat_sends_and_offers_interrupt checks the live label. Time starts on observation after reconnect.
 apps/zgx/ui/tests/engine_update.test.luau,9eb24209f0bac18d654a130ba4040bb9b1f1c5ad,pending,,
 apps/zgx/ui/tests/error_reporting.test.luau,4348863ea72b03b67149c5e085662447f7f26ec5,pending,,
