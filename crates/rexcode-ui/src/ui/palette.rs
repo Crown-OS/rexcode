@@ -351,9 +351,21 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
                     .text_size(sized(12.0))
                     .truncate()
                     .min_w(0.0),
-                text(bind(move |rt| counts.get(rt).in_scope(kind).to_string()))
-                    .text_size(sized(11.0))
-                    .text_color(tone(ui.scheme, |p| p.tertiary)),
+                text(bind(move |rt| {
+                    // An unrequested scan has no count yet. Keep the tab
+                    // available without implying that the project is empty.
+                    if kind == Scope::Files
+                        && (files.with(rt, Option::is_none)
+                            || (scope.get(rt) != Scope::Files
+                                && needle.with(rt, |q| q.chars().nth(1).is_none())))
+                    {
+                        String::new()
+                    } else {
+                        counts.get(rt).in_scope(kind).to_string()
+                    }
+                }))
+                .text_size(sized(11.0))
+                .text_color(tone(ui.scheme, |p| p.tertiary)),
             ))
             .items_center()
             .h(26.0)
@@ -603,19 +615,13 @@ fn row(
             .text_size(sized(11.0))
             .text_color(tone(ui.scheme, |p| p.tertiary))
     });
-    let settings = Rc::clone(&app.settings);
     let check = if let Target::Setting(action) = target {
+        let settings = Rc::clone(&app.settings);
         Some(
-            text(bind(move |rt| {
-                if action.checked(&settings, rt) {
-                    "✓"
-                } else {
-                    ""
-                }
-                .to_owned()
-            }))
-            .text_color(tone(ui.scheme, |p| p.muted))
-            .text_size(sized(13.0)),
+            icon_colored(icons::CHECK, 2.0, |theme| theme.text.icon)
+                .size(14.0)
+                .shrink(0.0)
+                .hidden(bind(move |rt| !action.checked(&settings, rt))),
         )
     } else {
         None
