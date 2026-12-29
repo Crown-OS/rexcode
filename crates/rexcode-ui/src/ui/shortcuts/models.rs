@@ -3,6 +3,7 @@
 
 use super::{Agent, App, Choice, Picks, sized, tone};
 use crate::ui::markdown::mounted;
+use crate::ui::provider_mark;
 use crate::ui::theme::{Look, palette};
 use crownui::ext::{Key, NamedKey};
 use crownui::prelude::*;
@@ -35,6 +36,10 @@ fn catalog(saved: impl IntoIterator<Item = Choice>) -> Vec<Row> {
 }
 
 fn search(rows: &[Row], query: &str) -> Vec<usize> {
+    let query = query.trim();
+    if query.is_empty() {
+        return (0..rows.len()).collect();
+    }
     let query = query.to_ascii_lowercase();
     let terms: Vec<_> = query.split_whitespace().collect();
     rows.iter()
@@ -58,11 +63,15 @@ impl Picker {
         if let Some(index) = Agent::ALL.iter().position(|a| *a == row.agent) {
             self.picks.agent.set(cx, Some(index + 1));
             self.picks.model.set(cx, row.model.clone());
-            if let Some(id) = self.toggle.get(cx) {
-                cx.request_focus(id);
-            }
-            self.opened.set(cx, false);
+            self.close(cx);
         }
+    }
+
+    fn close(self, cx: &mut Cx) {
+        if let Some(id) = self.toggle.get(cx) {
+            cx.request_focus(id);
+        }
+        self.opened.set(cx, false);
     }
 }
 
@@ -140,37 +149,53 @@ fn menu(cx: &mut Cx, picker: Picker, rows: Rc<[Row]>) -> impl View + use<> {
         handle.scroll_to_offset(rt, Vector::ZERO);
     });
     let values = rows.clone();
-    let list = lazy_list(count, revision, 30., move |cx, index| {
+    const PITCH: f32 = 32.0;
+    const VISIBLE: usize = 4;
+    let list = lazy_list(count, revision, PITCH, move |cx, index| {
         let at = found.with_untracked(cx, |v| v.get(index).copied());
-        vstack(at.and_then(|i| values.get(i)).map(|row| {
-            let row = row.clone();
-            let label = format!("{} · {}", row.agent.name(), row.model);
-            button(label.clone())
-                .label(label)
-                .justify_start()
-                .h(29.)
-                .bg(bind(move |rt| {
-                    let look = palette(picker.scheme.get(rt));
-                    if picker.active.get(rt) == index {
-                        look.accent
-                    } else {
-                        look.raised
-                    }
-                }))
-                .text_color(bind(move |rt| {
-                    let look = palette(picker.scheme.get(rt));
-                    if picker.active.get(rt) == index {
-                        look.on_accent
-                    } else {
-                        look.text
-                    }
-                }))
-                .on_click(move |cx, _| picker.choose(cx, &row))
+        vstack(at.map(|i| {
+            // Retain the shared catalog and the row index, not a second copy of
+            // each visible model ID and its folded search key.
+            let values = Rc::clone(&values);
+            let row = &values[i];
+            hstack((
+                provider_mark::mark(row.agent, 16.0, 1.0),
+                text(row.model.clone()).truncate().min_w(0.0).flex_1(),
+                text(row.agent.name())
+                    .text_color(tone(picker.scheme, |p| p.muted))
+                    .text_size(sized(12.0))
+                    .shrink(0.0),
+            ))
+            .role(Role::Button)
+            .label(format!("{} · {}", row.agent.name(), row.model))
+            .focusable(true)
+            .cursor(CursorIcon::Pointer)
+            .items_center()
+            .gap(8.0)
+            .px(8.0)
+            .rounded(8.0)
+            .h(PITCH - 2.0)
+            .text_size(sized(13.0))
+            .text_color(tone(picker.scheme, |p| p.text))
+            .bg(bind(move |rt| {
+                if picker.active.get(rt) == index {
+                    palette(picker.scheme.get(rt)).raised
+                } else {
+                    TRANSPARENT
+                }
+            }))
+            .on_focus(move |cx, _| picker.active.set(cx, index))
+            .on_pointer_move(move |cx, _| {
+                if picker.active.get(cx) != index {
+                    picker.active.set(cx, index);
+                }
+            })
+            .on_click(move |cx, _| picker.choose(cx, &values[i]))
         }))
         .items_stretch()
     })
     .scroll_handle(handle)
-    .h(120.);
+    .h(bind(move |rt| PITCH * count.get(rt).min(VISIBLE) as f32));
     vstack((
         mounted(
             text_field(query, "Model or provider")
@@ -189,12 +214,19 @@ fn menu(cx: &mut Cx, picker: Picker, rows: Rc<[Row]>) -> impl View + use<> {
             0 => "No matching models".to_owned(),
             n => format!("{} of {n}", picker.active.get(rt) + 1),
         }))
-        .text_size(sized(12.)),
+        .text_size(sized(12.))
+        .text_color(tone(picker.scheme, |p| p.muted)),
     ))
     .items_stretch()
-    .gap(3.)
+    .gap(4.)
     .on_key_down(move |cx, e| {
         if !e.modifiers.is_empty() {
+            return;
+        }
+        if e.key == Key::Named(NamedKey::Escape) {
+            e.prevent_default();
+            e.stop_propagation();
+            picker.close(cx);
             return;
         }
         let n = count.with_untracked(cx, |n| *n);
@@ -205,6 +237,8 @@ fn menu(cx: &mut Cx, picker: Picker, rows: Rc<[Row]>) -> impl View + use<> {
         let next = match e.key {
             Key::Named(NamedKey::ArrowDown) => (at + 1) % n,
             Key::Named(NamedKey::ArrowUp) => (at + n - 1) % n,
+            Key::Named(NamedKey::PageDown) => (at + VISIBLE).min(n - 1),
+            Key::Named(NamedKey::PageUp) => at.saturating_sub(VISIBLE),
             _ => return,
         };
         e.prevent_default();
@@ -353,6 +387,22 @@ mod tests {
                 .iter()
                 .any(|(_, _, n, _)| n == "Pick model-2999")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn page_keys_move_one_viewport_and_clamp() -> anyhow::Result<()> {
+        let mut view = Window::new(6);
+        view.check(0, 6)?;
+        for (key, index) in [
+            ("PageDown", 4),
+            ("PageDown", 5),
+            ("PageUp", 1),
+            ("PageUp", 0),
+        ] {
+            view.key(key)?;
+            view.check(index, 6)?;
+        }
         Ok(())
     }
 

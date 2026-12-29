@@ -10,12 +10,13 @@ pub(super) mod place;
 use std::ffi::OsStr;
 
 use crownui::ext::{Key, Keybind, Modifiers, NamedKey, NodeId};
-use crownui::kit::{dialog, radio_group};
+use crownui::kit::{dialog, icon_colored, icons, tooltip};
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
-use super::theme::tone;
+use super::markdown::mounted;
 use super::theme::typography::{self, sized};
+use super::theme::{Look, tone};
 use super::{App, accented, set};
 use crate::model::Screen;
 use crate::new_chat::{Agent, Choice};
@@ -331,6 +332,94 @@ impl Picks {
     }
 }
 
+/// Compact provider tabs follow the model picker in Zeron. The selected
+/// provider is a preference, so expose the strip as a single radio group.
+fn agents(scheme: Signal<Look>, selected: Signal<Option<usize>>) -> impl View {
+    const COUNT: usize = Agent::ALL.len() + 1;
+    let caption = move |rt: &mut Runtime| {
+        selected
+            .get(rt)
+            .and_then(|i| i.checked_sub(1))
+            .and_then(|i| Agent::ALL.get(i))
+            .map_or("Daemon default", |agent| agent.name())
+            .to_owned()
+    };
+    let tabs: Vec<_> = std::iter::once(None)
+        .chain(Agent::ALL.map(Some))
+        .enumerate()
+        .map(|(index, agent)| {
+            let label = agent.map_or("Daemon default", Agent::name);
+            let glyph = match agent {
+                Some(agent) => super::provider_mark::mark(agent, 16.0, 1.0).boxed(),
+                None => icon_colored(icons::SERVER, 1.7, |theme| theme.text.icon)
+                    .size(16.0)
+                    .boxed(),
+            };
+            let tab = vstack((
+                hstack(glyph)
+                    .size(32.0)
+                    .items_center()
+                    .justify_center()
+                    .rounded(8.0)
+                    .hover(|s| s.bg(Color::new(0.5, 0.5, 0.5, 0.1)))
+                    .active(|s| s.bg(Color::new(0.5, 0.5, 0.5, 0.18))),
+                vstack(()).w(16.0).h(2.0).rounded(1.0).bg(bind(move |rt| {
+                    if selected.get(rt) == Some(index) {
+                        super::theme::palette(scheme.get(rt)).accent
+                    } else {
+                        TRANSPARENT
+                    }
+                })),
+            ))
+            .gap(2.0)
+            .items_center()
+            .cursor(CursorIcon::Pointer)
+            .role(Role::RadioButton)
+            .label(label)
+            .focusable(false)
+            .on_click(move |cx, _| selected.set(cx, Some(index)));
+            tooltip(
+                label,
+                mounted(tab, move |cx, id| {
+                    cx.bind_checked(id, move |rt| selected.get(rt) == Some(index));
+                }),
+            )
+        })
+        .collect();
+    let group = hstack((
+        hstack(tabs).gap(1.0).shrink(0.0),
+        spacer(),
+        text(bind(caption))
+            .text_size(sized(12.0))
+            .text_color(tone(scheme, |p| p.muted))
+            .truncate()
+            .min_w(0.0),
+    ))
+    .role(Role::Group)
+    .label("Preferred agent")
+    .focusable(true)
+    .items_center()
+    .h(36.0)
+    .rounded(8.0)
+    .focus_visible(|s| s.ring(2.0, rgb(0x9277b0)))
+    .on_key_down(move |cx, event| {
+        if !event.modifiers.is_empty() {
+            return;
+        }
+        let current = selected.get(cx).unwrap_or(0);
+        let next = match event.key {
+            Key::Named(NamedKey::ArrowUp | NamedKey::ArrowLeft) => (current + COUNT - 1) % COUNT,
+            Key::Named(NamedKey::ArrowDown | NamedKey::ArrowRight) => (current + 1) % COUNT,
+            Key::Named(NamedKey::Home) => 0,
+            Key::Named(NamedKey::End) => COUNT - 1,
+            _ => return,
+        };
+        event.prevent_default();
+        selected.set(cx, Some(next));
+    });
+    mounted(group, move |cx, id| cx.bind_value(id, caption))
+}
+
 fn new_chat(app: App, open: Signal<bool>, picks: Picks) -> impl View {
     component(move |cx| {
         let scheme = app.ui.scheme;
@@ -357,17 +446,16 @@ fn new_chat(app: App, open: Signal<bool>, picks: Picks) -> impl View {
         };
         let submit = create.clone();
         vstack((
-            text("New chat").font_semibold(),
+            text("New chat")
+                .role(Role::Heading)
+                .font_semibold()
+                .text_size(sized(16.0)),
             location,
             text_field(title, "Chat title")
                 .label("Title for the new chat")
                 .w_full()
                 .on_submit(move |cx, _| submit(cx)),
-            text("Preferred agent"),
-            radio_group(
-                std::iter::once("Daemon default").chain(Agent::ALL.map(Agent::name)),
-                picks.agent,
-            ),
+            agents(scheme, picks.agent),
             text_field(picks.model, "Daemon default")
                 .label("Preferred model")
                 .w_full(),
@@ -380,16 +468,26 @@ fn new_chat(app: App, open: Signal<bool>, picks: Picks) -> impl View {
                     binding.provider
                 ),
             }))
-            .text_size(sized(12.0)),
-            accented(button("Create chat"), scheme)
-                .disabled(bind(move |rt| {
-                    title.with(rt, |title| title.trim().is_empty())
-                        || picks.choice(rt).binding().is_err()
-                }))
-                .on_click(move |cx, _| create(cx)),
+            .text_size(sized(12.0))
+            .text_color(tone(scheme, |p| p.muted)),
+            hstack((
+                spacer(),
+                button("Close")
+                    .label("Close new chat")
+                    .bg(tone(scheme, |p| p.raised))
+                    .on_click(move |cx, _| open.set(cx, false)),
+                accented(button("Create chat"), scheme)
+                    .disabled(bind(move |rt| {
+                        title.with(rt, |title| title.trim().is_empty())
+                            || picks.choice(rt).binding().is_err()
+                    }))
+                    .on_click(move |cx, _| create(cx)),
+            ))
+            .gap(8.0)
+            .items_center(),
         ))
         .items_stretch()
-        .w(360.0)
+        .w(300.0)
         .gap(8.0)
         .modifier(typography::interface_font("Geist"))
         .text_size(sized(14.0))
@@ -661,6 +759,24 @@ mod tests {
                 agent: Some(Agent::Codex),
                 model: "same".into()
             }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn provider_keys_wrap_and_the_close_button_keeps_the_selection() -> anyhow::Result<()> {
+        let (mut ui, directory) = connected()?;
+        press(&mut ui, Role::Button, "Keyboard shortcuts", "Ctrl+Shift+N")?;
+        let group = find(&mut ui, Role::Group, "Preferred agent").context("agent group")?;
+        ui.perform(group, &UiAction::Focus)?;
+        press(&mut ui, Role::Group, "Preferred agent", "ArrowLeft")?;
+        let close = find(&mut ui, Role::Button, "Close new chat").context("close button")?;
+        ui.perform(close, &UiAction::Click)?;
+        assert!(find(&mut ui, Role::TextField, "Preferred model").is_none());
+        let index = Index::new(directory.path().join("list.json"));
+        assert_eq!(
+            crate::new_chat::load(&index, None)?.agent,
+            Some(Agent::Mock)
         );
         Ok(())
     }
