@@ -379,6 +379,29 @@ fn workspace_opens_file_search_before_creating_a_chat() -> anyhow::Result<()> {
 }
 
 #[test]
+fn scoped_search_keeps_the_query_when_switching_to_commands() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::workspace(directory.path(), 960.)?;
+    desktop.shortcut("Ctrl+K")?;
+    desktop.click("Sessions")?;
+    let field = "Search chats and screens";
+    desktop.act(
+        Role::TextField,
+        field,
+        &UiAction::TypeText {
+            text: "files".into(),
+        },
+    )?;
+    ensure!(!desktop.has(Role::Button, "Go to Files"));
+    desktop.click("Commands")?;
+    ensure!(desktop.has(Role::Button, "Go to Files"));
+    ensure!(!desktop.has(Role::Button, "Go to Dashboard"));
+    desktop.click("Go to Files")?;
+    ensure!(!desktop.has(Role::TextField, field));
+    Ok(())
+}
+
+#[test]
 fn workspace_shortcuts_reach_search_and_the_named_chat_dialog() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut desktop = Desktop::workspace(directory.path(), 960.)?;

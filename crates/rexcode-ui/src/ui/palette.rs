@@ -2,8 +2,10 @@
 //! Focus stays in the search field, where the arrow keys move the selection,
 //! Enter opens it and Escape closes the palette.
 
+use std::rc::Rc;
+
 use crownui::ext::{Key, Keybind, Modifiers, NamedKey};
-use crownui::kit::dialog;
+use crownui::kit::{dialog, icon_colored, icons};
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
@@ -23,8 +25,60 @@ pub(super) const TOGGLE: Keybind = Keybind {
         ..Modifiers::NONE
     },
 };
-const ROW_HEIGHT: f32 = 36.0;
-const LIST_HEIGHT: f32 = ROW_HEIGHT * 8.0;
+// zgx ds/command_palette.luau. CrownUI's sheet caps the outer width
+// at 560 including its 20px padding and 1px border on both sides.
+const PANEL_WIDTH: f32 = 518.0;
+const ROW: f32 = 36.0;
+const SESSION: f32 = 52.0;
+const GAP: f32 = 2.0;
+const MAX_HEIGHT: f32 = 440.0;
+const NOTE_HEIGHT: f32 = 196.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scope {
+    All,
+    Sessions,
+    Commands,
+}
+
+impl Scope {
+    fn next(self, reverse: bool) -> Self {
+        use Scope::*;
+        match (self, reverse) {
+            (All, false) | (Commands, true) => Sessions,
+            (Sessions, false) | (All, true) => Commands,
+            (Commands, false) | (Sessions, true) => All,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Sessions => "Sessions",
+            Self::Commands => "Commands",
+        }
+    }
+
+    fn height(self) -> f32 {
+        if self == Self::Sessions { SESSION } else { ROW }
+    }
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+struct Counts {
+    sessions: usize,
+    commands: usize,
+}
+
+impl Counts {
+    fn in_scope(self, scope: Scope) -> usize {
+        match scope {
+            Scope::All => self.commands + self.sessions,
+            Scope::Sessions => self.sessions,
+            Scope::Commands => self.commands,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Target {
@@ -83,7 +137,9 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
         let still = Motion::of(cx).reduced(cx);
         let query = cx.signal(String::new());
         let all = cx.signal(Vec::new());
-        let results = cx.signal(Vec::<Destination>::new());
+        let results = cx.signal(Vec::<Rc<Destination>>::new());
+        let scope = cx.signal(Scope::All);
+        let counts = cx.signal(Counts::default());
         let count = cx.signal(0_usize);
         let revision = cx.signal(0_u64);
         let active = cx.signal(0_usize);
@@ -97,14 +153,20 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
                     destination.agent = agent_of(&source, id);
                 }
             }
-            set(runtime, all, found);
+            set(
+                runtime,
+                all,
+                found.into_iter().map(Rc::new).collect::<Vec<_>>(),
+            );
         });
-        let mut last_needle = String::new();
+        let mut previous = (String::new(), Scope::All);
         cx.effect(move |runtime| {
             let needle = query.with(runtime, |query| query.trim().to_lowercase());
-            let found = all.with(runtime, |all| search(all, &needle));
-            let typed = needle != last_needle;
-            last_needle = needle;
+            let selected = scope.get(runtime);
+            let (found, totals) = all.with(runtime, |all| search(all, &needle, selected));
+            set(runtime, counts, totals);
+            let typed = needle != previous.0 || selected != previous.1;
+            previous = (needle, selected);
             if !typed && results.with_untracked(runtime, |shown| *shown == found) {
                 return;
             }
@@ -129,58 +191,201 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
 
         let submit = app.clone();
         let rows = app.clone();
-        let list = lazy_list(count, revision, ROW_HEIGHT, move |cx, index| {
-            let found = results.with_untracked(cx, |results| results.get(index).cloned());
-            vstack(found.map(|found| row(rows.clone(), open, active, index, found))).items_stretch()
-        })
-        .scroll_handle(handle)
-        .h(LIST_HEIGHT);
-
-        let panel = vstack((
-            text_field(query, "Search chats and screens")
-                .label("Search chats and screens")
-                .w_full()
-                .on_submit(move |cx, _| {
-                    let index = active.with_untracked(cx, |index| *index);
-                    let target =
-                        results.with_untracked(cx, |results| results.get(index).map(|d| d.target));
-                    if let Some(target) = target {
-                        go(cx, &submit, open, target);
-                    }
-                }),
-            list,
-            hstack((
-                text(bind(move |rt| match count.get(rt) {
-                    0 => "No results".to_owned(),
-                    count => format!("{} of {count}", active.get(rt) + 1),
+        let list = keyed(
+            move |rt| scope.get(rt),
+            move |_, selected: Scope| {
+                let rows = rows.clone();
+                let height = selected.height() + GAP;
+                lazy_list(count, revision, height, move |cx, index| {
+                    let found = results.with_untracked(cx, |results| results.get(index).cloned());
+                    vstack(
+                        found.map(|found| row(rows.clone(), open, active, index, &found, selected)),
+                    )
+                    .items_stretch()
+                    .px(4.0)
+                })
+                .scroll_handle(handle)
+                .h(bind(move |rt| {
+                    (height * count.get(rt) as f32).min(MAX_HEIGHT)
                 }))
-                .text_size(sized(12.0))
-                .text_color(tone(ui.scheme, |p| p.muted)),
-                spacer(),
-                button("Close")
-                    .label("Close search")
-                    .bg(tone(ui.scheme, |p| p.raised))
-                    .shortcut(TOGGLE)
-                    .on_click(move |cx, _| open.set(cx, false)),
+            },
+        )
+        .flex_col()
+        .items_stretch();
+
+        let rule = move || hstack(()).h(1.0).bg(tone(ui.scheme, |p| p.border));
+        let tab = move |kind: Scope| {
+            hstack((
+                text(kind.label())
+                    .font_medium()
+                    .text_size(sized(12.0))
+                    .truncate()
+                    .min_w(0.0),
+                text(bind(move |rt| counts.get(rt).in_scope(kind).to_string()))
+                    .text_size(sized(11.0))
+                    .text_color(tone(ui.scheme, |p| p.tertiary)),
             ))
             .items_center()
+            .h(26.0)
+            .px(8.0)
+            .gap(6.0)
+            .rounded(8.0)
+            .role(Role::Button)
+            .label(kind.label())
+            .focusable(false)
+            .value(bind(move |rt| {
+                if scope.get(rt) == kind {
+                    "Selected".to_owned()
+                } else {
+                    String::new()
+                }
+            }))
+            .bg(bind(move |rt| {
+                if scope.get(rt) == kind {
+                    theme::palette(ui.scheme.get(rt)).raised
+                } else {
+                    TRANSPARENT
+                }
+            }))
+            .cursor(CursorIcon::Pointer)
+            .on_pointer_down(|_, event| event.prevent_default())
+            .on_click(move |cx, _| set(cx, scope, kind))
+        };
+
+        let panel = vstack((
+            hstack((
+                icon_colored(icons::SEARCH, 1.7, |t| t.text.icon_muted).size(16.0),
+                text_field(query, "Search sessions and commands…")
+                    .label("Search chats and screens")
+                    .h(28.0)
+                    .flex_1()
+                    .min_w(0.0)
+                    .bg(TRANSPARENT)
+                    .text_size(sized(14.0))
+                    .on_submit(move |cx, _| {
+                        let index = active.with_untracked(cx, |index| *index);
+                        let target = results
+                            .with_untracked(cx, |results| results.get(index).map(|d| d.target));
+                        if let Some(target) = target {
+                            go(cx, &submit, open, target);
+                        }
+                    }),
+            ))
+            .h(52.0)
+            .items_center()
+            .px(12.0)
             .gap(8.0),
+            rule(),
+            hstack((
+                tab(Scope::All),
+                tab(Scope::Sessions),
+                tab(Scope::Commands),
+                spacer(),
+                text("Tab  Next scope")
+                    .text_color(tone(ui.scheme, |p| p.tertiary))
+                    .text_size(sized(11.0))
+                    .truncate()
+                    .min_w(0.0)
+                    .pr(8.0),
+            ))
+            .items_center()
+            .h(38.0)
+            .gap(2.0)
+            .px(4.0),
+            rule(),
+            list,
+            show(
+                bind(move |rt| count.get(rt) == 0),
+                move || {
+                    vstack((
+                        text(bind(move |rt| {
+                            if query.with(rt, |q| q.trim().is_empty()) {
+                                "NOTHING HERE YET"
+                            } else if counts.get(rt).in_scope(Scope::All) > 0 {
+                                "NOTHING IN THIS SCOPE"
+                            } else {
+                                "NO MATCHES"
+                            }
+                            .to_owned()
+                        }))
+                        .text_size(sized(11.0))
+                        .text_color(tone(ui.scheme, |p| p.muted)),
+                        text(bind(move |rt| {
+                            let n = counts.get(rt).in_scope(Scope::All);
+                            if n > 0 {
+                                format!("{n} elsewhere. Select All to search everything.")
+                            } else {
+                                "Try a different chat title or screen name.".to_owned()
+                            }
+                        }))
+                        .text_size(sized(12.0))
+                        .text_color(tone(ui.scheme, |p| p.tertiary)),
+                    ))
+                    .h(NOTE_HEIGHT)
+                    .gap(8.0)
+                    .items_center()
+                    .justify_center()
+                },
+                || vstack(()).display_none(),
+            ),
+            rule(),
+            hstack((
+                text(bind(move |rt| match count.get(rt) {
+                    0 => String::new(),
+                    count => format!("↵  Open    {} of {count}", active.get(rt) + 1),
+                }))
+                .text_size(sized(11.0))
+                .text_color(tone(ui.scheme, |p| p.muted)),
+                spacer(),
+                text("↑ ↓  Navigate")
+                    .text_size(sized(11.0))
+                    .text_color(tone(ui.scheme, |p| p.tertiary)),
+                hstack(
+                    text("esc  Close")
+                        .text_size(sized(11.0))
+                        .text_color(tone(ui.scheme, |p| p.tertiary)),
+                )
+                .role(Role::Button)
+                .label("Close search")
+                .focusable(true)
+                .h(26.0)
+                .items_center()
+                .cursor(CursorIcon::Pointer)
+                .shortcut(TOGGLE)
+                .on_click(move |cx, _| open.set(cx, false)),
+            ))
+            .items_center()
+            .h(40.0)
+            .px(12.0)
+            .gap(16.0),
         ))
         .items_stretch()
-        .w(420.0)
-        .gap(8.0)
+        .w(PANEL_WIDTH)
+        .bg(tone(ui.scheme, |p| p.surface))
+        .text_color(tone(ui.scheme, |p| p.text))
+        .rounded(12.0)
         .on_key_down(move |cx, event| {
-            if !event.modifiers.is_empty() {
+            let m = event.modifiers;
+            if event.key == Key::Named(NamedKey::Tab) && !m.ctrl_key && !m.meta_key && !m.alt_key {
+                event.prevent_default();
+                scope.update(cx, |s| *s = s.next(m.shift_key));
                 return;
             }
-            let forward = match event.key {
-                Key::Named(NamedKey::ArrowDown) => true,
-                Key::Named(NamedKey::ArrowUp) => false,
+            let (forward, distance) = match event.key {
+                Key::Named(NamedKey::ArrowDown) if m.is_empty() => (true, 1),
+                Key::Named(NamedKey::ArrowUp) if m.is_empty() => (false, 1),
+                Key::Named(NamedKey::PageDown) if m.is_empty() => (true, 8),
+                Key::Named(NamedKey::PageUp) if m.is_empty() => (false, 8),
+                Key::Character('n' | 'j') if m == TOGGLE.modifiers => (true, 1),
+                Key::Character('p') if m == TOGGLE.modifiers => (false, 1),
                 _ => return,
             };
             event.prevent_default();
             let len = count.with_untracked(cx, |count| *count);
-            let index = step(active.with_untracked(cx, |index| *index), len, forward);
+            let mut index = active.with_untracked(cx, |index| *index);
+            for _ in 0..distance {
+                index = step(index, len, forward);
+            }
             set(cx, active, index);
             handle.ensure_visible(cx, index);
         })
@@ -201,19 +406,27 @@ fn row(
     open: Signal<bool>,
     active: Signal<usize>,
     index: usize,
-    found: Destination,
-) -> impl View {
+    found: &Destination,
+    scope: Scope,
+) -> impl View + use<> {
     let ui = app.ui;
     let target = found.target;
-    let fill = move |rt: &mut Runtime| {
-        let palette = theme::palette(ui.scheme.get(rt));
-        if active.get(rt) == index {
-            palette.raised
-        } else {
-            palette.surface
-        }
+    let glyph = match target {
+        Target::Screen(Screen::Dashboard) => icons::LAYOUT_DASHBOARD,
+        Target::Screen(Screen::Chats) | Target::Chat(_) => icons::MESSAGE_CIRCLE,
+        Target::Screen(Screen::Files) => icons::FOLDER,
+        Target::Screen(Screen::Terminal) => icons::TERMINAL,
+        Target::Screen(Screen::Mcp) => icons::PLUG,
     };
-    let choose = button(found.label)
+    // A button is atomic in CrownUI. Keep the binding as a sibling so
+    // assistive technology can still read the chat's provider and model.
+    let choose = app.clone();
+    let name = text(found.label.clone())
+        .truncate()
+        .min_w(0.0)
+        .text_size(sized(13.0))
+        .role(Role::Button)
+        .label(found.label.clone())
         .value(bind(move |rt| {
             if active.get(rt) == index {
                 "Selected".to_owned()
@@ -221,23 +434,55 @@ fn row(
                 String::new()
             }
         }))
-        // The search field keeps focus, so Tab does not walk the results.
         .focusable(false)
-        .justify_start()
-        .h(ROW_HEIGHT)
-        .flex_1()
-        .min_w(0.0)
-        .bg(bind(fill))
-        .on_click(move |cx, _| go(cx, &app, open, target));
-    let agent = found.agent.map(|agent| {
+        .on_click(move |cx, event| {
+            event.stop_propagation();
+            go(cx, &choose, open, target);
+        });
+    let agent = found.agent.clone().map(|agent| {
         text(agent)
             .truncate()
-            .max_w(180.0)
-            .px(8.0)
-            .text_size(sized(12.0))
-            .text_color(tone(ui.scheme, |p| p.muted))
+            .min_w(0.0)
+            .text_size(sized(11.0))
+            .text_color(tone(ui.scheme, |p| p.tertiary))
     });
-    hstack((choose, agent)).items_center().bg(bind(fill))
+    let content = if scope == Scope::Sessions {
+        vstack((name, agent))
+            .items_stretch()
+            .gap(2.0)
+            .flex_1()
+            .min_w(0.0)
+            .boxed()
+    } else {
+        hstack((name.flex_1(), agent))
+            .items_center()
+            .gap(8.0)
+            .flex_1()
+            .min_w(0.0)
+            .boxed()
+    };
+    hstack((
+        icon_colored(glyph, 1.7, |t| t.text.icon_muted)
+            .size(16.0)
+            .shrink(0.0),
+        content,
+    ))
+    .items_center()
+    .focusable(false)
+    .h(scope.height())
+    .px(8.0)
+    .gap(8.0)
+    .rounded(8.0)
+    .cursor(CursorIcon::Pointer)
+    .bg(bind(move |rt| {
+        if active.get(rt) == index {
+            theme::palette(ui.scheme.get(rt)).raised
+        } else {
+            TRANSPARENT
+        }
+    }))
+    .on_pointer_move(move |cx, _| set(cx, active, index))
+    .on_click(move |cx, _| go(cx, &app, open, target))
 }
 
 fn go(cx: &mut Cx, app: &App, open: Signal<bool>, target: Target) {
@@ -268,14 +513,35 @@ fn destinations(chats: &[ChatItem]) -> Vec<Destination> {
         .collect()
 }
 
-/// The matches of a lowercase `needle`, best first and otherwise in order.
-fn search(all: &[Destination], needle: &str) -> Vec<Destination> {
-    let mut found: Vec<(u8, &Destination)> = all
-        .iter()
-        .filter_map(|d| Some((rank(&d.folded, needle)?, d)))
-        .collect();
-    found.sort_by_key(|(rank, _)| *rank);
-    found.into_iter().map(|(_, d)| d.clone()).collect()
+/// Bucket the four ranks in one pass. Share the indexed labels and models
+/// across keystrokes, and count matches outside the active scope for its tabs.
+fn search(all: &[Rc<Destination>], needle: &str, scope: Scope) -> (Vec<Rc<Destination>>, Counts) {
+    let mut counts = Counts::default();
+    let mut buckets: [Vec<Rc<Destination>>; 4] = Default::default();
+    for d in all {
+        let Some(rank) = rank(&d.folded, needle) else {
+            continue;
+        };
+        let kind = match d.target {
+            Target::Screen(_) => {
+                counts.commands += 1;
+                Scope::Commands
+            }
+            Target::Chat(_) => {
+                counts.sessions += 1;
+                Scope::Sessions
+            }
+        };
+        if scope == Scope::All || scope == kind {
+            buckets[rank as usize].push(Rc::clone(d));
+        }
+    }
+    let [mut found, words, substrings, scattered] = buckets;
+    found.reserve(words.len() + substrings.len() + scattered.len());
+    found.extend(words);
+    found.extend(substrings);
+    found.extend(scattered);
+    (found, counts)
 }
 
 /// Lower is better: a prefix, the start of a word, any substring, and last the
@@ -326,11 +592,21 @@ mod tests {
     use crate::worker::Transport;
 
     fn matches(names: &[&str], query: &str) -> Vec<String> {
-        let all: Vec<Destination> = names
+        let all: Vec<_> = names
             .iter()
-            .map(|name| Destination::new(Target::Screen(Screen::Chats), "Open", name))
+            .map(|name| {
+                Rc::new(Destination::new(
+                    Target::Screen(Screen::Chats),
+                    "Open",
+                    name,
+                ))
+            })
             .collect();
-        search(&all, query).into_iter().map(|d| d.folded).collect()
+        search(&all, query, Scope::All)
+            .0
+            .iter()
+            .map(|d| d.folded.clone())
+            .collect()
     }
 
     #[test]
@@ -345,6 +621,35 @@ mod tests {
         assert!(matches(&names, "eeeeeeeeeeeeeeeeeeeez").is_empty());
         assert_eq!(matches(&["Ångström"], "ström"), ["ångström"]);
         assert_eq!(matches(&names, "").len(), names.len());
+    }
+
+    #[test]
+    fn scopes_share_ranked_destinations_and_count_matches_outside_the_filter() {
+        let id = ConversationId::new(std::num::NonZeroU128::MIN);
+        let source = [
+            Rc::new(Destination::new(
+                Target::Screen(Screen::Files),
+                "Go to",
+                "Files",
+            )),
+            Rc::new(Destination::new(
+                Target::Chat(id),
+                "Open chat",
+                "Find files",
+            )),
+        ];
+        let (found, counts) = search(&source, "fi", Scope::Sessions);
+        assert_eq!(counts.in_scope(Scope::All), 2);
+        assert_eq!(counts.in_scope(Scope::Sessions), 1);
+        assert_eq!(counts.in_scope(Scope::Commands), 1);
+        assert_eq!(found.len(), 1);
+        assert!(Rc::ptr_eq(&found[0], &source[1]));
+
+        let (found, counts) = search(&source, "find", Scope::Commands);
+        assert!(found.is_empty());
+        assert_eq!(counts.in_scope(Scope::All), 1);
+        assert_eq!(counts.in_scope(Scope::Commands), 0);
+        assert_eq!(search(&source, "", Scope::All).0, source);
     }
 
     #[test]
@@ -425,6 +730,20 @@ mod tests {
 
         ui.perform(id, &UiAction::TypeText { text: "zz".into() })?;
         assert!(find(&mut ui, Role::Button, "Go to Files").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn tab_changes_scope_without_discarding_the_query() -> anyhow::Result<()> {
+        let (mut ui, _directory) = opened()?;
+        let id = find(&mut ui, Role::TextField, FIELD).context("no search field")?;
+        ui.perform(id, &UiAction::TypeText { text: "fil".into() })?;
+        press(&mut ui, Role::TextField, FIELD, "Tab")?;
+        assert!(find(&mut ui, Role::Button, "Go to Files").is_none());
+        assert!(find(&mut ui, Role::Text, "NOTHING IN THIS SCOPE").is_some());
+        press(&mut ui, Role::TextField, FIELD, "Shift+Tab")?;
+        assert!(find(&mut ui, Role::Button, "Go to Files").is_some());
+        assert!(find(&mut ui, Role::Button, "Go to Dashboard").is_none());
         Ok(())
     }
 
