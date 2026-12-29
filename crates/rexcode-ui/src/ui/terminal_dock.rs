@@ -11,7 +11,8 @@ use crownui::ext::{Key, Keybind, Modifiers, NamedKey};
 use crownui::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::theme::tone;
+use super::theme::typography::sized;
+use super::theme::{Look, palette, tone};
 use super::{App, set, terminal};
 use crate::model::Screen;
 
@@ -26,6 +27,22 @@ const HEADER_BUTTON: f32 = 32.0;
 /// How far an arrow key moves the edge, without and with Shift.
 const STEP: f32 = 16.0;
 const BIG_STEP: f32 = 64.0;
+
+// Zeron's right panel, used by the workspace.
+const HEADER_HEIGHT: f32 = 40.0;
+const CONTROL: f32 = 28.0;
+const CONTROL_RADIUS: f32 = 8.0;
+const CARD_RADIUS: f32 = 12.0;
+const ICON: f32 = 14.0;
+const HOVER_ALPHA: f32 = 0.05;
+const PRESSED_ALPHA: f32 = 0.09;
+const FOCUS_WIDTH: f32 = 2.0;
+const CLOSE_LABEL: &str = "Close terminal panel";
+
+const TERMINAL_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="3.25" stroke="#000" stroke-width="1.25"/><path d="M4.75 6.1 6.65 8l-1.9 1.9" stroke="#000" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.4 10.4h2.85" stroke="#000" stroke-width="1.25" stroke-linecap="round"/></svg>"##;
+const CLOSE_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none"><path d="m4.75 4.75 6.5 6.5m0-6.5-6.5 6.5" stroke="#000" stroke-width="1.25" stroke-linecap="round"/></svg>"##;
+const EXPAND_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none"><path d="M9.5 3.25h3.25V6.5M12.5 3.5 9.25 6.75M6.5 12.75H3.25V9.5M3.5 12.5l3.25-3.25" stroke="#000" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
+const RESTORE_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none"><path d="M9.25 3.5v3.25h3.25M9.5 6.5l3.25-3.25M6.75 12.5V9.25H3.5M6.5 9.5l-3.25 3.25" stroke="#000" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 
 /// Shows and hides the panel. It reaches the window even while the terminal
 /// has the keyboard, and the terminal gives it no meaning of its own.
@@ -129,6 +146,10 @@ impl Dock {
         self.save(cx);
     }
 
+    fn toggle_expanded(self, cx: &mut Cx) {
+        self.expanded.update(cx, |expanded| *expanded = !*expanded);
+    }
+
     fn save(self, cx: &mut Cx) {
         let layout = Layout {
             open: self.open.with_untracked(cx, |open| *open),
@@ -178,6 +199,13 @@ pub(super) fn toggle(app: App) -> impl View {
             },
         ))
         .shortcut(TOGGLE)
+        .focus_visible(move |style| {
+            if ui.workspace {
+                style.ring(FOCUS_WIDTH, focus_color(ui.scheme))
+            } else {
+                style
+            }
+        })
         .on_click(move |cx, _| {
             let beside_chats = ui.chrome.with_untracked(cx, |c| c.screen == Screen::Chats);
             let open = !(beside_chats && dock.open.with_untracked(cx, |open| *open));
@@ -240,35 +268,11 @@ fn panel(app: App, room: Signal<f32>, full: Signal<f32>) -> impl View {
             }
             let grab = dock.grab.with_untracked(cx, |grab| *grab);
             set(cx, dock.grab, false);
-            let header = hstack((
-                text("Docked terminal").font_semibold().flex_1().min_w(0.0),
-                button(bind(move |rt| {
-                    if dock.expanded.get(rt) { "⤡" } else { "⤢" }.to_owned()
-                }))
-                .label(bind(move |rt| {
-                    if dock.expanded.get(rt) {
-                        "Restore terminal panel".to_owned()
-                    } else {
-                        "Expand terminal panel".to_owned()
-                    }
-                }))
-                .w(HEADER_BUTTON)
-                .shrink(0.0)
-                .bg(tone(ui.scheme, |p| p.raised))
-                .on_click(move |cx, _| {
-                    dock.expanded.update(cx, |expanded| *expanded = !*expanded);
-                }),
-                button("×")
-                    .label("Close terminal panel")
-                    .w(HEADER_BUTTON)
-                    .shrink(0.0)
-                    .bg(tone(ui.scheme, |p| p.raised))
-                    .on_click(move |cx, _| dock.set_open(cx, false)),
-            ))
-            .items_center()
-            .gap(8.0)
-            .px(12.0)
-            .shrink(0.0);
+            let header = if ui.workspace {
+                workspace_header(ui.scheme, dock).boxed()
+            } else {
+                classic_header(ui.scheme, dock).boxed()
+            };
             let unsaved = show(
                 dock.unsaved,
                 || {
@@ -279,26 +283,27 @@ fn panel(app: App, room: Signal<f32>, full: Signal<f32>) -> impl View {
                 || vstack(()).display_none(),
             )
             .shrink(0.0);
-            hstack((
-                handle(cx, ui.scheme, dock, room),
-                vstack((header, unsaved, terminal::view(app.clone(), grab)))
-                    .items_stretch()
-                    .flex_1()
-                    .min_w(0.0)
-                    .min_h(0.0),
-            ))
-            .items_stretch()
-            .w(bind(move |rt| {
-                let full = full.get(rt);
-                if dock.expanded.get(rt) && full > 0.0 {
-                    full
-                } else {
-                    fitted(dock.width.get(rt), room.get(rt))
-                }
-            }))
-            .shrink(0.0)
-            .overflow_hidden()
-            .boxed()
+            let mut content = vstack((header, unsaved, terminal::view(app.clone(), grab)))
+                .items_stretch()
+                .flex_1()
+                .min_w(0.0)
+                .min_h(0.0);
+            if ui.workspace {
+                content = card(content, ui.scheme);
+            }
+            hstack((handle(cx, ui.scheme, dock, room), content))
+                .items_stretch()
+                .w(bind(move |rt| {
+                    let full = full.get(rt);
+                    if dock.expanded.get(rt) && full > 0.0 {
+                        full
+                    } else {
+                        fitted(dock.width.get(rt), room.get(rt))
+                    }
+                }))
+                .shrink(0.0)
+                .overflow_hidden()
+                .boxed()
         },
     )
     .flex_row()
@@ -306,14 +311,131 @@ fn panel(app: App, room: Signal<f32>, full: Signal<f32>) -> impl View {
     .shrink(0.0)
 }
 
+/// Zeron's inset card: a rounded surface with a hairline edge.
+fn card<S: Styled>(content: S, scheme: Signal<Look>) -> S {
+    content
+        .bg(tone(scheme, |p| p.surface))
+        .border(1.0)
+        .border_color(tone(scheme, |p| p.border))
+        .rounded(CARD_RADIUS)
+        .overflow_hidden()
+}
+
+fn classic_header(scheme: Signal<Look>, dock: Dock) -> impl View {
+    hstack((
+        text("Docked terminal").font_semibold().flex_1().min_w(0.0),
+        button(bind(move |rt| {
+            if dock.expanded.get(rt) { "⤡" } else { "⤢" }.to_owned()
+        }))
+        .label(expand_label(dock))
+        .w(HEADER_BUTTON)
+        .shrink(0.0)
+        .bg(tone(scheme, |p| p.raised))
+        .on_click(move |cx, _| dock.toggle_expanded(cx)),
+        button("×")
+            .label(CLOSE_LABEL)
+            .w(HEADER_BUTTON)
+            .shrink(0.0)
+            .bg(tone(scheme, |p| p.raised))
+            .on_click(move |cx, _| dock.set_open(cx, false)),
+    ))
+    .items_center()
+    .gap(8.0)
+    .px(12.0)
+    .shrink(0.0)
+}
+
+/// Zeron's tab strip: the panel's tab on the left, quiet icon buttons on the right.
+fn workspace_header(scheme: Signal<Look>, dock: Dock) -> impl View {
+    let expand = header_button(
+        scheme,
+        (
+            header_icon(scheme, EXPAND_ICON).hidden(bind(move |rt| dock.expanded.get(rt))),
+            header_icon(scheme, RESTORE_ICON).hidden(bind(move |rt| !dock.expanded.get(rt))),
+        ),
+    )
+    .label(expand_label(dock))
+    .on_click(move |cx, _| dock.toggle_expanded(cx));
+    let close = header_button(scheme, header_icon(scheme, CLOSE_ICON))
+        .label(CLOSE_LABEL)
+        .on_click(move |cx, _| dock.set_open(cx, false));
+    hstack((tab(scheme), spacer(), expand, close))
+        .items_center()
+        .gap(2.0)
+        .h(HEADER_HEIGHT)
+        .px((HEADER_HEIGHT - CONTROL) / 2.0)
+        .shrink(0.0)
+}
+
+/// The selected tab. There is only one, so it does nothing when pressed.
+fn tab(scheme: Signal<Look>) -> impl View {
+    hstack((
+        header_icon(scheme, TERMINAL_ICON),
+        text("Docked terminal")
+            .text_size(sized(12.0))
+            .font_medium()
+            .line_clamp(1),
+    ))
+    .items_center()
+    .gap(6.0)
+    .h(CONTROL)
+    .min_w(0.0)
+    .pl(7.0)
+    .pr(10.0)
+    .rounded(CONTROL_RADIUS)
+    .bg(ink(scheme, PRESSED_ALPHA))
+}
+
+fn header_icon(scheme: Signal<Look>, source: &'static str) -> Element<impl crownui::ext::Kind> {
+    icon(source, tone(scheme, |p| p.muted))
+        .size(ICON)
+        .shrink(0.0)
+}
+
+/// A transparent square that fills on hover and press. Enter and Space click it.
+fn header_button(scheme: Signal<Look>, content: impl ViewSeq) -> Element<impl crownui::ext::Kind> {
+    hstack(content)
+        .role(Role::Button)
+        .focusable(true)
+        .cursor(CursorIcon::Pointer)
+        .size(CONTROL)
+        .shrink(0.0)
+        .items_center()
+        .justify_center()
+        .rounded(CONTROL_RADIUS)
+        .hover(move |style| style.bg(ink(scheme, HOVER_ALPHA)))
+        .active(move |style| style.bg(ink(scheme, PRESSED_ALPHA)))
+        .focus_visible(move |style| style.ring(FOCUS_WIDTH, focus_color(scheme)))
+}
+
+/// A translucent wash of the text color.
+fn ink(scheme: Signal<Look>, alpha: f32) -> impl IntoProp<Color> {
+    bind(move |rt| Color {
+        a: alpha,
+        ..palette(scheme.get(rt)).text
+    })
+}
+
+fn focus_color(scheme: Signal<Look>) -> impl IntoProp<Color> {
+    bind(move |rt| Color {
+        a: 0.6,
+        ..palette(scheme.get(rt)).accent
+    })
+}
+
+fn expand_label(dock: Dock) -> impl IntoProp<String> {
+    bind(move |rt| {
+        if dock.expanded.get(rt) {
+            "Restore terminal panel".to_owned()
+        } else {
+            "Expand terminal panel".to_owned()
+        }
+    })
+}
+
 /// The panel's left edge. Drag it, or use the arrow keys (further with Shift);
 /// Home, Enter or a double click restores the default width.
-fn handle(
-    cx: &mut Cx,
-    scheme: Signal<super::Look>,
-    dock: Dock,
-    room: Signal<f32>,
-) -> impl View + use<> {
+fn handle(cx: &mut Cx, scheme: Signal<Look>, dock: Dock, room: Signal<f32>) -> impl View + use<> {
     // The shown width when the drag began.
     let grabbed = cx.store(0.0_f32);
     let shown = move |cx: &mut Cx| {
