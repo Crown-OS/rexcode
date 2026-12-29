@@ -164,6 +164,7 @@ class PackagingTest(unittest.TestCase):
     def test_desktop_install_runs_through_wrapper(self):
         package = self.unpack("desktop")
         self.assertEqual((package / "share/doc/Geist-OFL.txt").read_text(), "font license")
+        self.assertIn("2026 Wing", (package / "share/doc/Zeron-MIT.txt").read_text())
         self.install(package)
         wrapper = self.prefix / "bin/rexcode"
         self.assertEqual(self.run_command(wrapper).stdout, "one\n")

@@ -198,7 +198,15 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
             super::chats::composer::place::view(app.clone()),
             spacer(),
             hstack((
-                crownui::kit::icon_colored(icons::BOT, 1.6, |t| t.text.icon_muted).size(14.0),
+                keyed(
+                    move |rt| shown.with(rt, |c| c.agent_kind),
+                    move |_, provider| match provider {
+                        Some(agent) => super::provider_mark::mark(agent, 14.0, 1.0).boxed(),
+                        None => icon_colored(icons::BOT, 1.6, |t| t.text.icon_muted)
+                            .size(14.0)
+                            .boxed(),
+                    },
+                ),
                 text(bind(move |rt| shown.with(rt, |c| c.agent.clone())))
                     .text_size(sized(12.0))
                     .text_color(tone(ui.scheme, |p| p.tertiary))

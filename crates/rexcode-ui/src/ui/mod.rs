@@ -21,6 +21,7 @@ mod palette;
 mod private;
 mod project_rail;
 pub mod projects;
+mod provider_mark;
 mod queue;
 mod running;
 mod shortcuts;

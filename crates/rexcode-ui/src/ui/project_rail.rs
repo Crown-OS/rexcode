@@ -82,30 +82,13 @@ impl Agent {
         }
     }
 
-    fn name(self) -> &'static str {
+    fn provider(self) -> Option<crate::new_chat::Agent> {
+        use crate::new_chat::Agent as Provider;
         match self {
-            Self::Claude => "Claude",
-            Self::Codex => "Codex",
-            Self::Acp => "ACP",
-            Self::Other => "Agent",
-        }
-    }
-
-    /// Plain shapes of our own, not the providers' marks.
-    fn art(self) -> &'static str {
-        match self {
-            Self::Claude => {
-                r##"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><path stroke="#000" stroke-width="1.4" stroke-linecap="round" d="M.75 7H13.25M7 .75V13.25M1.8 4L12.2 10M1.8 10L12.2 4M4 1.8L10 12.2M4 12.2L10 1.8"/></svg>"##
-            }
-            Self::Codex => {
-                r##"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><path fill="#000" fill-rule="evenodd" d="M7 0L13 3.5V10.5L7 14L1 10.5V3.5ZM7 4L4 5.75V8.25L7 10L10 8.25V5.75Z"/></svg>"##
-            }
-            Self::Acp => {
-                r##"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><path fill="#000" d="M7 0L14 7L7 14L0 7Z"/></svg>"##
-            }
-            Self::Other => {
-                r##"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><circle fill="#000" cx="7" cy="7" r="2.5"/></svg>"##
-            }
+            Self::Claude => Some(Provider::Claude),
+            Self::Codex => Some(Provider::Codex),
+            Self::Acp => Some(Provider::Acp),
+            Self::Other => None,
         }
     }
 }
@@ -503,32 +486,15 @@ fn chat_row(app: App, row: Signal<Row>) -> impl View {
     .h(ROW)
     .pointer_events_none();
     let glyph = keyed(
-        move |rt| read(rt).map(|(.., agent, _)| agent).unwrap_or_default(),
-        move |_, agent: Agent| {
-            icon(
-                agent.art(),
-                bind(move |rt| {
-                    let colors = palette(scheme.get(rt));
-                    let tint = match agent {
-                        Agent::Claude => rgb(0xd97757),
-                        Agent::Other => Color {
-                            a: 0.28,
-                            ..colors.text
-                        },
-                        _ => colors.muted,
-                    };
-                    Color {
-                        a: tint.a * if strong(rt) { 0.9 } else { 0.5 },
-                        ..tint
-                    }
-                }),
-            )
-            .label(agent.name())
-            .size(GLYPH)
-            .boxed()
+        move |rt| (read(rt).and_then(|(.., agent, _)| agent.provider()), strong(rt)),
+        move |_, (provider, emphasized)| {
+            let opacity = if emphasized { 0.9 } else { 0.5 };
+            match provider {
+                Some(agent) => super::provider_mark::mark(agent, GLYPH, opacity).boxed(),
+                None => icon(r##"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><circle fill="#000" cx="7" cy="7" r="2.5"/></svg>"##,bind(move |rt| Color {a: 0.28 * opacity, ..palette(scheme.get(rt)).text})).label("Agent").size(GLYPH).boxed(),
+            }
         },
-    )
-    .shrink(0.0);
+    ).shrink(0.0);
     // A live state takes the age's place so it never steals space twice.
     let standing = text(bind(move |rt| match read(rt) {
         Some((id, _, "", ..)) => ui.ages.with(rt, |ages| {
@@ -729,7 +695,15 @@ mod tests {
             agents,
             [Agent::Claude, Agent::Codex, Agent::Acp, Agent::Other]
         );
-        let art: BTreeSet<_> = agents.iter().map(|agent| agent.art()).collect();
-        assert_eq!(art.len(), agents.len());
+        use crate::new_chat::Agent as Provider;
+        assert_eq!(
+            agents.map(Agent::provider),
+            [
+                Some(Provider::Claude),
+                Some(Provider::Codex),
+                Some(Provider::Acp),
+                None
+            ]
+        );
     }
 }
