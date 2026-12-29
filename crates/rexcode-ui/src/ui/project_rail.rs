@@ -38,7 +38,7 @@ const TITLE_LEFT: f32 = TRUNK + BEND + SLOT;
 
 /// The project tile pairs a saturated 500 fill with its own 50 ink.
 /// The project editor uses lighter colors, sized for dark text.
-fn tile_colors(hue: Hue) -> (u32, u32) {
+pub(super) fn tile_colors(hue: Hue) -> (u32, u32) {
     match hue {
         Hue::Violet => (0x9579ee, 0xf7f6fe),
         Hue::Blue => (0x4b8ff3, 0xf2f7fe),

@@ -14,12 +14,15 @@ use rexcode_protocol::ConversationId;
 
 use super::Appearance;
 use super::chats::file_mentions;
+use super::project_rail::tile_colors;
+use super::provider_mark;
 use super::sidebar_activity::agent_of;
 use super::theme::controls::Setting;
 use super::theme::typography::{self, Motion, sized};
 use super::theme::{self, tone};
 use super::{App, set};
 use crate::model::Screen;
+use crate::new_chat::Agent;
 use crate::present::ChatItem;
 
 /// Opens the palette, and closes it again while it is open. The two buttons
@@ -127,6 +130,7 @@ struct Destination {
     label: String,
     /// The agent a chat is bound to, shown beside it. Queries ignore it.
     agent: Option<String>,
+    project: Option<Rc<super::projects::Project>>,
     /// The lowercase text that queries match.
     folded: String,
 }
@@ -137,6 +141,7 @@ impl Destination {
             target,
             label: format!("{verb} {name}"),
             agent: None,
+            project: None,
             folded: name.to_lowercase(),
         }
     }
@@ -212,6 +217,7 @@ fn file_hits(
                 target: Target::File(Rc::clone(project), Rc::from(path)),
                 label: format!("Open file {path}"),
                 agent: None,
+                project: None,
                 folded: String::new(),
             })
         })
@@ -285,9 +291,15 @@ fn body(app: App, open: Signal<bool>, window: Option<Signal<Size>>) -> impl View
         let source = app.clone();
         cx.effect(move |runtime| {
             let mut found = ui.chats.with(runtime, |chats| destinations(chats));
+            let (projects, members) = ui.folds.tree(runtime);
+            let names: std::collections::BTreeMap<_, _> = projects
+                .into_iter()
+                .map(|project| (project.id, Rc::new(project)))
+                .collect();
             for destination in &mut found {
                 if let Target::Chat(id) = destination.target {
                     destination.agent = agent_of(&source, id);
+                    destination.project = members.get(&id).and_then(|key| names.get(key)).cloned();
                 }
             }
             set(
@@ -333,6 +345,14 @@ fn body(app: App, open: Signal<bool>, window: Option<Signal<Size>>) -> impl View
 
         let submit = app.clone();
         let rows = app.clone();
+        // Keep one virtual row per destination so keyboard indices stay stable.
+        let heading = move |rt: &mut Runtime| {
+            if ui.workspace && room.get(rt).list >= 144. && count.get(rt) != 0 {
+                32.
+            } else {
+                0.
+            }
+        };
         let list = keyed(
             move |rt| scope.get(rt),
             move |_, selected: Scope| {
@@ -348,7 +368,7 @@ fn body(app: App, open: Signal<bool>, window: Option<Signal<Size>>) -> impl View
                 })
                 .scroll_handle(handle)
                 .h(bind(move |rt| {
-                    (height * count.get(rt) as f32).min(room.get(rt).list)
+                    (height * count.get(rt) as f32).min(room.get(rt).list - heading(rt) * 1.25)
                 }))
             },
         )
@@ -368,6 +388,14 @@ fn body(app: App, open: Signal<bool>, window: Option<Signal<Size>>) -> impl View
         let tab = move |kind: Scope| {
             hstack((
                 text(kind.label())
+                    .text_color(bind(move |rt| {
+                        let palette = theme::palette(ui.scheme.get(rt));
+                        if scope.get(rt) == kind {
+                            palette.text
+                        } else {
+                            palette.muted
+                        }
+                    }))
                     .font_medium()
                     .text_size(sized(12.0))
                     .truncate()
@@ -413,7 +441,7 @@ fn body(app: App, open: Signal<bool>, window: Option<Signal<Size>>) -> impl View
             }))
             .bg(bind(move |rt| {
                 if scope.get(rt) == kind {
-                    theme::palette(ui.scheme.get(rt)).raised
+                    theme::palette(ui.scheme.get(rt)).own
                 } else {
                     TRANSPARENT
                 }
@@ -460,7 +488,7 @@ fn body(app: App, open: Signal<bool>, window: Option<Signal<Size>>) -> impl View
             .shrink(0.0)
             .items_center()
             .px(12.0)
-            .gap(8.0),
+            .gap(10.0),
             rule(),
             hstack((
                 tab(Scope::All),
@@ -492,7 +520,26 @@ fn body(app: App, open: Signal<bool>, window: Option<Signal<Size>>) -> impl View
             .gap(2.0)
             .px(4.0),
             rule(),
+            hstack(
+                text(bind(move |rt| {
+                    let selected = scope.get(rt);
+                    if selected == Scope::All {
+                        "Results"
+                    } else {
+                        selected.label()
+                    }
+                    .to_owned()
+                }))
+                .font_medium()
+                .text_size(sized(11.0))
+                .text_color(tone(ui.scheme, |p| p.tertiary)),
+            )
+            .items_center()
+            .px(12.)
+            .h(bind(heading))
+            .overflow_hidden(),
             list,
+            hstack(()).h(bind(move |rt| heading(rt) * 0.25)),
             show(
                 bind(move |rt| count.get(rt) == 0),
                 move || {
@@ -608,6 +655,7 @@ fn body(app: App, open: Signal<bool>, window: Option<Signal<Size>>) -> impl View
         .mt(bind(move |rt| room.get(rt).top))
         .role(Role::Dialog)
         .label("Command palette")
+        .p(if ui.workspace { 1.0 } else { 0.0 })
         .border(if ui.workspace { 1.0 } else { 0.0 })
         .border_color(tone(ui.scheme, |p| p.border))
         .overflow_hidden()
@@ -672,6 +720,25 @@ fn keycap(look: Signal<theme::Look>, label: &'static str) -> impl View {
     .bg(tone(look, |p| p.own))
 }
 
+/// What a result shows. A chat drops the verb, which its accessible name keeps.
+fn shown_label(found: &Destination) -> &str {
+    match found.target {
+        Target::Chat(_) => found
+            .label
+            .strip_prefix("Open chat ")
+            .unwrap_or(&found.label),
+        _ => &found.label,
+    }
+}
+
+/// The known provider in a binding label such as "Claude · default model".
+fn provider_of(binding: &str) -> Option<Agent> {
+    let (provider, _) = binding.split_once(" · ")?;
+    Agent::ALL
+        .into_iter()
+        .find(|agent| agent.name() == provider)
+}
+
 fn row(
     app: App,
     open: Signal<bool>,
@@ -695,7 +762,7 @@ fn row(
     // assistive technology can still read the chat's provider and model.
     let choose = app.clone();
     let choice = target.clone();
-    let name = text(found.label.clone())
+    let name = text(shown_label(found).to_owned())
         .truncate()
         .min_w(0.0)
         .text_size(sized(13.0))
@@ -732,7 +799,28 @@ fn row(
         None
     };
     let content = if scope == Scope::Sessions {
-        vstack((name, agent))
+        let project = found.project.as_deref().map(|project| {
+            let (fill, ink) = tile_colors(project.hue());
+            let tile = hstack(
+                text(project.shown_icon())
+                    .text_size(sized(11.0))
+                    .font_semibold(),
+            )
+            .items_center()
+            .justify_center()
+            .size(12.0)
+            .shrink(0.0)
+            .rounded(4.0)
+            .bg(rgb(fill))
+            .text_color(rgb(ink));
+            let name = text(project.name.clone())
+                .truncate()
+                .min_w(0.0)
+                .text_size(sized(11.0))
+                .text_color(tone(ui.scheme, |p| p.tertiary));
+            hstack((tile, name)).items_center().gap(4.0).min_w(0.0)
+        });
+        vstack((name, hstack((project, agent)).items_center().gap(12.0)))
             .items_stretch()
             .gap(2.0)
             .flex_1()
@@ -746,29 +834,56 @@ fn row(
             .min_w(0.0)
             .boxed()
     };
-    hstack((
-        icon_colored(glyph, 1.7, |t| t.text.icon_muted)
+    // zgx draws a bare 14px mark in the same 18px slot as other glyphs.
+    let glyph = match found.agent.as_deref().and_then(provider_of) {
+        Some(agent) => provider_mark::mark(agent, 14.0, 1.0).boxed(),
+        None => icon_colored(glyph, 1.7, |t| t.text.icon_muted)
             .size(16.0)
+            .shrink(0.0)
+            .boxed(),
+    };
+    let slot = hstack(glyph)
+        .w(18.0)
+        .h(18.0)
+        .shrink(0.0)
+        .items_center()
+        .justify_center();
+    // A two-line session keeps its mark beside the title.
+    let two_lines = scope == Scope::Sessions && matches!(target, Target::Chat(_));
+    let age = match target {
+        Target::Chat(id) if two_lines => Some(
+            text(bind(move |rt| {
+                ui.ages.with(rt, |ages| {
+                    ages.get(&id).map(ToString::to_string).unwrap_or_default()
+                })
+            }))
+            .text_size(sized(11.0))
+            .text_color(tone(ui.scheme, |p| p.tertiary))
             .shrink(0.0),
-        content,
-        check,
-    ))
-    .items_center()
-    .focusable(false)
-    .h(scope.height())
-    .px(8.0)
-    .gap(8.0)
-    .rounded(8.0)
-    .cursor(CursorIcon::Pointer)
-    .bg(bind(move |rt| {
-        if active.get(rt) == index {
-            theme::palette(ui.scheme.get(rt)).raised
-        } else {
-            TRANSPARENT
-        }
-    }))
-    .on_pointer_move(move |cx, _| set(cx, active, index))
-    .on_click(move |cx, _| go(cx, &app, open, target.clone()))
+        ),
+        _ => None,
+    };
+    let line = hstack((slot, content, age, check));
+    let line = if two_lines {
+        line.items_start().py(8.0)
+    } else {
+        line.items_center()
+    };
+    line.focusable(false)
+        .h(scope.height())
+        .px(8.0)
+        .gap(8.0)
+        .rounded(8.0)
+        .cursor(CursorIcon::Pointer)
+        .bg(bind(move |rt| {
+            if active.get(rt) == index {
+                theme::palette(ui.scheme.get(rt)).own
+            } else {
+                TRANSPARENT
+            }
+        }))
+        .on_pointer_move(move |cx, _| set(cx, active, index))
+        .on_click(move |cx, _| go(cx, &app, open, target.clone()))
 }
 
 fn go(cx: &mut Cx, app: &App, open: Signal<bool>, target: Target) {
@@ -803,6 +918,7 @@ fn destinations(chats: &[ChatItem]) -> Vec<Destination> {
         .chain(
             chats
                 .iter()
+                .rev()
                 .map(|chat| Destination::new(Target::Chat(chat.id), "Open chat", &chat.title)),
         )
         .chain(settings.into_iter().map(|(action, title)| {
@@ -1100,8 +1216,9 @@ mod tests {
 
         let directory = tempfile::tempdir()?;
         let index = Index::new(directory.path().join("list.json"));
+        let project = directory.path().to_owned();
         let mut ui = Ui::new(super::super::workspace_with_preferences(
-            move || Controller::new(Offline, index, None),
+            move || Ok(Controller::new(Offline, index, None)?.with_project(project)),
             super::super::Store::in_memory(),
         ));
         let (sender, timers) = mpsc::channel();
