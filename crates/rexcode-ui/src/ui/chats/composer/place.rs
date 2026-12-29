@@ -82,32 +82,92 @@ fn row(cx: &mut Cx, app: App, project: Project) -> impl View + use<> {
     }
 
     if ui.workspace {
+        let hovered = cx.signal(false);
+        let ink = move || {
+            bind(move |rt| {
+                let palette = crate::ui::theme::palette(ui.scheme.get(rt));
+                if hovered.get(rt) {
+                    palette.muted
+                } else {
+                    palette.tertiary
+                }
+            })
+        };
+        let separator = move || {
+            icon(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m9 5 6 7-6 7" fill="none" stroke="#000" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/></svg>"##,
+                tone(ui.scheme, |p| Color { a: 0.28, ..p.text }),
+            ).size(10.0).shrink(0.0)
+        };
+        let lead = keyed(
+            move |rt| found.with(rt, |state| state.as_ref().is_some_and(|f| f.git.1)),
+            move |_, linked| {
+                let svg = if linked {
+                    r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.75"><circle cx="6" cy="6" r="2.25"/><circle cx="6" cy="18" r="2.25"/><circle cx="18" cy="18" r="2.25"/><path d="M6 8.25v7.5M6 9q0 3 3 3h6q3 0 3 3v.75"/></svg>"##
+                } else {
+                    r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 7a3 3 0 0 1 3-3h3l3 3h6a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3Z" fill="none" stroke="#000" stroke-width="1.75" stroke-linejoin="round"/></svg>"##
+                };
+                icon(svg, ink()).size(12.0)
+            },
+        ).size(12.0).shrink(0.0);
+        let project = bind(move |rt| {
+            found.with(rt, |state| {
+                name.as_deref()
+                    .or_else(|| state.as_ref()?.folder.as_deref())
+                    .unwrap_or("this folder")
+                    .to_owned()
+            })
+        });
+        let branch = bind(move |rt| {
+            found.with(rt, |state| match state.as_ref().map(|s| &s.git.0) {
+                Some(Head::Branch(name) | Head::Detached(name)) => name.clone(),
+                Some(Head::NoRepository) => "No ref".to_owned(),
+                Some(Head::Unavailable) => "Unavailable".to_owned(),
+                None => "…".to_owned(),
+            })
+        });
         return hstack((
-            crownui::kit::icon_colored(crownui::kit::icons::GIT_BRANCH, 1.6, |t| t.text.icon_muted)
-                .size(12.0),
-            text(bind(move |rt| {
-                found.with(rt, |state| {
-                    let project = name
-                        .as_deref()
-                        .or_else(|| state.as_ref()?.folder.as_deref())
-                        .unwrap_or("this folder");
-                    let branch = match state.as_ref().map(|s| &s.git.0) {
-                        Some(Head::Branch(name) | Head::Detached(name)) => name.as_str(),
-                        Some(Head::NoRepository) => "No ref",
-                        Some(Head::Unavailable) => "Unavailable",
-                        None => "…",
-                    };
-                    format!("Local  ›  {project}  ›  {branch}")
-                })
-            }))
-            .truncate()
-            .min_w(0.0)
-            .text_size(sized(12.0))
-            .text_color(tone(ui.scheme, |p| p.tertiary)),
+            lead,
+            hstack((text("Local").max_w(120.0).mb(2.0), separator()))
+                .items_center()
+                .gap(4.0)
+                .shrink(0.0),
+            text(project).truncate().min_w(0.0).max_w(140.0).mb(2.0),
+            hstack((
+                separator(),
+                text(branch).truncate().min_w(0.0).max_w(180.0).mb(2.0),
+            ))
+            .items_center()
+            .gap(4.0)
+            .shrink(1000.0)
+            .min_w(50.0)
+            .overflow_hidden(),
         ))
         .items_center()
-        .gap(8.0)
+        .h(24.0)
+        .px(6.0)
+        .gap(6.0)
+        .rounded(8.0)
         .min_w(0.0)
+        .overflow_hidden()
+        .text_size(sized(12.0))
+        .font_medium()
+        .text_color(ink())
+        .cursor(CursorIcon::Pointer)
+        .on_pointer_enter(move |cx, _| hovered.set(cx, true))
+        .on_pointer_leave(move |cx, _| hovered.set(cx, false))
+        .hover(|style| {
+            style.bg(bind(move |rt| match ui.scheme.get(rt).scheme {
+                ColorScheme::Dark => Color::new(1.0, 1.0, 1.0, 0.05),
+                _ => Color::new(0.0, 0.0, 0.0, 0.04),
+            }))
+        })
+        .active(|style| {
+            style.bg(bind(move |rt| match ui.scheme.get(rt).scheme {
+                ColorScheme::Dark => Color::new(1.0, 1.0, 1.0, 0.09),
+                _ => Color::new(0.0, 0.0, 0.0, 0.07),
+            }))
+        })
         .role(Role::Button)
         .label("Open Files")
         .focusable(true)
