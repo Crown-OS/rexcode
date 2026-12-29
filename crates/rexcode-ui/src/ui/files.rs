@@ -9,6 +9,7 @@ mod github;
 mod panes;
 pub(crate) mod picture;
 mod preview;
+mod workspace;
 
 use crownui::prelude::*;
 
@@ -53,7 +54,15 @@ pub(super) fn view(app: App) -> impl View {
         });
         let list = app.clone();
         vstack((
-            projects.header(),
+            // The workspace has its own toolbar while the editor is open.
+            // Unmount the duplicate header so it takes no vertical space.
+            show(
+                bind(move |rt| !ui.workspace || shown.get(rt)),
+                move || projects.header(),
+                || vstack(()).display_none(),
+            )
+            .flex_col()
+            .items_stretch(),
             keyed(
                 move |rt| shown.get(rt),
                 move |_, shown| {
@@ -72,7 +81,7 @@ pub(super) fn view(app: App) -> impl View {
             // Only hidden under the list, so the editor keeps its place.
             keyed(
                 move |rt| projects.generation.get(rt),
-                move |_, _| project_view(app.clone()),
+                move |_, _| project_view(app.clone(), projects),
             )
             .flex_col()
             .items_stretch()
@@ -81,13 +90,13 @@ pub(super) fn view(app: App) -> impl View {
             .hidden(bind(move |rt| shown.get(rt))),
         ))
         .items_stretch()
-        .gap(8.0)
+        .gap(if ui.workspace { 0.0 } else { 8.0 })
         .flex_1()
         .min_h(0.0)
     })
 }
 
-fn project_view(app: App) -> impl View {
+fn project_view(app: App, projects: Projects) -> impl View {
     component(move |cx| {
         let ui = app.ui;
         let filter = cx.signal(String::new());
@@ -150,25 +159,30 @@ fn project_view(app: App) -> impl View {
             .hidden(bind(move |rt| changing.get(rt)));
 
         vstack((
-            hstack((
-                button("Toggle File Tree")
+            if ui.workspace {
+                workspace::toolbar(ui, projects, local, changing).boxed()
+            } else {
+                hstack((
+                    button("Toggle File Tree")
+                        .bg(tone(ui.scheme, |p| p.raised))
+                        .on_click(move |cx, _| {
+                            let shown = tree.get(cx);
+                            panes.update(cx, |p| p.toggle(shown));
+                        })
+                        .hidden(bind(move |rt| changing.get(rt))),
+                    button(bind(move |rt| {
+                        if changing.get(rt) {
+                            "Show Files".to_owned()
+                        } else {
+                            "Show Changes".to_owned()
+                        }
+                    }))
                     .bg(tone(ui.scheme, |p| p.raised))
-                    .on_click(move |cx, _| {
-                        let shown = tree.get(cx);
-                        panes.update(cx, |p| p.toggle(shown));
-                    })
-                    .hidden(bind(move |rt| changing.get(rt))),
-                button(bind(move |rt| {
-                    if changing.get(rt) {
-                        "Show Files".to_owned()
-                    } else {
-                        "Show Changes".to_owned()
-                    }
-                }))
-                .bg(tone(ui.scheme, |p| p.raised))
-                .on_click(move |cx, _| changing.update(cx, |c| *c = !*c)),
-            ))
-            .gap(8.0),
+                    .on_click(move |cx, _| changing.update(cx, |c| *c = !*c)),
+                ))
+                .gap(8.0)
+                .boxed()
+            },
             Measured { view: row, panes },
             keyed(
                 move |rt| changing.get(rt),
@@ -187,8 +201,8 @@ fn project_view(app: App) -> impl View {
         ))
         .items_stretch()
         .gap(8.0)
-        .px(20.0)
-        .pb(16.0)
+        .px(if ui.workspace { 8.0 } else { 20.0 })
+        .pb(if ui.workspace { 8.0 } else { 16.0 })
         .flex_1()
         .min_h(0.0)
     })
@@ -221,6 +235,9 @@ fn browser(app: App, local: Local) -> impl View {
         tree,
         ..
     } = local;
+    if ui.workspace {
+        return workspace::browser(app, local).boxed();
+    }
     let list = variable_list(rows, row_key, 32.0, {
         let app = app.clone();
         move |_, item| row(app.clone(), local, item)
@@ -291,10 +308,22 @@ fn browser(app: App, local: Local) -> impl View {
     .min_h(0.0)
     .overflow_hidden()
     .hidden(bind(move |rt| !tree.get(rt)))
+    .boxed()
 }
 
 fn row_key(row: &FileRow) -> String {
     row.path.clone()
+}
+
+fn row_label(row: &FileRow) -> String {
+    let mut label = row.name.clone();
+    for detail in [row.git, &row.note] {
+        if !detail.is_empty() {
+            label.push_str(" · ");
+            label.push_str(detail);
+        }
+    }
+    label
 }
 
 fn row(app: App, local: Local, item: Signal<FileRow>) -> impl View {
@@ -327,54 +356,56 @@ fn row(app: App, local: Local, item: Signal<FileRow>) -> impl View {
         act(&toggle, cx, |files| files.toggle(&path));
     })
     .hidden(bind(move |rt| !item.with(rt, |row| row.directory)));
-    let name = button(bind(move |rt| {
-        item.with(rt, |row| {
-            let mut label = row.name.clone();
-            for detail in [row.git, &row.note] {
-                if !detail.is_empty() {
-                    label.push_str(" · ");
-                    label.push_str(detail);
-                }
-            }
-            label
-        })
-    }))
-    .justify_start()
-    .flex_1()
-    .min_w(0.0)
-    .bg(bind(move |rt| {
-        let palette = theme::palette(ui.scheme.get(rt));
-        if item.with(rt, |row| row.selected) {
-            palette.raised
-        } else {
-            palette.window
-        }
-    }))
-    .on_click(move |cx, _| {
-        let (path, directory) = item.with_untracked(cx, |row| (row.path.clone(), row.directory));
-        if directory {
-            filter.set(cx, String::new());
-            act(&app, cx, |files| files.enter(&path));
-            return;
-        }
-        // Going back to the open file from a narrow tree is not a reload.
-        let back = panes.with_untracked(cx, |p| p.narrow())
-            && ui
-                .chrome
-                .with_untracked(cx, |c| c.files.path.as_deref() == Some(path.as_str()));
-        panes.update(cx, Panes::picked);
-        act(&app, cx, |files| {
-            if back {
-                files.mark(&path);
+    let name = button(bind(move |rt| item.with(rt, row_label)))
+        .justify_start()
+        .flex_1()
+        .min_w(0.0)
+        .bg(bind(move |rt| {
+            let palette = theme::palette(ui.scheme.get(rt));
+            if item.with(rt, |row| row.selected) {
+                palette.raised
             } else {
-                files.select(&path);
+                palette.window
             }
+        }))
+        .on_click(move |cx, _| {
+            let (path, directory) =
+                item.with_untracked(cx, |row| (row.path.clone(), row.directory));
+            open_path(cx, &app, filter, panes, path, directory);
         });
-    });
 
     vstack(hstack((indent, arrow, name)).items_center().gap(4.0))
         .items_stretch()
         .pb(2.0)
+}
+
+fn open_path(
+    cx: &mut Cx,
+    app: &App,
+    filter: Signal<String>,
+    panes: Signal<Panes>,
+    path: String,
+    directory: bool,
+) {
+    let ui = app.ui;
+    if directory {
+        filter.set(cx, String::new());
+        act(app, cx, |files| files.enter(&path));
+        return;
+    }
+    // Going back to the open file from a narrow tree is not a reload.
+    let back = panes.with_untracked(cx, |p| p.narrow())
+        && ui
+            .chrome
+            .with_untracked(cx, |c| c.files.path.as_deref() == Some(path.as_str()));
+    panes.update(cx, Panes::picked);
+    act(app, cx, |files| {
+        if back {
+            files.mark(&path);
+        } else {
+            files.select(&path);
+        }
+    });
 }
 
 fn editor(app: App, local: Local) -> impl View {
@@ -395,7 +426,7 @@ fn editor(app: App, local: Local) -> impl View {
             .font_semibold()
             .truncate()
             .hidden(bind(move |rt| {
-                ui.chrome.with(rt, |c| c.files.path.is_some())
+                ui.workspace || ui.chrome.with(rt, |c| c.files.path.is_some())
             })),
         breadcrumbs::view(app.clone(), local),
         text(bind(move |rt| {
@@ -493,6 +524,9 @@ fn contents(app: App, autosave: Signal<bool>, lightbox: Signal<bool>) -> impl Vi
         },
         move |cx, (path, image)| {
             let Some(path) = path else {
+                if ui.workspace {
+                    return workspace::empty_editor(ui).boxed();
+                }
                 return vstack(()).flex_1().boxed();
             };
             if image.is_some() {
