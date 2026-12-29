@@ -12,24 +12,57 @@ pub(super) fn blank(cx: &mut Cx, app: &App) {
     });
 }
 
-pub(super) fn panel_button(workspace: bool, left: bool) -> Element<impl crownui::ext::Kind> {
-    let mark = if left {
-        icons::PANEL_LEFT
+// Zeron lays out each title action on a 24px square, with a wider space
+// between groups than between the two history controls.
+pub(super) const BAR_CONTROL: f32 = 24.0;
+pub(super) const BAR_GROUP_GAP: f32 = 8.0;
+pub(super) const BAR_GAP: f32 = 2.0;
+const BAR_HOVER: Color = Color::from_rgba8(235, 235, 235, 28);
+const BAR_PRESSED: Color = Color::from_rgba8(235, 235, 235, 41);
+
+fn bar_ink(theme: &Theme) -> Color {
+    if theme.mode.is_dark() {
+        rgb(0x949496)
     } else {
-        icons::PANEL_RIGHT
-    };
-    let content = if workspace {
-        icon_colored(mark, 1.5, |t| t.text.icon_muted)
-            .size(16.0)
-            .boxed()
-    } else {
-        text(if left { "☰" } else { ">_" }).boxed()
+        rgb(0x6a6a6b)
+    }
+}
+
+pub(super) fn bar_button(
+    mark: &'static str,
+    size: f32,
+    classic: Option<&'static str>,
+) -> Element<impl crownui::ext::Kind> {
+    let content = match classic {
+        Some(label) => text(label).boxed(),
+        None => icon_colored(mark, 1.5, bar_ink).size(size).boxed(),
     };
     hstack(content)
         .role(Role::Button)
         .focusable(true)
+        .cursor(CursorIcon::Pointer)
         .items_center()
         .justify_center()
+        .rounded(6.0)
+        .hover(|style| style.bg(BAR_HOVER))
+        .active(|style| style.bg(BAR_PRESSED))
+}
+
+pub(super) fn panel_button(workspace: bool, left: bool) -> Element<impl crownui::ext::Kind> {
+    // The panel buttons have 5px padding from the caller on each side.
+    // The inset bar distinguishes the two panes even at small sizes.
+    let (mark, label) = if left {
+        (
+            r##"<rect x="2" y="3" width="20" height="18" rx="4"/><rect x="6" y="7" width="6" height="10" rx="1" fill="#000" stroke="none"/>"##,
+            "☰",
+        )
+    } else {
+        (
+            r#"<rect x="2" y="3" width="20" height="18" rx="4"/><path d="M17 8v8"/>"#,
+            ">_",
+        )
+    };
+    bar_button(mark, BAR_CONTROL - 10.0, (!workspace).then_some(label))
 }
 
 fn github(ui: Signals, dismissed: Signal<bool>) -> impl View {
@@ -38,7 +71,7 @@ fn github(ui: Signals, dismissed: Signal<bool>) -> impl View {
         let tint = || {
             tone(ui.scheme, |p| {
                 if p.window == rgb(0x0e0e10) {
-                    rgb(0xbda7e0)
+                    rgb(0xc4b5fd)
                 } else {
                     p.accent
                 }
@@ -47,23 +80,31 @@ fn github(ui: Signals, dismissed: Signal<bool>) -> impl View {
         vstack((
             hstack((
                 hstack((
-                    icon_colored(icons::STAR, 1.8, |t| t.text.icon_muted).size(12.0),
+                    icon(
+                        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#000" d="M12 2l3.1 6.5 7.1 1-5.2 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5.2-5 7.1-1Z"/></svg>"##,
+                        tint(),
+                    ).size(12.0),
                     text("Star on GitHub")
                         .text_color(tint())
-                        .text_size(sized(10.0)),
+                        .font_medium()
+                        .text_size(sized(11.0)),
                 ))
                 .items_center()
                 .gap(6.0)
                 .flex_1()
                 .h(30.0)
+                .cursor(CursorIcon::Pointer)
                 .role(Role::Button)
                 .label("Star on GitHub")
                 .focusable(true)
                 .on_click(move |cx, _| {
                     web_links::open(cx, "https://github.com/Crown-OS/rexcode", error)
                 }),
-                hstack(icon_colored(icons::X, 1.6, |t| t.text.icon_muted).size(12.0))
-                    .size(30.0)
+                hstack(icon_colored(icons::X, 1.8, bar_ink).size(12.0))
+                    .size(22.0)
+                    .rounded(4.0)
+                    .cursor(CursorIcon::Pointer)
+                    .hover(|style| style.bg(BAR_HOVER))
                     .items_center()
                     .justify_center()
                     .role(Role::Button)
@@ -72,10 +113,12 @@ fn github(ui: Signals, dismissed: Signal<bool>) -> impl View {
                     .on_click(move |cx, _| dismissed.set(cx, true)),
             ))
             .items_center()
-            .pl(9.0)
+            .pl(8.0)
+            .pr(4.0)
             .h(30.0)
             .rounded(8.0)
-            .bg(Color::new(0.65, 0.51, 0.78, 0.15)),
+            .bg(tone(ui.scheme, |p| Color { a: 0.2, ..p.accent }))
+            .hover(|style| style.bg(Color::from_rgba8(146, 119, 176, 102))),
             text(bind(move |rt| error.get(rt)))
                 .text_size(sized(11.0))
                 .hidden(bind(move |rt| error.with(rt, String::is_empty)))
@@ -99,23 +142,31 @@ fn action(
     keys: &'static str,
     activate: impl Fn(&mut Cx) + 'static,
 ) -> impl View {
+    let label = text(name).text_size(sized(13.0));
     hstack((
-        icon_colored(mark, 1.7, |t| t.text.icon_muted).size(15.0),
-        text(name).text_size(sized(12.0)),
+        icon_colored(mark, 1.7, bar_ink).size(16.0),
+        if mark == icons::PLUS {
+            label.font_medium()
+        } else {
+            label
+        },
         spacer(),
         text(keys)
-            .text_size(sized(10.0))
+            .text_size(sized(11.0))
             .text_color(tone(ui.scheme, |p| p.tertiary)),
     ))
     .role(Role::Button)
     .label(name)
+    .cursor(CursorIcon::Pointer)
     .focusable(true)
     .items_center()
     .gap(8.0)
-    .h(32.0)
+    .h(30.0)
+    .mb(2.0)
     .px(7.0)
     .rounded(8.0)
-    .hover(|s| s.bg(Color::new(0.5, 0.5, 0.5, 0.12)))
+    .hover(|s| s.bg(Color::new(0.5, 0.5, 0.5, 0.10)))
+    .active(|s| s.bg(Color::new(0.5, 0.5, 0.5, 0.18)))
     .on_click(move |cx, _| activate(cx))
 }
 
@@ -152,18 +203,20 @@ fn rail(app: App, settings: Settings, layout: SidebarLayout) -> impl View {
                         || vstack(()).display_none(),
                     ),
                     hstack((
-                        text("Local").text_size(sized(12.5)).pl(30.0),
+                        text("Local").text_size(sized(13.0)).pl(30.0),
                         spacer(),
-                        hstack(
-                            icon_colored(icons::SETTINGS, 1.6, |t| t.text.icon_muted).size(15.0),
-                        )
-                        .role(Role::Button)
-                        .label("Settings")
-                        .focusable(true)
-                        .size(30.0)
-                        .justify_center()
-                        .items_center()
-                        .on_click(move |cx, _| ui.more.set(cx, true)),
+                        hstack(icon_colored(icons::SETTINGS, 1.6, bar_ink).size(16.0))
+                            .role(Role::Button)
+                            .label("Settings")
+                            .cursor(CursorIcon::Pointer)
+                            .rounded(8.0)
+                            .hover(|style| style.bg(BAR_HOVER))
+                            .active(|style| style.bg(BAR_PRESSED))
+                            .focusable(true)
+                            .size(30.0)
+                            .justify_center()
+                            .items_center()
+                            .on_click(move |cx, _| ui.more.set(cx, true)),
                     ))
                     .items_center()
                     .h(32.0),
@@ -218,15 +271,12 @@ pub(super) fn window(app: App, settings: Settings) -> impl View {
             }
         });
         let header = hstack((
-            window_controls(),
+            window_controls().self_center(),
             layout.toggle(&app),
             history::bar(app.clone()),
-            button("···")
+            bar_button(icons::ELLIPSIS, 16.0, None)
                 .label("Workspace menu")
-                .text_size(sized(15.0))
-                .bg(tone(ui.scheme, |p| p.window))
-                .size(26.0)
-                .p(0.0)
+                .size(BAR_CONTROL)
                 .on_click(move |cx, _| {
                     layout.reveal(cx);
                     ui.more.update(cx, |more| *more = !*more);
@@ -238,8 +288,9 @@ pub(super) fn window(app: App, settings: Settings) -> impl View {
         ))
         .h(42.0)
         .items_center()
-        .px(6.0)
-        .gap(3.0)
+        // Three 28px native controls plus 4px put the first toggle at x=88.
+        .pl(4.0)
+        .pr(10.0)
         .shrink(0.0);
         let notice = app.clone();
         let body = vstack((

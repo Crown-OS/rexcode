@@ -16,12 +16,12 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use crownui::ext::{Key, Keybind, Modifiers, NamedKey};
-use crownui::kit::{context_menu_at, menu_item};
+use crownui::kit::{context_menu_at, icons, menu_item};
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
 use super::theme::{self, tone};
-use super::{App, set};
+use super::{App, set, workspace};
 use crate::Controller;
 use crate::index::{Index, Session};
 use crate::model::Screen;
@@ -558,7 +558,14 @@ fn view(cx: &mut Cx, bar: Bar) -> impl View + use<> {
     .gap(4.0)
     .min_w(0.0)
     .role(Role::TabList)
-    .label("Open chats");
+    .label("Open chats")
+    .ml(bind(move |rt| {
+        if compact && !bar.tabs.with(rt, Vec::is_empty) {
+            workspace::BAR_GROUP_GAP
+        } else {
+            0.0
+        }
+    }));
 
     let choices = {
         let bar = bar.clone();
@@ -623,7 +630,17 @@ fn view(cx: &mut Cx, bar: Bar) -> impl View + use<> {
         context_menu_at(menu, choices),
     ))
     .items_center()
-    .gap(4.0)
+    .pl(if compact {
+        workspace::BAR_GROUP_GAP
+    } else {
+        0.0
+    })
+    .pr(if compact {
+        workspace::BAR_GROUP_GAP
+    } else {
+        0.0
+    })
+    .gap(if compact { 0.0 } else { 4.0 })
     .min_w(0.0)
 }
 
@@ -641,10 +658,23 @@ fn control_button(
     compact: bool,
 ) -> Element<impl crownui::ext::Kind> {
     let skip = compact && matches!(symbol, "‹" | "›");
-    button(symbol)
-        .p(0.0)
-        .w(if skip { 0.0 } else { 24.0 })
-        .h(26.0)
+    let icon = if symbol == "←" {
+        icons::ARROW_LEFT
+    } else {
+        icons::ARROW_RIGHT
+    };
+    workspace::bar_button(icon, 21.0, (!compact || skip).then_some(symbol))
+        .ml(if compact && symbol == "→" {
+            workspace::BAR_GAP
+        } else {
+            0.0
+        })
+        .w(if skip { 0.0 } else { workspace::BAR_CONTROL })
+        .h(if compact {
+            workspace::BAR_CONTROL
+        } else {
+            26.0
+        })
         .hidden(skip)
         .label(name)
         .shrink(0.0)
