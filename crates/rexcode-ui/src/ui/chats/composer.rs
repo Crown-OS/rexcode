@@ -56,7 +56,27 @@ const HYSTERESIS: f32 = 32.0;
 const MAX_WIDTH: f32 = 660.0;
 const MIN_HEIGHT: f32 = 120.0;
 const CORNER: f32 = 26.0;
-/// Lucide glyph bodies.
+/// The workspace card's metrics, from zgx `composer_layout.luau`: the text
+/// box's insets and limits, and the row of controls under it.
+const BOX_TOP: f32 = 16.0;
+const BOX_BOTTOM: f32 = 4.0;
+const BOX_MIN: f32 = 76.0;
+const BOX_MAX: f32 = 260.0;
+/// The text area's own padding.
+const AREA_PADDING: f32 = 8.0;
+/// Above the field, so that its text starts `BOX_TOP` inside the edge.
+pub(in crate::ui) const FIELD_TOP: f32 = BOX_TOP - AREA_PADDING;
+/// The controls' distance from the card's sides and bottom, and from the box.
+pub(in crate::ui) const CONTROL_INSET: f32 = CORNER - 1.0 - 14.0;
+pub(in crate::ui) const CONTROL_TOP: f32 = 3.0;
+
+/// The workspace field's height for a draft of `lines`. The text area breaks
+/// lines only at line breaks, so these are the lines it lays out.
+pub(in crate::ui) fn field_height(lines: usize) -> f32 {
+    let natural = lines.max(1) as f32 * LINE + BOX_TOP + BOX_BOTTOM;
+    natural.clamp(BOX_MIN, BOX_MAX) - FIELD_TOP
+}
+
 /// The size of a draft.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Metrics {
@@ -131,8 +151,13 @@ pub(super) fn composer(
                 expanded.set(rt, next);
             }
         });
+        let workspace = ui.workspace;
         let place = move |rt: &mut Runtime| {
-            composer_place(metrics.get(rt), width.get(rt), expanded.get(rt))
+            if workspace {
+                (field_height(metrics.get(rt).lines), 0.0)
+            } else {
+                composer_place(metrics.get(rt), width.get(rt), expanded.get(rt))
+            }
         };
 
         let completion = Completion::new(cx, &app, id);
@@ -158,13 +183,18 @@ pub(super) fn composer(
         .flex_1()
         .h(bind(move |rt| place(rt).0))
         .min_w(bind(move |rt| place(rt).1));
-        let workspace = ui.workspace;
         // Whether the workspace composer shows its auxiliary buttons.
         let more = cx.signal(false);
         // Built ahead of its containers, to observe its width.
         let row = if workspace {
             // The field has a line of its own, above the buttons.
-            cx.build(hstack((field,)).min_w(0.0))
+            cx.build(
+                hstack((field,))
+                    .min_w(0.0)
+                    .px(BOX_TOP - AREA_PADDING)
+                    .pt(FIELD_TOP)
+                    .shrink(0.0),
+            )
         } else {
             cx.build(
                 hstack((field, send_button(app.clone(), follow, commands)))
@@ -200,12 +230,10 @@ pub(super) fn composer(
                 ),
             ))
             .items_stretch()
-            .gap(8.0)
             .w_full()
             .max_w(MAX_WIDTH)
             .min_h(MIN_HEIGHT)
             .self_center()
-            .p(10.0)
             .rounded(CORNER)
             .border(1.0)
             .border_color(tone(ui.scheme, |p| p.composer_edge))
@@ -384,7 +412,7 @@ fn send_button(app: App, follow: Signal<bool>, commands: Commands) -> impl View 
 /// The field's placeholder and text size.
 fn field_text(workspace: bool) -> (&'static str, f32) {
     if workspace {
-        ("Ask anything, @ to mention…", 15.0)
+        ("Ask anything, @ to mention…", 14.0)
     } else {
         ("Message the assistant", 14.0)
     }
@@ -456,6 +484,10 @@ fn toolbar(
     ))
     .items_center()
     .gap(8.0)
+    .px(CONTROL_INSET)
+    .pt(CONTROL_TOP)
+    .pb(CONTROL_INSET)
+    .shrink(0.0)
 }
 
 fn interrupt_button(app: App) -> impl View {
@@ -626,8 +658,17 @@ mod tests {
 
     #[test]
     fn only_the_workspace_field_asks_anything() {
-        assert_eq!(field_text(true), ("Ask anything, @ to mention…", 15.0));
+        assert_eq!(field_text(true), ("Ask anything, @ to mention…", 14.0));
         assert_eq!(field_text(false), ("Message the assistant", 14.0));
+    }
+
+    #[test]
+    fn the_workspace_field_follows_the_zgx_box_limits() {
+        assert_eq!(field_height(1), 68.0);
+        assert_eq!(field_height(2), 68.0);
+        assert_eq!(field_height(3), 72.0);
+        assert_eq!(field_height(12), 252.0);
+        assert_eq!(field_height(100_000), 252.0);
     }
 
     #[test]

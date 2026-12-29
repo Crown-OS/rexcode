@@ -459,3 +459,38 @@ fn dictation_appends_only_to_the_unchanged_draft() -> anyhow::Result<()> {
     ensure!(desktop.has(Role::Button, "Dictate"));
     Ok(())
 }
+
+#[test]
+fn the_first_message_grows_without_replacing_the_editor() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::workspace(directory.path(), 960.)?;
+    let field = desktop
+        .find(Role::TextField, "Message")
+        .context("no prompt")?
+        .0;
+    for (text, expected) in [
+        ("one\ntwo\nthree\nfour".to_owned(), 144.),
+        ("\nmore".repeat(30), 304.),
+    ] {
+        desktop.ui.perform(field, &UiAction::TypeText { text })?;
+        let card = desktop
+            .find(Role::Group, "New chat composer")
+            .context("no composer")?
+            .0;
+        let bounds = desktop
+            .ui
+            .semantic_tree()
+            .get(card)
+            .context("missing bounds")?
+            .bounds;
+        ensure!(bounds.size.height == expected, "{bounds:?}");
+        ensure!(
+            desktop
+                .find(Role::TextField, "Message")
+                .context("no editor")?
+                .0
+                == field
+        );
+    }
+    Ok(())
+}

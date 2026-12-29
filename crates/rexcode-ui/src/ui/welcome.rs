@@ -9,6 +9,7 @@ use crownui::ext::NodeId;
 use crownui::kit::{icon_colored, icons};
 use crownui::prelude::*;
 
+use super::chats::composer::{CONTROL_INSET, CONTROL_TOP, FIELD_TOP, field_height};
 use super::chats::{
     chips,
     file_mentions::{self, Completion},
@@ -21,20 +22,11 @@ use crate::new_chat::Choice;
 
 const MAX_WIDTH: f32 = 660.0;
 const MARGIN: f32 = 33.0;
-const CARD_HEIGHT: f32 = 120.0;
 const RADIUS: f32 = 26.0;
 const EDGE: f32 = 1.0;
 const CIRCLE: f32 = 28.0;
-/// The room around the circles, inside the edge.
-const INSET: f32 = 12.0;
-/// The text's distance from the card's top and left edges.
-const TEXT_TOP: f32 = 19.0;
-const TEXT_LEFT: f32 = 18.0;
-/// The toolkit's own padding inside a text area.
-const AREA_PADDING: f32 = 8.0;
-/// What the text area has left between the top of the card and the circles.
-const FIELD_TOP: f32 = TEXT_TOP - EDGE - AREA_PADDING;
-const FIELD_HEIGHT: f32 = CARD_HEIGHT - 2.0 * EDGE - FIELD_TOP - CIRCLE - INSET;
+/// The field's room at the sides, inside the edge.
+const FIELD_SIDE: f32 = 8.0;
 const CONTEXT_GAP: f32 = 12.0;
 
 #[derive(Clone, Copy)]
@@ -83,6 +75,15 @@ fn context(controller: &Controller) -> Context {
 
 fn blank(draft: &str) -> bool {
     draft.trim().is_empty()
+}
+
+fn draft_field_height(draft: &str) -> f32 {
+    field_height(draft.bytes().filter(|&byte| byte == b'\n').take(11).count() + 1)
+}
+
+/// The field, the circles with their insets, and both edges.
+fn card_height(field: f32) -> f32 {
+    2.0 * EDGE + FIELD_TOP + field + CONTROL_TOP + CIRCLE + CONTROL_INSET
 }
 
 fn submit(cx: &mut Cx, app: &App, draft: Signal<String>) {
@@ -137,11 +138,12 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
         let completion = Completion::first(cx, &app);
         let generation = completion.generation;
         let node = cx.store(None::<NodeId>);
+        let height = cx.memo(move |rt| draft.with(rt, |d| draft_field_height(d)));
         let editor = app.clone();
         let field = keyed(
             move |rt| generation.get(rt),
             move |cx, _| {
-                let built = cx.build(prompt(editor.clone(), draft, completion));
+                let built = cx.build(prompt(editor.clone(), draft, completion, height));
                 node.update(cx, |node| *node = Some(built));
                 cx.request_focus(built);
                 Built(built)
@@ -149,8 +151,8 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
         )
         .flex_col()
         .items_stretch()
-        .h(FIELD_HEIGHT)
-        .px(TEXT_LEFT - EDGE - AREA_PADDING)
+        .h(bind(move |rt| height.get(rt)))
+        .px(FIELD_SIDE)
         .mt(FIELD_TOP)
         .shrink(0.0);
 
@@ -164,11 +166,13 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
             ))
             .items_center()
             .gap(8.0)
-            .px(INSET)
+            .px(CONTROL_INSET)
+            .pt(CONTROL_TOP)
+            .pb(CONTROL_INSET)
             .shrink(0.0),
         ))
         .items_stretch()
-        .h(CARD_HEIGHT)
+        .h(bind(move |rt| card_height(height.get(rt))))
         .shrink(0.0)
         .rounded(RADIUS)
         .border(EDGE)
@@ -226,7 +230,7 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
     })
 }
 
-fn prompt(app: App, draft: Signal<String>, completion: Completion) -> impl View {
+fn prompt(app: App, draft: Signal<String>, completion: Completion, height: Memo<f32>) -> impl View {
     let scheme = app.ui.scheme;
     let enter_sends =
         std::env::var_os("REXCODE_SEND_KEY").as_deref() != Some(OsStr::new("ctrl-enter"));
@@ -237,8 +241,8 @@ fn prompt(app: App, draft: Signal<String>, completion: Completion) -> impl View 
         })
         .label("Message")
         .w_full()
-        .h(FIELD_HEIGHT)
-        .text_size(sized(13.0))
+        .h(bind(move |rt| height.get(rt)))
+        .text_size(sized(14.0))
         .text_color(card_tone(scheme, |c| c.text))
         .bg(TRANSPARENT)
         .on_submit(move |cx, _| submit(cx, &app, draft))
@@ -332,14 +336,11 @@ mod tests {
     }
 
     #[test]
-    fn the_card_keeps_its_measurements() {
-        assert_eq!(EDGE + FIELD_TOP + AREA_PADDING, TEXT_TOP);
-        assert_eq!(
-            2.0 * EDGE + FIELD_TOP + FIELD_HEIGHT + CIRCLE + INSET,
-            CARD_HEIGHT
-        );
-        // At least two whole lines of the toolkit's 20px show.
-        const { assert!(FIELD_HEIGHT >= 2.0 * 20.0 + 2.0 * AREA_PADDING) };
+    fn the_card_grows_with_typed_lines_up_to_a_cap() {
+        let height = |draft: &str| card_height(draft_field_height(draft));
+        assert_eq!(height(""), 120.0);
+        assert_eq!(height("a\nb\nc"), 124.0);
+        assert_eq!(height(&"\n".repeat(100)), 304.0);
     }
 
     #[test]
