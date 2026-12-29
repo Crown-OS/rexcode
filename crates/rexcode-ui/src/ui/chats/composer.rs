@@ -15,12 +15,12 @@ pub(in crate::ui) mod place;
 use std::ffi::OsStr;
 
 use crownui::ext::{Key, Keybind, Modifiers, NodeId};
-use crownui::kit::{icon_colored, icons};
+
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
-use super::super::theme::tone;
 use super::super::theme::typography::sized;
+use super::super::theme::{Look, palette, tone};
 use super::super::{App, accented, date_picker, queue};
 use super::commands::{self, Commands};
 use super::file_mentions::{self, Completion};
@@ -418,6 +418,27 @@ fn field_text(workspace: bool) -> (&'static str, f32) {
     }
 }
 
+/// Share the controls across new and existing chats. The edge is painted
+/// inside the card, so the control centers are one corner radius from the sides.
+pub(in crate::ui) const SIDE: f32 = CORNER - 14.0;
+
+pub(in crate::ui) fn plus(look: Signal<Look>) -> impl View {
+    icon(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round"/></svg>"##,tone(look, |p| p.text)).size(18.0)
+}
+
+pub(in crate::ui) fn arrow(look: Signal<Look>) -> impl View {
+    icon(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7" stroke-linejoin="round" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round"/></svg>"##,tone(look, |p| p.window)).size(14.0)
+}
+
+pub(in crate::ui) fn send_fill(look: Look, enabled: bool) -> Color {
+    let text = palette(look).text;
+    if enabled {
+        text
+    } else {
+        Color { a: 0.36, ..text }
+    }
+}
+
 /// The workspace card's bottom row: more actions on the left, stop while there
 /// is something to stop, and send on the right.
 fn toolbar(
@@ -431,7 +452,7 @@ fn toolbar(
     let ui = app.ui;
     let stop = app.clone();
     hstack((
-        hstack(icon_colored(icons::PLUS, 1.8, |t| t.text.icon_muted).size(16.0))
+        hstack(plus(ui.scheme))
             .role(Role::Button)
             .label("More actions")
             .focusable(true)
@@ -456,7 +477,7 @@ fn toolbar(
                 }
             },
         ),
-        hstack(icon_colored(icons::ARROW_UP, 1.8, |_| rgb(0x18181a)).size(16.0))
+        hstack(arrow(ui.scheme))
             .role(Role::Button)
             .focusable(true)
             .size(28.0)
@@ -468,13 +489,7 @@ fn toolbar(
                     .with(rt, |c| if c.queues { "Queue" } else { "Send" }.to_owned())
             }))
             .bg(bind(move |rt| {
-                ui.chrome.with(rt, |c| {
-                    if c.can_send {
-                        rgb(0xd6bbee)
-                    } else {
-                        rgb(0x636365)
-                    }
-                })
+                send_fill(ui.scheme.get(rt), ui.chrome.with(rt, |c| c.can_send))
             }))
             .disabled(bind(move |rt| !ui.chrome.with(rt, |c| c.can_send)))
             .on_click(move |cx, event| {
@@ -484,7 +499,7 @@ fn toolbar(
     ))
     .items_center()
     .gap(8.0)
-    .px(CONTROL_INSET)
+    .px(SIDE)
     .pt(CONTROL_TOP)
     .pb(CONTROL_INSET)
     .shrink(0.0)

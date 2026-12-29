@@ -9,7 +9,9 @@ use crownui::ext::NodeId;
 use crownui::kit::{icon_colored, icons};
 use crownui::prelude::*;
 
-use super::chats::composer::{CONTROL_INSET, CONTROL_TOP, FIELD_TOP, field_height};
+use super::chats::composer::{
+    CONTROL_INSET, CONTROL_TOP, FIELD_TOP, SIDE, arrow, field_height, plus, send_fill,
+};
 use super::chats::{
     chips,
     file_mentions::{self, Completion},
@@ -27,7 +29,7 @@ const EDGE: f32 = 1.0;
 const CIRCLE: f32 = 28.0;
 /// The field's room at the sides, inside the edge.
 const FIELD_SIDE: f32 = 8.0;
-const CONTEXT_GAP: f32 = 12.0;
+const CONTEXT_GAP: f32 = 8.0;
 
 #[derive(Clone, Copy)]
 struct CardColors {
@@ -172,7 +174,7 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
             ))
             .items_center()
             .gap(8.0)
-            .px(CONTROL_INSET)
+            .px(SIDE)
             .pt(CONTROL_TOP)
             .pb(CONTROL_INSET)
             .shrink(0.0),
@@ -242,7 +244,7 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
         .min_w(0.0)
         .min_h(0.0)
         .px(MARGIN)
-        .pb(62.0)
+        .pb(58.0)
     })
 }
 
@@ -272,7 +274,7 @@ fn prompt(app: App, draft: Signal<String>, completion: Completion, height: Memo<
 /// Attaches the file open in Files, as a link written into the draft.
 fn attach(app: App, draft: Signal<String>, generation: Signal<u64>) -> impl View {
     let ui = app.ui;
-    hstack(icon_colored(icons::PLUS, 1.8, |t| t.text.icon_muted).size(16.0))
+    hstack(plus(ui.scheme))
         .role(Role::Button)
         .label("Attach open file")
         .focusable(true)
@@ -306,7 +308,8 @@ fn attach(app: App, draft: Signal<String>, generation: Signal<u64>) -> impl View
 }
 
 fn send(app: App, draft: Signal<String>) -> impl View {
-    hstack(icon_colored(icons::ARROW_UP, 1.8, |_| rgb(0x18181a)).size(16.0))
+    let ui = app.ui;
+    hstack(arrow(ui.scheme))
         .role(Role::Button)
         .label("Send message")
         .focusable(true)
@@ -315,11 +318,7 @@ fn send(app: App, draft: Signal<String>) -> impl View {
         .size(CIRCLE)
         .rounded(CIRCLE / 2.0)
         .bg(bind(move |rt| {
-            if draft.with(rt, |s| blank(s)) {
-                rgb(0x636365)
-            } else {
-                rgb(0xd6bbee)
-            }
+            send_fill(ui.scheme.get(rt), !draft.with(rt, |s| blank(s)))
         }))
         .disabled(bind(move |rt| draft.with(rt, |draft| blank(draft))))
         .on_click(move |cx, event| {
