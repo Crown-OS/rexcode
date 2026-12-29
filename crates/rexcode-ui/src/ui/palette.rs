@@ -17,6 +17,7 @@ use super::chats::file_mentions;
 use super::project_rail::tile_colors;
 use super::provider_mark;
 use super::sidebar_activity::agent_of;
+use super::sidebar_layout::SidebarLayout;
 use super::theme::controls::Setting;
 use super::theme::typography::{self, Motion, sized};
 use super::theme::{self, tone};
@@ -118,6 +119,8 @@ impl Project {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Target {
+    NewChat,
+    ToggleSidebar(Store<SidebarLayout>),
     Screen(Screen),
     Chat(ConversationId),
     Setting(Setting),
@@ -137,12 +140,17 @@ struct Destination {
 
 impl Destination {
     fn new(target: Target, verb: &str, name: &str) -> Self {
+        let label = format!("{verb} {name}");
+        let folded = match target {
+            Target::NewChat | Target::ToggleSidebar(_) => label.to_lowercase(),
+            _ => name.to_lowercase(),
+        };
         Self {
             target,
-            label: format!("{verb} {name}"),
+            label,
             agent: None,
             project: None,
-            folded: name.to_lowercase(),
+            folded,
         }
     }
 }
@@ -249,12 +257,15 @@ pub(super) fn view(app: App) -> impl View {
 
 /// Built each time the palette opens, so nothing is searched while it is closed
 /// and every opening starts with an empty query.
-fn body(app: App, open: Signal<bool>, window: Option<Signal<Size>>) -> impl View {
+fn body(app: App, open: Signal<bool>, window: Option<(Signal<Size>, SidebarLayout)>) -> impl View {
     component(move |cx| {
         let ui = app.ui;
         let still = Motion::of(cx).reduced(cx);
+        // Keep one layout handle per modal rather than copying its signals
+        // into every result. The classic palette has no workspace actions.
+        let layout = window.map(|(_, layout)| cx.store(layout));
         let room = cx.memo(move |rt| match window {
-            Some(size) => sheet::Room::for_window(size.get(rt)),
+            Some((size, _)) => sheet::Room::for_window(size.get(rt)),
             None => sheet::Room {
                 width: PANEL_WIDTH,
                 top: 0.,
@@ -290,7 +301,7 @@ fn body(app: App, open: Signal<bool>, window: Option<Signal<Size>>) -> impl View
 
         let source = app.clone();
         cx.effect(move |runtime| {
-            let mut found = ui.chats.with(runtime, |chats| destinations(chats));
+            let mut found = ui.chats.with(runtime, |chats| destinations(chats, layout));
             let (projects, members) = ui.folds.tree(runtime);
             let names: std::collections::BTreeMap<_, _> = projects
                 .into_iter()
@@ -592,6 +603,7 @@ fn body(app: App, open: Signal<bool>, window: Option<Signal<Size>>) -> impl View
                         let index = active.get(rt);
                         let verb =
                             results.with(rt, |rows| match rows.get(index).map(|d| &d.target) {
+                                Some(Target::NewChat | Target::ToggleSidebar(_)) => "Run",
                                 Some(Target::Setting(Setting::Theme(_))) => "Apply",
                                 Some(Target::Setting(_)) => "Toggle",
                                 _ => "Open",
@@ -750,6 +762,8 @@ fn row(
     let ui = app.ui;
     let target = found.target.clone();
     let glyph = match target {
+        Target::NewChat => icons::SQUARE_PEN,
+        Target::ToggleSidebar(_) => icons::LIST,
         Target::Screen(Screen::Dashboard) => icons::LAYOUT_DASHBOARD,
         Target::Screen(Screen::Chats) | Target::Chat(_) => icons::MESSAGE_CIRCLE,
         Target::Screen(Screen::Files) => icons::FOLDER,
@@ -863,7 +877,17 @@ fn row(
         ),
         _ => None,
     };
-    let line = hstack((slot, content, age, check));
+    let shortcut = match target {
+        Target::NewChat => Some("N"),
+        Target::ToggleSidebar(_) => Some("B"),
+        _ => None,
+    }
+    .map(|letter| {
+        hstack((keycap(ui.scheme, "Ctrl"), keycap(ui.scheme, letter)))
+            .gap(2.0)
+            .shrink(0.0)
+    });
+    let line = hstack((slot, content, age, check, shortcut));
     let line = if two_lines {
         line.items_start().py(8.0)
     } else {
@@ -888,6 +912,8 @@ fn row(
 
 fn go(cx: &mut Cx, app: &App, open: Signal<bool>, target: Target) {
     match target {
+        Target::NewChat => super::workspace::blank(cx, app),
+        Target::ToggleSidebar(layout) => layout.with(cx, |layout| *layout).toggle_visible(cx),
         Target::Screen(screen) => app.act(cx, |c| c.show(screen)),
         Target::Chat(id) => app.act(cx, |c| c.open(id)),
         Target::Setting(action) => action.apply(&app.settings, cx),
@@ -896,8 +922,8 @@ fn go(cx: &mut Cx, app: &App, open: Signal<bool>, target: Target) {
     open.set(cx, false);
 }
 
-/// The screens, then the chats in sidebar order.
-fn destinations(chats: &[ChatItem]) -> Vec<Destination> {
+/// Workspace actions, screens, chats in sidebar order and settings.
+fn destinations(chats: &[ChatItem], layout: Option<Store<SidebarLayout>>) -> Vec<Destination> {
     let screens = [
         (Screen::Dashboard, "Dashboard"),
         (Screen::Chats, "Chats"),
@@ -912,9 +938,19 @@ fn destinations(chats: &[ChatItem]) -> Vec<Destination> {
         (Setting::ReduceMotion, "Reduce motion"),
         (Setting::HideEmails, "Hide reply emails"),
     ];
-    screens
+    layout
         .into_iter()
-        .map(|(screen, name)| Destination::new(Target::Screen(screen), "Go to", name))
+        .flat_map(|layout| {
+            [
+                Destination::new(Target::NewChat, "New", "chat"),
+                Destination::new(Target::ToggleSidebar(layout), "Toggle", "sidebar"),
+            ]
+        })
+        .chain(
+            screens
+                .into_iter()
+                .map(|(screen, name)| Destination::new(Target::Screen(screen), "Go to", name)),
+        )
         .chain(
             chats
                 .iter()
@@ -951,7 +987,7 @@ fn search(all: &[Rc<Destination>], needle: &str, scope: Scope) -> (Vec<Rc<Destin
             }
             // The project index ranks these separately by filename and path.
             Target::File(..) => continue,
-            Target::Screen(_) => {
+            Target::Screen(_) | Target::NewChat | Target::ToggleSidebar(_) => {
                 counts.commands += 1;
                 Scope::Commands
             }
@@ -1113,7 +1149,7 @@ mod tests {
 
     #[test]
     fn settings_are_separate_from_navigation_commands() {
-        let all = destinations(&[])
+        let all = destinations(&[], None)
             .into_iter()
             .map(Rc::new)
             .collect::<Vec<_>>();
@@ -1283,6 +1319,25 @@ mod tests {
         frame(&mut ui, 960., 640.);
         assert!(locate(&mut ui, Role::TextField, FIELD).is_none());
         assert_eq!(ui.focused_semantic_id(), Some(opener));
+
+        // The palette remains reachable while its own sidebar is hidden.
+        for expected in ["Show sidebar", "Hide sidebar"] {
+            ui.perform(opener, &UiAction::PressKey { keybind: TOGGLE })?;
+            frame(&mut ui, 960., 640.);
+            let search = locate(&mut ui, Role::TextField, FIELD).context("no search")?;
+            ui.perform(
+                search,
+                &UiAction::TypeText {
+                    text: "toggle side".into(),
+                },
+            )?;
+            frame(&mut ui, 960., 640.);
+            assert!(locate(&mut ui, Role::Button, "Toggle sidebar").is_some());
+            press(&mut ui, Role::TextField, FIELD, "Enter")?;
+            frame(&mut ui, 960., 640.);
+            assert!(locate(&mut ui, Role::Button, expected).is_some());
+            assert!(locate(&mut ui, Role::TextField, FIELD).is_none());
+        }
         Ok(())
     }
 
@@ -1290,6 +1345,7 @@ mod tests {
     fn typing_narrows_the_results() -> anyhow::Result<()> {
         let (mut ui, _directory) = opened()?;
         assert!(find(&mut ui, Role::Button, "Go to Dashboard").is_some());
+        assert!(find(&mut ui, Role::Button, "Toggle sidebar").is_none());
         let id = find(&mut ui, Role::TextField, FIELD).context("no search field")?;
         ui.perform(id, &UiAction::TypeText { text: "fil".into() })?;
         assert!(find(&mut ui, Role::Button, "Go to Files").is_some());

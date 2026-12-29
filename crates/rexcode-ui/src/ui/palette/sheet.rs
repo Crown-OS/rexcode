@@ -2,7 +2,7 @@
 //! The classic dashboard keeps CrownUI's centered dialog.
 
 use super::super::App;
-use super::body;
+use super::{SidebarLayout, body};
 use crownui::ext::{Key, Kind, NamedKey, NodeId};
 use crownui::prelude::*;
 
@@ -45,6 +45,7 @@ impl Room {
 struct Overlay {
     app: App,
     open: Signal<bool>,
+    layout: SidebarLayout,
 }
 
 impl Kind for Overlay {
@@ -52,17 +53,18 @@ impl Kind for Overlay {
     fn mount(self, cx: &mut Cx, node: NodeId) {
         cx.set_modal(node);
         let size = cx.observe_size(node);
-        cx.set_children(node, body(self.app, self.open, Some(size)));
+        cx.set_children(node, body(self.app, self.open, Some((size, self.layout))));
     }
 }
 
-pub(in crate::ui) fn view(app: App, open: Signal<bool>) -> impl View {
+pub(in crate::ui) fn view(app: App, open: Signal<bool>, layout: SidebarLayout) -> impl View {
     show(
         open,
         move || {
             Element::new(Overlay {
                 app: app.clone(),
                 open,
+                layout,
             })
             .absolute()
             .inset(0.0)

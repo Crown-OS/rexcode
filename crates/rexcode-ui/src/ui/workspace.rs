@@ -324,7 +324,7 @@ pub(super) fn window(app: App, settings: Settings) -> impl View {
                     ui.jumps.release(cx);
                     search.set(cx, true);
                 }),
-            palette::sheet::view(app.clone(), search),
+            palette::sheet::view(app.clone(), search, layout),
         ))
         .items_stretch()
         .flex_1()

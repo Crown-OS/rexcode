@@ -172,18 +172,18 @@ impl SidebarLayout {
             ))
             .p(5.0)
             .shortcut(TOGGLE)
-            .on_click(move |cx, _| {
-                // Toggle what is seen, which room may have decided.
-                if self.hidden.get(cx) {
-                    let (window, need) = (self.window.get(cx), self.need.get(cx));
-                    let forced = is_crowded(window, need).then_some((window, need));
-                    set(cx, self.forced, forced);
-                    set(cx, self.collapsed, false);
-                } else {
-                    set(cx, self.forced, None);
-                    set(cx, self.collapsed, true);
-                }
-            })
+            .on_click(move |cx, _| self.toggle_visible(cx))
+    }
+
+    /// Both the header and palette toggle the visible state, including
+    /// a sidebar that was hidden automatically to make room for a pane.
+    pub(super) fn toggle_visible(self, cx: &mut Cx) {
+        if self.hidden.get(cx) {
+            self.reveal(cx);
+        } else {
+            set(cx, self.forced, None);
+            set(cx, self.collapsed, true);
+        }
     }
 
     /// The screens, under the header while the sidebar is hidden.
