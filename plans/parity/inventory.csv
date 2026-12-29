@@ -1,7 +1,7 @@
 upstream_path,blob_sha,status,scenario,evidence_or_exclusion
 apps/zgx/ui/activity_fixture.luau,3755c8c6ff589f75acc777dc935f922fc8ca4200,mapped,turn activity,tests/activity.rs a_turn_opens_to_its_events_and_follows_its_outcome. Provider tool events unavailable.
 apps/zgx/ui/activity_rows_fixture.luau,24bc4b0022c594b7991219324ad79bd29c6cdb23,mapped,turn rows,dashboard/activity.rs outcomes_stay_with_their_turns and previews_are_bounded_at_character_boundaries. Timestamps pending.
-apps/zgx/ui/agent_marks_fixture.luau,5fd23772d71e188286f69a091829dbe858221aad,pending,,
+apps/zgx/ui/agent_marks_fixture.luau,5fd23772d71e188286f69a091829dbe858221aad,mapped,bare provider marks,project_rail.rs providers_have_their_own_glyphs and provider_mark.rs cover Claude and Codex plus generic ACP. Registry and custom cards remain open.
 apps/zgx/ui/auto_access_fixture.luau,a6a1883054062e0b55f3e12fb49689a359126a64,pending,,
 apps/zgx/ui/boundary_fixture.luau,5c67d492c07853d9faf003ce0b0ca5a2b27537c6,pending,,
 apps/zgx/ui/browser_fixture.luau,79adc8c257e4c2d8656011c590f83f48828ff001,excluded,,Embedded browser panel excluded. Rexcode opens external browsers.
@@ -13,7 +13,7 @@ apps/zgx/ui/command_palette_order_fixture.luau,e0a43812b23f310f4d71bd8a9c7958098
 apps/zgx/ui/composer_count_fixture.luau,ac03c599f418fe8a0024d281e095643bbaeb1bc8,pending,,
 apps/zgx/ui/composer_fixture.luau,f1aafa6b7a19dcce288c288054c7ae5924b43326,mapped,composer input,shift_enter_breaks_the_line_and_enter_sends checks delivery. Focus tests cover navigation and streaming. Other fixture states pending.
 apps/zgx/ui/composer_metrics_fixture.luau,ed634b407813f76f06e9b41184dfb5444f805b17,mapped,draft measurement,metrics_count_characters_not_bytes_and_every_line. Width is estimated.
-apps/zgx/ui/composer_place_fixture.luau,0461359c880ed5d3f602359a9e86b29ad2fea477,pending,,
+apps/zgx/ui/composer_place_fixture.luau,0461359c880ed5d3f602359a9e86b29ad2fea477,mapped,location chip sizing,place.rs the_branch_gives_way_before_the_project and short_names_are_neither_cut_nor_padded cover shrink priority. Icon-only layout and scrolling labels remain open.
 apps/zgx/ui/composer_transition_fixture.luau,e30875ecf40fda722b18b0f6cdd84d34192a0af2,pending,,
 apps/zgx/ui/consent_fixture.luau,ac66d675938a42d174b2d1ce648b8be1a7da2c8d,pending,,
 apps/zgx/ui/date_picker_fixture.luau,470fea4bc01ebbf56ae0be5409318e3725c5d8b9,mapped,calendar grid,date_picker.rs the_grid_starts_on_monday_and_dates_are_padded and shorter month clamping. Date inserted at draft end.
@@ -54,7 +54,7 @@ apps/zgx/ui/panel_fixture.luau,18176929a59d4d9b7ad4011b696a085f16d9edd3,mapped,t
 apps/zgx/ui/panel_home_fixture.luau,92fc52ea9276539047d628b4e9976443b82e3c91,pending,,
 apps/zgx/ui/panel_route_fixture.luau,5647852fcde384ba48164b9e1b70c585c2b4e284,pending,,
 apps/zgx/ui/parity_fixture.luau,1e72a5b58fc45116f15cfdad4557d3f934cf4a8c,pending,,
-apps/zgx/ui/picker_fixture.luau,02012557e4ddf5e5bfc4e57d6e9038b0ece16023,pending,,
+apps/zgx/ui/picker_fixture.luau,02012557e4ddf5e5bfc4e57d6e9038b0ece16023,mapped,provider tabs and saved models,shortcuts.rs provider_keys_wrap_and_the_close_button_keeps_the_selection and models.rs page_keys_move_one_viewport_and_clamp. Reasoning slider and multi-harness options remain open.
 apps/zgx/ui/picker_sources_fixture.luau,a97f0d33231df1f97522fe63c73a3119580a112b,pending,,
 apps/zgx/ui/picture_aspect_fixture.luau,89e0f0507cec4fb7a81b0e9b8df48a4c41e167a5,mapped,fit scaling,ui/files/picture.rs fitting_shrinks_but_never_enlarges. Other image types pending.
 apps/zgx/ui/plugin_settings_fixture.luau,f6a63e39a87b0537856cb3d944df25d9ebfb81ff,excluded,,Executable UI plugin lifecycle excluded. MCP has a separate approval flow.
@@ -98,7 +98,7 @@ apps/zgx/ui/visuals_fixture.luau,5e8158144c8bb293db04f17e02757897ed3d4495,pendin
 apps/zgx/ui/visuals_folder_fixture.luau,33e21ee9a68368d267605cfb219fb6101284c172,pending,,Track declarative 2D charts and tables separately from excluded executable visuals.
 apps/zgx/ui/visuals_waiting_fixture.luau,45f11df977a7a5a0b9e835cc1d00bb61d167cb97,pending,,Track declarative 2D charts and tables separately from excluded executable visuals.
 apps/zgx/ui/voice_fixture.luau,ce10abe991f931e106861732b788275e3d475b16,pending,,
-apps/zgx/ui/waiting_toasts_fixture.luau,98fb92dc2979c82a895cc788ca71da216ac856d6,pending,,
+apps/zgx/ui/waiting_toasts_fixture.luau,98fb92dc2979c82a895cc788ca71da216ac856d6,mapped,notification stack,toasts.rs reading_one_card_holds_the_stack_but_not_the_chime and tests/toasts.rs cover dismissal and expiry. Plugin actions and Undo remain open.
 apps/zgx/ui/tests/accent_throughout.test.luau,b20f16d69b70e8678cb7b8cb021b214237ed3fcd,mapped,accent overrides,colors_parse_and_choose_readable_text checks readable accents. Window controls and focus rings pending.
 apps/zgx/ui/tests/add_agent.test.luau,3d6b1a3db798c5c1abccb5c4c01f8da58d86ab40,pending,,
 apps/zgx/ui/tests/agent_mark.test.luau,37ec513a431351f5b8c77f5c83bf832ce109518f,pending,,
