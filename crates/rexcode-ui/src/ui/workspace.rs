@@ -2,7 +2,7 @@
 
 use super::sidebar_layout::SidebarLayout;
 use super::*;
-use crownui::kit::{dialog, icon_colored, icons};
+use crownui::kit::{icon_colored, icons};
 
 pub(super) fn blank(cx: &mut Cx, app: &App) {
     set(cx, app.ui.more, false);
@@ -170,10 +170,10 @@ fn action(
     .on_click(move |cx, _| activate(cx))
 }
 
-fn rail(app: App, settings: Settings, layout: SidebarLayout) -> impl View {
+fn rail(app: App, settings: Settings, layout: SidebarLayout, search: Signal<bool>) -> impl View {
     component(move |cx| {
         let ui = app.ui;
-        let search = cx.signal(false);
+
         let dismissed = cx.signal(false);
         let new = app.clone();
         let open = app.clone();
@@ -234,33 +234,20 @@ fn rail(app: App, settings: Settings, layout: SidebarLayout) -> impl View {
         .items_stretch()
         .flex_1()
         .min_h(0.0);
-        let palette = app.clone();
-        vstack((
-            body,
-            button("Search workspace")
-                .shortcut(palette::TOGGLE)
-                .hidden(true)
-                .h(0.0)
-                .w(0.0)
-                .p(0.0)
-                .on_click(move |cx, _| {
-                    ui.jumps.release(cx);
-                    search.set(cx, true);
-                }),
-            dialog(search, move || palette::body(palette.clone(), search)),
-        ))
-        .items_stretch()
-        .w(bind(move |rt| layout.width(rt)))
-        .h_full()
-        .rounded(12.0)
-        .overflow_hidden()
-        .bg(tone(ui.scheme, |p| p.sidebar))
+        vstack(body)
+            .items_stretch()
+            .w(bind(move |rt| layout.width(rt)))
+            .h_full()
+            .rounded(12.0)
+            .overflow_hidden()
+            .bg(tone(ui.scheme, |p| p.sidebar))
     })
 }
 
 pub(super) fn window(app: App, settings: Settings) -> impl View {
     component(move |cx| {
         let ui = app.ui;
+        let search = cx.signal(false);
         let mut layout = SidebarLayout::new(cx);
         layout.workspace = true;
         layout.follow(cx, move |rt| {
@@ -313,22 +300,40 @@ pub(super) fn window(app: App, settings: Settings) -> impl View {
         .rounded(12.0)
         .overflow_hidden()
         .bg(tone(ui.scheme, |p| p.surface));
-        let content = hstack((layout.column(rail(app.clone(), settings, layout)), body))
-            .items_stretch()
-            .gap(4.0)
-            .px(5.0)
-            .pb(5.0)
-            .flex_1()
-            .min_h(0.0);
-        let shell = vstack((header, content))
-            .items_stretch()
-            .flex_1()
-            .min_w(0.0)
-            .bg(tone(ui.scheme, |p| p.window))
-            .text_color(tone(ui.scheme, |p| p.text))
-            .modifier(controls::text_weight(ui.scheme))
-            .modifier(typography::interface_font("Geist"))
-            .text_size(sized(13.0));
+        let content = hstack((
+            layout.column(rail(app.clone(), settings, layout, search)),
+            body,
+        ))
+        .items_stretch()
+        .gap(4.0)
+        .px(5.0)
+        .pb(5.0)
+        .flex_1()
+        .min_h(0.0);
+        let shell = vstack((
+            header,
+            content,
+            button("Search workspace")
+                .shortcut(palette::TOGGLE)
+                .hidden(true)
+                .absolute()
+                .h(0.0)
+                .w(0.0)
+                .p(0.0)
+                .on_click(move |cx, _| {
+                    ui.jumps.release(cx);
+                    search.set(cx, true);
+                }),
+            palette::sheet::view(app.clone(), search),
+        ))
+        .items_stretch()
+        .flex_1()
+        .min_w(0.0)
+        .bg(tone(ui.scheme, |p| p.window))
+        .text_color(tone(ui.scheme, |p| p.text))
+        .modifier(controls::text_weight(ui.scheme))
+        .modifier(typography::interface_font("Geist"))
+        .text_size(sized(13.0));
         layout.measure(sidebar_activity::listen(app, shell), ui.composer_limit)
     })
 }

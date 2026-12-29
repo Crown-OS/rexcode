@@ -2,6 +2,8 @@
 //! Focus stays in the search field, where the arrow keys move the selection,
 //! Enter opens it and Escape closes the palette.
 
+pub(super) mod sheet;
+
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -234,17 +236,27 @@ pub(super) fn view(app: App) -> impl View {
                     jumps.release(cx);
                     motion.apply(cx, |cx| open.set(cx, true));
                 }),
-            dialog(open, move || body(app.clone(), open)),
+            dialog(open, move || body(app.clone(), open, None)),
         ))
     })
 }
 
 /// Built each time the palette opens, so nothing is searched while it is closed
 /// and every opening starts with an empty query.
-pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
+fn body(app: App, open: Signal<bool>, window: Option<Signal<Size>>) -> impl View {
     component(move |cx| {
         let ui = app.ui;
         let still = Motion::of(cx).reduced(cx);
+        let room = cx.memo(move |rt| match window {
+            Some(size) => sheet::Room::for_window(size.get(rt)),
+            None => sheet::Room {
+                width: PANEL_WIDTH,
+                top: 0.,
+                list: MAX_HEIGHT,
+                footer: 40.,
+                scopes: 38.,
+            },
+        });
         let query = cx.signal(String::new());
         let all = cx.signal(Vec::new());
         let results = cx.signal(Vec::<Rc<Destination>>::new());
@@ -336,14 +348,23 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
                 })
                 .scroll_handle(handle)
                 .h(bind(move |rt| {
-                    (height * count.get(rt) as f32).min(MAX_HEIGHT)
+                    (height * count.get(rt) as f32).min(room.get(rt).list)
                 }))
             },
         )
         .flex_col()
         .items_stretch();
 
-        let rule = move || hstack(()).h(1.0).bg(tone(ui.scheme, |p| p.border));
+        let rule = move || {
+            hstack(()).h(1.0).shrink(0.0).bg(bind(move |rt| {
+                let look = ui.scheme.get(rt);
+                if ui.workspace && look.scheme == ColorScheme::Dark {
+                    rgb(0x151517)
+                } else {
+                    theme::palette(look).border
+                }
+            }))
+        };
         let tab = move |kind: Scope| {
             hstack((
                 text(kind.label())
@@ -354,6 +375,9 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
                 text(bind(move |rt| {
                     // An unrequested scan has no count yet. Keep the tab
                     // available without implying that the project is empty.
+                    if room.get(rt).width < 400.0 {
+                        return String::new();
+                    }
                     if kind == Scope::Files
                         && (files.with(rt, Option::is_none)
                             || (scope.get(rt) != Scope::Files
@@ -369,8 +393,13 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
             ))
             .items_center()
             .h(26.0)
-            .px(8.0)
-            .gap(6.0)
+            .min_w(0.0)
+            .px(bind(
+                move |rt| if room.get(rt).width < 400. { 4. } else { 8. },
+            ))
+            .gap(bind(
+                move |rt| if room.get(rt).width < 400. { 0. } else { 6. },
+            ))
             .rounded(8.0)
             .role(Role::Button)
             .label(kind.label())
@@ -398,24 +427,37 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
             loader,
             hstack((
                 icon_colored(icons::SEARCH, 1.7, |t| t.text.icon_muted).size(16.0),
-                text_field(query, "Search sessions, commands, files and settings…")
-                    .label("Search chats and screens")
-                    .h(28.0)
-                    .flex_1()
-                    .min_w(0.0)
-                    .bg(TRANSPARENT)
-                    .text_size(sized(14.0))
-                    .on_submit(move |cx, _| {
-                        let index = active.with_untracked(cx, |index| *index);
-                        let target = results.with_untracked(cx, |results| {
-                            results.get(index).map(|d| d.target.clone())
-                        });
-                        if let Some(target) = target {
-                            go(cx, &submit, open, target);
+                super::markdown::mounted(
+                    text_field(query, "Search sessions, commands and files…")
+                        .label("Search chats and screens")
+                        .h(28.0)
+                        .p(0.0)
+                        .overflow_hidden()
+                        .w_full()
+                        .min_w(0.0)
+                        .bg(TRANSPARENT)
+                        .text_size(sized(14.0))
+                        .on_submit(move |cx, _| {
+                            let index = active.with_untracked(cx, |index| *index);
+                            let target = results.with_untracked(cx, |results| {
+                                results.get(index).map(|d| d.target.clone())
+                            });
+                            if let Some(target) = target {
+                                go(cx, &submit, open, target);
+                            }
+                        }),
+                    move |cx, field| {
+                        if ui.workspace {
+                            cx.request_focus_without_scrolling(field);
                         }
-                    }),
+                    },
+                )
+                .flex_1()
+                .min_w(0.0)
+                .items_stretch(),
             ))
             .h(52.0)
+            .shrink(0.0)
             .items_center()
             .px(12.0)
             .gap(8.0),
@@ -427,15 +469,26 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
                 tab(Scope::Files),
                 tab(Scope::Settings),
                 spacer(),
-                text("Tab")
-                    .text_color(tone(ui.scheme, |p| p.tertiary))
-                    .text_size(sized(11.0))
-                    .truncate()
-                    .min_w(0.0)
-                    .pr(8.0),
+                show(
+                    bind(move |rt| room.get(rt).width >= 545.0),
+                    move || {
+                        hstack((
+                            keycap(ui.scheme, "Tab"),
+                            text("Next scope")
+                                .text_color(tone(ui.scheme, |p| p.tertiary))
+                                .text_size(sized(11.0)),
+                        ))
+                        .items_center()
+                        .gap(6.0)
+                        .pr(8.0)
+                    },
+                    || vstack(()).display_none(),
+                ),
             ))
             .items_center()
-            .h(38.0)
+            .h(bind(move |rt| room.get(rt).scopes))
+            .overflow_hidden()
+            .hidden(bind(move |rt| room.get(rt).scopes == 0.))
             .gap(2.0)
             .px(4.0),
             rule(),
@@ -471,7 +524,8 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
                         .text_size(sized(12.0))
                         .text_color(tone(ui.scheme, |p| p.tertiary)),
                     ))
-                    .h(NOTE_HEIGHT)
+                    .h(bind(move |rt| NOTE_HEIGHT.min(room.get(rt).list)))
+                    .overflow_hidden()
                     .gap(8.0)
                     .items_center()
                     .justify_center()
@@ -480,6 +534,11 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
             ),
             rule(),
             hstack((
+                show(
+                    bind(move |rt| count.get(rt) > 0 && room.get(rt).width >= 300.),
+                    move || keycap(ui.scheme, "Enter"),
+                    || vstack(()).display_none(),
+                ),
                 text(bind(move |rt| match count.get(rt) {
                     0 => String::new(),
                     count => {
@@ -497,20 +556,37 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
                         } else {
                             ""
                         };
-                        format!("↵  {verb}    {} of {count}{note}", index + 1)
+                        format!("{verb}    {} of {count}{note}", index + 1)
                     }
                 }))
                 .text_size(sized(11.0))
                 .text_color(tone(ui.scheme, |p| p.muted)),
                 spacer(),
-                text("↑ ↓  Navigate")
-                    .text_size(sized(11.0))
-                    .text_color(tone(ui.scheme, |p| p.tertiary)),
-                hstack(
-                    text("esc  Close")
+                show(
+                    bind(move |rt| room.get(rt).width >= 435. && count.get(rt) > 1),
+                    move || {
+                        hstack((
+                            keycap(ui.scheme, "Up"),
+                            keycap(ui.scheme, "Down"),
+                            text("Navigate")
+                                .text_size(sized(11.0))
+                                .text_color(tone(ui.scheme, |p| p.tertiary))
+                                .pl(4.0),
+                        ))
+                        .items_center()
+                        .gap(2.0)
+                        .pr(10.0)
+                    },
+                    || vstack(()).display_none(),
+                ),
+                hstack((
+                    keycap(ui.scheme, "esc"),
+                    text("Close")
                         .text_size(sized(11.0))
                         .text_color(tone(ui.scheme, |p| p.tertiary)),
-                )
+                ))
+                .gap(6.0)
+                .shrink(0.0)
                 .role(Role::Button)
                 .label("Close search")
                 .focusable(true)
@@ -521,13 +597,29 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
                 .on_click(move |cx, _| open.set(cx, false)),
             ))
             .items_center()
-            .h(40.0)
+            .h(bind(move |rt| room.get(rt).footer))
+            .overflow_hidden()
+            .hidden(bind(move |rt| room.get(rt).footer == 0.))
             .px(12.0)
-            .gap(16.0),
+            .gap(6.0),
         ))
         .items_stretch()
-        .w(PANEL_WIDTH)
-        .bg(tone(ui.scheme, |p| p.surface))
+        .w(bind(move |rt| room.get(rt).width))
+        .mt(bind(move |rt| room.get(rt).top))
+        .role(Role::Dialog)
+        .label("Command palette")
+        .border(if ui.workspace { 1.0 } else { 0.0 })
+        .border_color(tone(ui.scheme, |p| p.border))
+        .overflow_hidden()
+        .on_pointer_down(|_, event| event.stop_propagation())
+        .bg(bind(move |rt| {
+            let look = ui.scheme.get(rt);
+            if ui.workspace && look.scheme == ColorScheme::Dark {
+                rgb(0x0b0b0d)
+            } else {
+                theme::palette(look).surface
+            }
+        }))
         .text_color(tone(ui.scheme, |p| p.text))
         .rounded(12.0)
         .on_key_down(move |cx, event| {
@@ -565,6 +657,19 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
             panel
         }
     })
+}
+
+fn keycap(look: Signal<theme::Look>, label: &'static str) -> impl View {
+    hstack(
+        text(label)
+            .text_size(sized(11.0))
+            .text_color(tone(look, |p| p.muted)),
+    )
+    .h(18.0)
+    .px(4.0)
+    .rounded(4.0)
+    .items_center()
+    .bg(tone(look, |p| p.own))
 }
 
 fn row(
@@ -788,7 +893,7 @@ mod tests {
     use std::sync::mpsc;
 
     use ::semantics::{Role, SemanticId, UiAction};
-    use ::view::{TaskExecutor, TaskFuture, TaskId};
+    use ::view::{LayoutState, TaskExecutor, TaskFuture, TaskId, TextCache};
     use anyhow::{Context, anyhow, bail};
     use crownui::ext::Ui;
     use rexcode_protocol::{Request, Response};
@@ -946,6 +1051,10 @@ mod tests {
         for size in [800.0, 801.0] {
             ui.set_viewport(Size::new(size, size));
         }
+        locate(ui, role, name)
+    }
+
+    fn locate(ui: &mut Ui, role: Role, name: &str) -> Option<SemanticId> {
         let tree = ui.semantic_tree();
         let mut stack: Vec<SemanticId> = tree.root().into_iter().collect();
         while let Some(id) = stack.pop() {
@@ -981,6 +1090,83 @@ mod tests {
         ui.complete_task(timers.try_recv()?, Box::new(()));
         press(&mut ui, Role::Button, "Search", "Ctrl+K")?;
         Ok((ui, directory))
+    }
+
+    #[test]
+    fn workspace_sheet_resizes_and_returns_focus_on_escape_and_outside_press() -> anyhow::Result<()>
+    {
+        use crownui::ext::{PointerButton, PointerEvent, WindowEvent};
+        use std::time::Duration;
+
+        let directory = tempfile::tempdir()?;
+        let index = Index::new(directory.path().join("list.json"));
+        let mut ui = Ui::new(super::super::workspace_with_preferences(
+            move || Controller::new(Offline, index, None),
+            super::super::Store::in_memory(),
+        ));
+        let (sender, timers) = mpsc::channel();
+        ui.set_task_executor(Box::new(Timers(sender)));
+        ui.complete_task(timers.try_recv()?, Box::new(()));
+        let mut layout = LayoutState::new(taffy_layout::TaffyEngine::new());
+        let mut text = TextCache::new(graphics::RecordingTextSystem);
+        let mut frame = |ui: &mut Ui, w, h| {
+            ui.set_viewport(Size::new(w, h));
+            for _ in 0..5 {
+                ui.update(Duration::from_millis(16));
+                ui.layout(&mut layout, &mut text);
+                let _ = ui.take_frame();
+                text.finish_frame();
+            }
+        };
+
+        frame(&mut ui, 960., 640.);
+        let opener = locate(&mut ui, Role::TextField, "Message").context("no editor")?;
+        ui.perform(opener, &UiAction::Focus)?;
+        ui.perform(opener, &UiAction::PressKey { keybind: TOGGLE })?;
+        let mut field = None;
+        for (w, h) in [(960., 640.), (375., 280.), (320., 180.), (960., 640.)] {
+            frame(&mut ui, w, h);
+            let search = locate(&mut ui, Role::TextField, FIELD).context("no search")?;
+            assert_eq!(*field.get_or_insert(search), search);
+            assert_eq!(ui.focused_semantic_id(), Some(search));
+            let dialog = locate(&mut ui, Role::Dialog, "Command palette").context("no palette")?;
+            let card = ui
+                .semantic_tree()
+                .get(dialog)
+                .context("missing dialog")?
+                .bounds;
+            assert!(
+                card.min_x() >= 0. && card.max_x() <= w && card.min_y() >= 0. && card.max_y() <= h,
+                "{w}×{h}: {card:?}"
+            );
+            if w == 960. {
+                assert_eq!(
+                    (card.min_x(), card.min_y(), card.size.width),
+                    (160., 88., 640.)
+                );
+            }
+        }
+
+        press(&mut ui, Role::TextField, FIELD, "Escape")?;
+        frame(&mut ui, 960., 640.);
+        assert!(locate(&mut ui, Role::TextField, FIELD).is_none());
+        assert_eq!(ui.focused_semantic_id(), Some(opener));
+        ui.perform(opener, &UiAction::PressKey { keybind: TOGGLE })?;
+        frame(&mut ui, 960., 640.);
+        assert!(locate(&mut ui, Role::TextField, FIELD).is_some());
+        // Directly above the sidebar Search button. The release must not
+        // reopen the modal after the backdrop handles the press.
+        let pointer = || PointerEvent {
+            button: Some(PointerButton::Primary),
+            ..PointerEvent::mouse(Point::new(42., 98.))
+        };
+        ui.handle_event(&WindowEvent::PointerDown(pointer()));
+        frame(&mut ui, 960., 640.);
+        ui.handle_event(&WindowEvent::PointerUp(pointer()));
+        frame(&mut ui, 960., 640.);
+        assert!(locate(&mut ui, Role::TextField, FIELD).is_none());
+        assert_eq!(ui.focused_semantic_id(), Some(opener));
+        Ok(())
     }
 
     #[test]
