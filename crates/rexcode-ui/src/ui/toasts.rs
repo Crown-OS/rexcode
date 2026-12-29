@@ -605,12 +605,12 @@ mod tests {
         let mut notices = Notifications::default();
         let chat = ConversationId::new(NonZeroU128::MIN);
         notices.settling.insert(chat, 1);
-        for serial in 1..=2 {
+        for (serial, id) in [(1, NonZeroU128::MIN), (2, NonZeroU128::MAX)] {
             notices.queue.push(Queued {
                 ticks_left: 1,
                 toast: Toast {
                     serial,
-                    chat: ConversationId::new(NonZeroU128::new(serial.into()).unwrap()),
+                    chat: ConversationId::new(id),
                     status: Status::Completed,
                     title: "Build".into(),
                     detail: "Finished".into(),
