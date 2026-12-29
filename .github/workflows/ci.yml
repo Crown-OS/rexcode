@@ -1,10 +1,31 @@
 name: Rust
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  portable:
+    name: Protocol and comparison tool (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: cargo clippy --locked --all-targets -p rexcode-protocol -p rexcode-test -- -D warnings
+      - run: cargo test --locked -p rexcode-protocol -p rexcode-test
+      - run: cargo build --locked --release -p rexcode-test --bin rexcode-compare
+
   headless:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
@@ -21,7 +42,7 @@ jobs:
           python3 packaging/smoke.py target/packages/rexcode-headless-*-debug.tar.gz
 
   desktop:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       CARGO_INCREMENTAL: 0
