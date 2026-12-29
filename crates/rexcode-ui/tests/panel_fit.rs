@@ -301,6 +301,10 @@ fn workspace_keeps_the_composer_in_bounds_and_opens_tools() -> anyhow::Result<()
             ensure!((card.min_x() - 313.).abs() <= 2., "{card:?}");
         }
     }
+    desktop.click("Agent access. Show details")?;
+    ensure!(desktop.has(Role::Button, "Close access details"));
+    desktop.click("Close access details")?;
+    ensure!(!desktop.has(Role::Button, "Close access details"));
     desktop.click("Dismiss GitHub link")?;
     ensure!(!desktop.has(Role::Button, "Star on GitHub"));
     desktop.click("Search")?;

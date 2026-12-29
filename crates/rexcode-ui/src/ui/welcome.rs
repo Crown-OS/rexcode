@@ -53,6 +53,7 @@ fn card_tone(look: Signal<Look>, pick: fn(CardColors) -> Color) -> impl IntoProp
 #[derive(Clone, Default, PartialEq)]
 struct Context {
     agent: String,
+    agent_kind: Option<crate::new_chat::Agent>,
 }
 
 /// The provider and, if one was picked, its model.
@@ -64,13 +65,18 @@ fn agent_label(choice: &Choice) -> String {
     }
 }
 
-/// The listed project's name, or the name of the open folder.
+/// Resolve the provider and its policy from the same saved choice.
 fn context(controller: &Controller) -> Context {
-    let agent = match controller.new_chat_choice() {
-        Ok((_, choice)) => agent_label(&choice),
-        Err(_) => "Agent unavailable".to_owned(),
-    };
-    Context { agent }
+    match controller.new_chat_choice() {
+        Ok((_, choice)) => Context {
+            agent: agent_label(&choice),
+            agent_kind: choice.agent,
+        },
+        Err(_) => Context {
+            agent: "Agent unavailable".into(),
+            ..Default::default()
+        },
+    }
 }
 
 fn blank(draft: &str) -> bool {
@@ -188,6 +194,7 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
         });
 
         let row = hstack((
+            super::access::chip(ui, move |rt| shown.with(rt, |c| c.agent_kind)),
             super::chats::composer::place::view(app.clone()),
             spacer(),
             hstack((
@@ -207,8 +214,9 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
             .on_click(move |cx, _| ui.naming.set(cx, true)),
         ))
         .items_center()
-        .gap(8.0)
-        .px(16.0);
+        .gap(4.0)
+        .pl(10.0)
+        .pr(16.0);
 
         vstack(
             vstack((

@@ -1,6 +1,7 @@
 //! The CrownUI views. They show a [`Snapshot`] and forward actions to the
 //! [`Controller`].
 
+mod access;
 pub mod ages;
 mod bots;
 mod chart;
