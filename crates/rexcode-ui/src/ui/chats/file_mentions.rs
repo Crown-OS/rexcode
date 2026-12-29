@@ -187,7 +187,7 @@ struct Candidate {
 }
 
 #[derive(Debug, Default)]
-struct Files {
+pub(in crate::ui) struct Files {
     list: Vec<Candidate>,
     /// Set when a bound or an error left something out.
     partial: bool,
@@ -243,30 +243,53 @@ fn scan(root: &Path, hide_dotfiles: bool) -> Files {
 /// The best paths for `query`: by the start of the name, then anywhere in the
 /// name, then anywhere in the path, shorter paths first.
 fn matches(files: &Files, query: &str) -> Vec<String> {
-    let query = query.to_lowercase();
-    let mut found: Vec<_> = files
-        .list
-        .iter()
-        .filter_map(|file| {
+    files
+        .ranked(&query.to_lowercase(), LISTED)
+        .1
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+impl Files {
+    pub(in crate::ui) fn partial(&self) -> bool {
+        self.partial
+    }
+
+    /// Return the full count and at most `limit` paths. Callers supply a
+    /// lowercase needle and only materialize the rows they will display.
+    pub(in crate::ui) fn ranked(&self, query: &str, limit: usize) -> (usize, Vec<&str>) {
+        let hits = self.list.iter().filter_map(|file| {
             let name = file.folded.rsplit('/').next()?;
-            let rank = if name.starts_with(&query) {
+            let rank = if name.starts_with(query) {
                 0
-            } else if name.contains(&query) {
+            } else if name.contains(query) {
                 1
-            } else if file.folded.contains(&query) {
+            } else if file.folded.contains(query) {
                 2
             } else {
                 return None;
             };
             Some((rank, file.path.len(), &file.path))
-        })
-        .collect();
-    if found.len() > LISTED {
-        found.select_nth_unstable(LISTED);
-        found.truncate(LISTED);
+        });
+        if limit == 0 {
+            return (hits.count(), Vec::new());
+        }
+        let mut found: Vec<_> = hits.collect();
+        let count = found.len();
+        if count > limit {
+            found.select_nth_unstable(limit);
+            found.truncate(limit);
+        }
+        found.sort_unstable();
+        (
+            count,
+            found
+                .into_iter()
+                .map(|(_, _, path)| path.as_str())
+                .collect(),
+        )
     }
-    found.sort_unstable();
-    found.into_iter().map(|(_, _, path)| path.clone()).collect()
 }
 
 /// The state of one composer's completion.
@@ -396,6 +419,12 @@ impl Completion {
 
 /// The scan a composer is waiting for. There is at most one.
 type Scan = Rc<RefCell<Option<Receiver<Files>>>>;
+
+/// Launch one bounded scan under the palette's project-keyed owner. Its
+/// polling task goes away with that owner if the project changes.
+pub(in crate::ui) fn index_project(cx: &mut Cx, app: &App, files: Signal<Option<Rc<Files>>>) {
+    load(cx, app, Scan::default(), files);
+}
 
 /// Scans off the UI thread, then hands the result to `files`. A scan still
 /// running from when the list was last open is waited for instead.
@@ -712,6 +741,8 @@ mod tests {
             matches(&files, "MAIN"),
             ["main.rs", "src/deep/main.rs", "src/domain.rs"]
         );
+        assert_eq!(files.ranked("main", 1), (3, vec!["main.rs"]));
+        assert_eq!(files.ranked("main", 0), (3, Vec::<&str>::new()));
         assert_eq!(scan(root, false).list.len(), 4);
         Ok(())
     }

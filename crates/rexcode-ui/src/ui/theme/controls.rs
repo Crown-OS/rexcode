@@ -47,6 +47,36 @@ pub(in crate::ui) struct Settings {
     writable: bool,
 }
 
+/// The command palette and Appearance panel share a single preferences store.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::ui) enum Setting {
+    Theme(Appearance),
+    HideEmails,
+    ReduceMotion,
+}
+
+impl Setting {
+    pub(in crate::ui) fn checked(self, settings: &Settings, rt: &mut Runtime) -> bool {
+        settings.preferences.with(rt, |p| match self {
+            Self::Theme(mode) => p.appearance == mode,
+            Self::HideEmails => p.hide_emails,
+            Self::ReduceMotion => p.reduce_motion,
+        })
+    }
+
+    pub(in crate::ui) fn apply(self, settings: &Settings, rt: &mut Runtime) {
+        settings.change(rt, |p| self.edit(p));
+    }
+
+    fn edit(self, p: &mut Preferences) {
+        match self {
+            Self::Theme(mode) => p.appearance = mode,
+            Self::HideEmails => p.hide_emails = !p.hide_emails,
+            Self::ReduceMotion => p.reduce_motion = !p.reduce_motion,
+        }
+    }
+}
+
 /// Loads the preferences and keeps the window's color scheme and the returned
 /// look in step with them.
 pub(in crate::ui) fn install(cx: &mut Cx, store: Store, appearance: Appearance) -> Settings {
@@ -507,4 +537,24 @@ pub(in crate::ui) fn panel(settings: Settings, search: search::Search) -> impl V
         .gap(4.0)
         .shrink(0.0)
     })
+}
+
+#[cfg(test)]
+mod palette_tests {
+    use super::*;
+
+    #[test]
+    fn theme_choices_are_idempotent_and_switches_reversible() {
+        let mut prefs = Preferences::default();
+        let original = prefs.clone();
+        Setting::Theme(Appearance::Dark).edit(&mut prefs);
+        Setting::Theme(Appearance::Dark).edit(&mut prefs);
+        assert_eq!(prefs.appearance, Appearance::Dark);
+        for action in [Setting::HideEmails, Setting::ReduceMotion] {
+            action.edit(&mut prefs);
+            action.edit(&mut prefs);
+        }
+        Setting::Theme(original.appearance).edit(&mut prefs);
+        assert_eq!(prefs, original);
+    }
 }

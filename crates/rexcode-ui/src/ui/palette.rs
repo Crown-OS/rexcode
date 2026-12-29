@@ -2,6 +2,7 @@
 //! Focus stays in the search field, where the arrow keys move the selection,
 //! Enter opens it and Escape closes the palette.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use crownui::ext::{Key, Keybind, Modifiers, NamedKey};
@@ -9,7 +10,10 @@ use crownui::kit::{dialog, icon_colored, icons};
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 
+use super::Appearance;
+use super::chats::file_mentions;
 use super::sidebar_activity::agent_of;
+use super::theme::controls::Setting;
 use super::theme::typography::{self, Motion, sized};
 use super::theme::{self, tone};
 use super::{App, set};
@@ -39,6 +43,8 @@ enum Scope {
     All,
     Sessions,
     Commands,
+    Files,
+    Settings,
 }
 
 impl Scope {
@@ -46,8 +52,10 @@ impl Scope {
         use Scope::*;
         match (self, reverse) {
             (All, false) | (Commands, true) => Sessions,
-            (Sessions, false) | (All, true) => Commands,
-            (Commands, false) | (Sessions, true) => All,
+            (Sessions, false) | (Files, true) => Commands,
+            (Commands, false) | (Settings, true) => Files,
+            (Files, false) | (All, true) => Settings,
+            (Settings, false) | (Sessions, true) => All,
         }
     }
 
@@ -56,6 +64,8 @@ impl Scope {
             Self::All => "All",
             Self::Sessions => "Sessions",
             Self::Commands => "Commands",
+            Self::Files => "Files",
+            Self::Settings => "Settings",
         }
     }
 
@@ -68,22 +78,45 @@ impl Scope {
 struct Counts {
     sessions: usize,
     commands: usize,
+    files: usize,
+    settings: usize,
 }
 
 impl Counts {
     fn in_scope(self, scope: Scope) -> usize {
         match scope {
-            Scope::All => self.commands + self.sessions,
+            Scope::All => self.commands + self.sessions + self.files + self.settings,
             Scope::Sessions => self.sessions,
             Scope::Commands => self.commands,
+            Scope::Files => self.files,
+            Scope::Settings => self.settings,
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Project {
+    root: PathBuf,
+    hide_dotfiles: bool,
+}
+
+impl Project {
+    fn open(&self, controller: &mut crate::Controller, path: &str) {
+        let files = controller.files();
+        if files.root() != self.root || files.hide_dotfiles() != self.hide_dotfiles {
+            return;
+        }
+        controller.show(Screen::Files);
+        controller.files_mut().select(path);
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Target {
     Screen(Screen),
     Chat(ConversationId),
+    Setting(Setting),
+    File(Rc<Project>, Rc<str>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -105,6 +138,83 @@ impl Destination {
             folded: name.to_lowercase(),
         }
     }
+}
+
+/// Keep the index alive while moving between scopes. A query of two
+/// characters starts the first scan, as does opening Files explicitly.
+fn project_index(
+    cx: &mut Cx,
+    app: App,
+    query: Signal<String>,
+    scope: Signal<Scope>,
+    project: Signal<Option<Rc<Project>>>,
+    files: Signal<Option<Rc<file_mentions::Files>>>,
+) -> impl View + use<> {
+    let wanted = cx.signal(false);
+    cx.effect(move |rt| {
+        if !wanted.get(rt)
+            && (scope.get(rt) == Scope::Files
+                || query.with(rt, |q| q.trim().chars().nth(1).is_some()))
+        {
+            wanted.set(rt, true);
+        }
+    });
+    let source = app.clone();
+    keyed(
+        move |rt| {
+            if !wanted.get(rt) {
+                return None;
+            }
+            source.ui.chrome.with(rt, |_| ());
+            let controller = source.controller.try_borrow().ok()?;
+            let current = controller.as_ref()?.files();
+            Some(Project {
+                root: current.root().to_owned(),
+                hide_dotfiles: current.hide_dotfiles(),
+            })
+        },
+        move |cx, next: Option<Project>| {
+            files.set(cx, None);
+            project.set(cx, next.map(Rc::new));
+            if project.with_untracked(cx, Option::is_some) {
+                file_mentions::index_project(cx, &app, files);
+            }
+            vstack(()).display_none()
+        },
+    )
+    .display_none()
+}
+
+/// Count every match, but only allocate paths for visible result groups.
+/// Capturing the project and exact path keeps delayed clicks independent
+/// of the display order and of future directory scans.
+fn file_hits(
+    project: &Rc<Project>,
+    files: &file_mentions::Files,
+    needle: &str,
+    scope: Scope,
+) -> (usize, Vec<Rc<Destination>>) {
+    if scope != Scope::Files && needle.chars().nth(1).is_none() {
+        return (0, Vec::new());
+    }
+    let limit = match scope {
+        Scope::All => 5,
+        Scope::Files => 150,
+        _ => 0,
+    };
+    let (total, paths) = files.ranked(needle, limit);
+    let shown = paths
+        .into_iter()
+        .map(|path| {
+            Rc::new(Destination {
+                target: Target::File(Rc::clone(project), Rc::from(path)),
+                label: format!("Open file {path}"),
+                agent: None,
+                folded: String::new(),
+            })
+        })
+        .collect();
+    (total, shown)
 }
 
 /// The button that opens the palette, and the palette itself.
@@ -145,6 +255,21 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
         let active = cx.signal(0_usize);
         let handle = ScrollHandle::new(cx);
 
+        let project = cx.signal(None);
+        let files = cx.signal(None);
+        let loader = project_index(cx, app.clone(), query, scope, project, files);
+        let needle = cx.memo(move |rt| query.with(rt, |query| query.trim().to_lowercase()));
+        let hits = cx.memo(move |rt| {
+            let Some(project) = project.get(rt) else {
+                return (0, Vec::new());
+            };
+            let Some(index) = files.get(rt) else {
+                return (0, Vec::new());
+            };
+            let selected = scope.get(rt);
+            needle.with(rt, |q| file_hits(&project, &index, q, selected))
+        });
+
         let source = app.clone();
         cx.effect(move |runtime| {
             let mut found = ui.chats.with(runtime, |chats| destinations(chats));
@@ -161,9 +286,13 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
         });
         let mut previous = (String::new(), Scope::All);
         cx.effect(move |runtime| {
-            let needle = query.with(runtime, |query| query.trim().to_lowercase());
+            let needle = needle.get(runtime);
             let selected = scope.get(runtime);
-            let (found, totals) = all.with(runtime, |all| search(all, &needle, selected));
+            let (mut found, mut totals) = all.with(runtime, |all| search(all, &needle, selected));
+            hits.with(runtime, |(count, paths)| {
+                totals.files = *count;
+                found.extend(paths.iter().cloned());
+            });
             set(runtime, counts, totals);
             let typed = needle != previous.0 || selected != previous.1;
             previous = (needle, selected);
@@ -175,8 +304,9 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
             let kept = (!typed)
                 .then(|| {
                     let index = active.with_untracked(runtime, |index| *index);
-                    let target = results
-                        .with_untracked(runtime, |shown| shown.get(index).map(|d| d.target))?;
+                    let target = results.with_untracked(runtime, |shown| {
+                        shown.get(index).map(|d| d.target.clone())
+                    })?;
                     found.iter().position(|d| d.target == target)
                 })
                 .flatten();
@@ -253,9 +383,10 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
         };
 
         let panel = vstack((
+            loader,
             hstack((
                 icon_colored(icons::SEARCH, 1.7, |t| t.text.icon_muted).size(16.0),
-                text_field(query, "Search sessions and commands…")
+                text_field(query, "Search sessions, commands, files and settings…")
                     .label("Search chats and screens")
                     .h(28.0)
                     .flex_1()
@@ -264,8 +395,9 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
                     .text_size(sized(14.0))
                     .on_submit(move |cx, _| {
                         let index = active.with_untracked(cx, |index| *index);
-                        let target = results
-                            .with_untracked(cx, |results| results.get(index).map(|d| d.target));
+                        let target = results.with_untracked(cx, |results| {
+                            results.get(index).map(|d| d.target.clone())
+                        });
                         if let Some(target) = target {
                             go(cx, &submit, open, target);
                         }
@@ -280,8 +412,10 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
                 tab(Scope::All),
                 tab(Scope::Sessions),
                 tab(Scope::Commands),
+                tab(Scope::Files),
+                tab(Scope::Settings),
                 spacer(),
-                text("Tab  Next scope")
+                text("Tab")
                     .text_color(tone(ui.scheme, |p| p.tertiary))
                     .text_size(sized(11.0))
                     .truncate()
@@ -299,7 +433,9 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
                 move || {
                     vstack((
                         text(bind(move |rt| {
-                            if query.with(rt, |q| q.trim().is_empty()) {
+                            if scope.get(rt) == Scope::Files && files.with(rt, Option::is_none) {
+                                "LISTING PROJECT FILES…"
+                            } else if query.with(rt, |q| q.trim().is_empty()) {
                                 "NOTHING HERE YET"
                             } else if counts.get(rt).in_scope(Scope::All) > 0 {
                                 "NOTHING IN THIS SCOPE"
@@ -312,10 +448,12 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
                         .text_color(tone(ui.scheme, |p| p.muted)),
                         text(bind(move |rt| {
                             let n = counts.get(rt).in_scope(Scope::All);
-                            if n > 0 {
+                            if scope.get(rt) == Scope::Files && files.with(rt, Option::is_none) {
+                                String::new()
+                            } else if n > 0 {
                                 format!("{n} elsewhere. Select All to search everything.")
                             } else {
-                                "Try a different chat title or screen name.".to_owned()
+                                "Try another chat title, command, file or setting.".to_owned()
                             }
                         }))
                         .text_size(sized(12.0))
@@ -332,7 +470,23 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
             hstack((
                 text(bind(move |rt| match count.get(rt) {
                     0 => String::new(),
-                    count => format!("↵  Open    {} of {count}", active.get(rt) + 1),
+                    count => {
+                        let index = active.get(rt);
+                        let verb =
+                            results.with(rt, |rows| match rows.get(index).map(|d| &d.target) {
+                                Some(Target::Setting(Setting::Theme(_))) => "Apply",
+                                Some(Target::Setting(_)) => "Toggle",
+                                _ => "Open",
+                            });
+                        let note = if scope.get(rt) == Scope::Files
+                            && files.with(rt, |files| files.as_ref().is_some_and(|f| f.partial()))
+                        {
+                            "  ·  partial index"
+                        } else {
+                            ""
+                        };
+                        format!("↵  {verb}    {} of {count}{note}", index + 1)
+                    }
                 }))
                 .text_size(sized(11.0))
                 .text_color(tone(ui.scheme, |p| p.muted)),
@@ -410,17 +564,20 @@ fn row(
     scope: Scope,
 ) -> impl View + use<> {
     let ui = app.ui;
-    let target = found.target;
+    let target = found.target.clone();
     let glyph = match target {
         Target::Screen(Screen::Dashboard) => icons::LAYOUT_DASHBOARD,
         Target::Screen(Screen::Chats) | Target::Chat(_) => icons::MESSAGE_CIRCLE,
         Target::Screen(Screen::Files) => icons::FOLDER,
         Target::Screen(Screen::Terminal) => icons::TERMINAL,
         Target::Screen(Screen::Mcp) => icons::PLUG,
+        Target::Setting(_) => icons::SETTINGS,
+        Target::File(..) => icons::FILE_TEXT,
     };
     // A button is atomic in CrownUI. Keep the binding as a sibling so
     // assistive technology can still read the chat's provider and model.
     let choose = app.clone();
+    let choice = target.clone();
     let name = text(found.label.clone())
         .truncate()
         .min_w(0.0)
@@ -437,7 +594,7 @@ fn row(
         .focusable(false)
         .on_click(move |cx, event| {
             event.stop_propagation();
-            go(cx, &choose, open, target);
+            go(cx, &choose, open, choice.clone());
         });
     let agent = found.agent.clone().map(|agent| {
         text(agent)
@@ -446,6 +603,23 @@ fn row(
             .text_size(sized(11.0))
             .text_color(tone(ui.scheme, |p| p.tertiary))
     });
+    let settings = Rc::clone(&app.settings);
+    let check = if let Target::Setting(action) = target {
+        Some(
+            text(bind(move |rt| {
+                if action.checked(&settings, rt) {
+                    "✓"
+                } else {
+                    ""
+                }
+                .to_owned()
+            }))
+            .text_color(tone(ui.scheme, |p| p.muted))
+            .text_size(sized(13.0)),
+        )
+    } else {
+        None
+    };
     let content = if scope == Scope::Sessions {
         vstack((name, agent))
             .items_stretch()
@@ -466,6 +640,7 @@ fn row(
             .size(16.0)
             .shrink(0.0),
         content,
+        check,
     ))
     .items_center()
     .focusable(false)
@@ -482,14 +657,16 @@ fn row(
         }
     }))
     .on_pointer_move(move |cx, _| set(cx, active, index))
-    .on_click(move |cx, _| go(cx, &app, open, target))
+    .on_click(move |cx, _| go(cx, &app, open, target.clone()))
 }
 
 fn go(cx: &mut Cx, app: &App, open: Signal<bool>, target: Target) {
-    app.act(cx, |controller| match target {
-        Target::Screen(screen) => controller.show(screen),
-        Target::Chat(id) => controller.open(id),
-    });
+    match target {
+        Target::Screen(screen) => app.act(cx, |c| c.show(screen)),
+        Target::Chat(id) => app.act(cx, |c| c.open(id)),
+        Target::Setting(action) => action.apply(&app.settings, cx),
+        Target::File(project, path) => app.act(cx, |c| project.open(c, &path)),
+    }
     open.set(cx, false);
 }
 
@@ -502,6 +679,13 @@ fn destinations(chats: &[ChatItem]) -> Vec<Destination> {
         (Screen::Terminal, "Terminal"),
         (Screen::Mcp, "MCP"),
     ];
+    let settings = [
+        (Setting::Theme(Appearance::System), "System theme"),
+        (Setting::Theme(Appearance::Light), "Light theme"),
+        (Setting::Theme(Appearance::Dark), "Dark theme"),
+        (Setting::ReduceMotion, "Reduce motion"),
+        (Setting::HideEmails, "Hide reply emails"),
+    ];
     screens
         .into_iter()
         .map(|(screen, name)| Destination::new(Target::Screen(screen), "Go to", name))
@@ -510,6 +694,17 @@ fn destinations(chats: &[ChatItem]) -> Vec<Destination> {
                 .iter()
                 .map(|chat| Destination::new(Target::Chat(chat.id), "Open chat", &chat.title)),
         )
+        .chain(settings.into_iter().map(|(action, title)| {
+            Destination::new(
+                Target::Setting(action),
+                if matches!(action, Setting::Theme(_)) {
+                    "Apply"
+                } else {
+                    "Toggle"
+                },
+                title,
+            )
+        }))
         .collect()
 }
 
@@ -523,6 +718,12 @@ fn search(all: &[Rc<Destination>], needle: &str, scope: Scope) -> (Vec<Rc<Destin
             continue;
         };
         let kind = match d.target {
+            Target::Setting(_) => {
+                counts.settings += 1;
+                Scope::Settings
+            }
+            // The project index ranks these separately by filename and path.
+            Target::File(..) => continue,
             Target::Screen(_) => {
                 counts.commands += 1;
                 Scope::Commands
@@ -653,6 +854,62 @@ mod tests {
     }
 
     #[test]
+    fn file_actions_respect_unsaved_edits_and_stale_project_keys() -> anyhow::Result<()> {
+        use std::time::{Duration, Instant};
+        let directory = tempfile::tempdir()?;
+        let root = directory.path();
+        std::fs::write(root.join("a.txt"), "one")?;
+        std::fs::write(root.join("b.txt"), "two")?;
+        let index = Index::new(root.join("list.json"));
+        let mut controller = Controller::new(Offline, index, None)?.with_project(root);
+        let project = Project {
+            root: root.to_owned(),
+            hide_dotfiles: false,
+        };
+        project.open(&mut controller, "a.txt");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while controller.files().path() != Some("a.txt") || controller.files().loading() {
+            anyhow::ensure!(Instant::now() < deadline, "file was not loaded");
+            std::thread::sleep(Duration::from_millis(2));
+            controller.tick();
+        }
+        controller.files_mut().edit("local change".to_owned());
+        controller.files_mut().set_hide_dotfiles(true);
+        project.open(&mut controller, "b.txt");
+        assert_eq!(controller.files().confirm(), None);
+        controller.files_mut().set_hide_dotfiles(false);
+        project.open(&mut controller, "b.txt");
+        assert_eq!(controller.files().confirm(), Some("b.txt"));
+        assert_eq!(controller.files().text(), "local change");
+        Ok(())
+    }
+
+    #[test]
+    fn settings_are_separate_from_navigation_commands() {
+        let all = destinations(&[])
+            .into_iter()
+            .map(Rc::new)
+            .collect::<Vec<_>>();
+        let (found, totals) = search(&all, "theme", Scope::Settings);
+        assert_eq!(found.len(), 3);
+        assert_eq!(totals.in_scope(Scope::Commands), 0);
+        assert!(
+            found
+                .iter()
+                .all(|row| matches!(row.target, Target::Setting(Setting::Theme(_))))
+        );
+        for scope in [
+            Scope::All,
+            Scope::Sessions,
+            Scope::Commands,
+            Scope::Files,
+            Scope::Settings,
+        ] {
+            assert_eq!(scope.next(false).next(true), scope);
+        }
+    }
+
+    #[test]
     fn selection_wraps_and_survives_an_empty_list() {
         assert_eq!(step(2, 3, true), 0);
         assert_eq!(step(0, 3, false), 2);
@@ -708,8 +965,9 @@ mod tests {
     fn opened() -> anyhow::Result<(Ui, tempfile::TempDir)> {
         let directory = tempfile::tempdir()?;
         let index = Index::new(directory.path().join("list.json"));
+        let root = directory.path().to_owned();
         let mut ui = Ui::new(super::super::root_with_preferences(
-            move || Controller::new(Offline, index, None),
+            move || Ok(Controller::new(Offline, index, None)?.with_project(root)),
             super::super::Store::in_memory(),
         ));
         let (sender, timers) = mpsc::channel();

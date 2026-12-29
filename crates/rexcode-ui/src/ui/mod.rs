@@ -115,6 +115,7 @@ struct Signals {
 
 #[derive(Clone)]
 struct App {
+    settings: Rc<Settings>,
     controller: Rc<RefCell<Option<Controller>>>,
     ui: Signals,
     /// Where each chat's transcript was left.
@@ -333,6 +334,7 @@ where
             file_text_version: cx.signal(0),
         };
         let app = App {
+            settings: Rc::new(settings.clone()),
             controller: Rc::new(RefCell::new(None)),
             ui,
             scroll: Default::default(),
