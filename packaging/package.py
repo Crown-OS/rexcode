@@ -174,7 +174,7 @@ def write_archive(stage, archive):
         for block in iter(lambda: stream.read(1 << 20), b""):
             digest.update(block)
     checksum = archive.with_name(archive.name + ".sha256")
-    checksum.write_text(f"{digest.hexdigest()}  {archive.name}\n", encoding="ascii")
+    checksum.write_text(f"{digest.hexdigest()}  {archive.name}\n", encoding="ascii", newline="\n")
     return checksum
 
 

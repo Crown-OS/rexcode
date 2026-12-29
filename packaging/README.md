@@ -53,3 +53,37 @@ tag for the archive name and VERSION file. Debug builds reject this flag.
 Desktop releases also require `--notices`. Keep supplemental files outside
 the checkout. Review the notices, verify the checksums and smoke-test both
 archives before attaching them to the GitHub release.
+
+## GitHub Actions builds
+
+[Open the Rust workflow](https://github.com/Crown-OS/rexcode/actions/workflows/ci.yml).
+Pushes and pull requests run native checks. A push to main or a manual run
+also builds these optimized archives. Download the artifacts from the run
+summary within 14 days. Unzip each artifact before you check its archive.
+
+| Runner | Package | Checks |
+| --- | --- | --- |
+| Linux x86-64 | Desktop and headless | Workspace tests, CrownUI tests and installation smoke tests |
+| Linux ARM64 | Headless | Workspace tests and installation smoke tests |
+| macOS ARM64 | rexcode-compare | Protocol and comparison tests, startup and usage |
+| Windows x86-64 | rexcode-compare.exe | Protocol and comparison tests, startup and usage |
+
+The desktop requires Wayland and the Linux x86-64 Impeller library. The
+daemon uses Linux socket credentials. The macOS and Windows downloads
+compare existing PNG and JSON captures. They contain no workspace or daemon.
+
+Each archive has a SHA-256 file. Run `sha256sum -c *.sha256` on Linux or
+`shasum -a 256 -c *.sha256` on macOS. In PowerShell, compare the output of
+`Get-FileHash *.tar.gz -Algorithm SHA256` with `Get-Content *.sha256`.
+The distribution job checks the five file names, versions and checksums.
+For a review build, use the workflow commit SHA to identify the source.
+The archive version comes from Cargo until a release tag supplies it.
+
+### Publish a release
+
+Review the notices and release gates on main before pushing a version tag.
+A push of a tag such as `v1.2.3` runs the checks again and publishes the
+archives and checksums to GitHub Releases after verification. The commit
+must be on main or in its history. Only the publish job can write a release.
+A manual run never publishes. If the engine changes, check its SDK license
+URL and update the pinned engine and ZIP digest in `ci-linux.sh` together.

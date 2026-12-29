@@ -17,7 +17,17 @@ jobs:
           persist-credentials: false
       - run: cargo clippy --locked --all-targets -p rexcode-protocol -p rexcode-test -- -D warnings
       - run: cargo test --locked -p rexcode-protocol -p rexcode-test
-      - run: cargo build --locked --release -p rexcode-test --bin rexcode-compare
+      - name: Build and verify the compare archive
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        run: python -B packaging/compare.py
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: dist-compare-${{ runner.os }}-${{ runner.arch }}
+          path: target/dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
 
   headless:
     strategy:
@@ -25,7 +35,7 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
@@ -37,13 +47,25 @@ jobs:
       - name: Test installation and rollback
         working-directory: rexcode
         run: |
-          python3 -m unittest discover -s packaging/tests -v
+          python3 -B -m unittest discover -s packaging/tests -v
           python3 packaging/package.py headless --debug
           python3 packaging/smoke.py target/packages/rexcode-headless-*-debug.tar.gz
+      - name: Build and verify the headless archive
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        working-directory: rexcode
+        run: packaging/ci-linux.sh headless
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: dist-headless-${{ runner.os }}-${{ runner.arch }}
+          path: rexcode/target/dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
 
   desktop:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: 0
@@ -70,3 +92,59 @@ jobs:
       - name: Build and test CrownUI desktop
         working-directory: rexcode
         run: scripts/check-desktop.sh
+      - name: Build and verify the desktop archive
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        working-directory: rexcode
+        run: packaging/ci-linux.sh desktop
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: dist-desktop-${{ runner.os }}-${{ runner.arch }}
+          path: rexcode/target/dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  verify:
+    name: Verify distribution
+    needs: [headless, desktop, portable]
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check release ancestry
+        if: github.ref_type == 'tag'
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$(git rev-parse HEAD)"
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: target/bundle
+      - run: python3 -B packaging/verify.py target/bundle
+
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: bundle
+      - name: Publish verified packages on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: bundle
+        run: |
+          sha256sum -c --strict *.sha256
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --title "Rexcode $GITHUB_REF_NAME" \
+            -- *.tar.gz *.sha256
