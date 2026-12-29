@@ -21,6 +21,8 @@ def main():
     parser.add_argument("--zgx", type=Path, required=True)
     parser.add_argument("--runtime", type=Path, required=True, help="matching local zgx-app binary")
     parser.add_argument("--out", type=Path, required=True, help="new private output directory")
+    parser.add_argument("--with-fonts", action="store_true",
+                        help="export the reference application's fonts into OUT/data/fonts")
     args = parser.parse_args()
     source = args.reference.resolve(strict=True)
     output = args.out.resolve()
@@ -52,6 +54,20 @@ def main():
         subprocess.run([args.zgx.resolve(strict=True), "build", "--standalone", "--runtime",
                         args.runtime.resolve(strict=True), "--out", output, app],
                        check=True, cwd=scratch)
+        if args.with_fonts:
+            # The generic runtime does not embed the desktop's fonts. Keep them
+            # outside the bundle and opt in per process via XDG_DATA_HOME.
+            fonts = output / "data" / "fonts"
+            fonts.mkdir(parents=True)
+            subprocess.run(["git", "-C", source, "archive", "--format=tar", "-o", archive,
+                            revision + ":apps/zgx/fonts"], check=True)
+            with tarfile.open(archive) as tar:
+                for member in tar:
+                    if (not member.isfile() or "/" in member.name
+                            or not member.name.endswith((".ttf", "-OFL.txt"))):
+                        parser.error("unexpected entry in the reference font directory")
+                    tar.extract(member, fonts, filter="data")
+            print(f"Font data directory: {fonts.parent}")
     print(f"Reference {revision} · {args.fixture} · {entry['blob_sha']}")
     print(output / app.name)
 

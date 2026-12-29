@@ -78,6 +78,13 @@ fixtures need additional mock host state. A successful build or a single
 window capture does not establish a passing comparison. Do not redistribute
 the reference bundle or include it in Rexcode packages.
 
+The generic runtime omits the fonts embedded by Zeron’s desktop. Add
+`--with-fonts` to export the pinned fonts and their licenses. In the isolated
+profile, set `XDG_DATA_HOME` to the new bundle’s `data` directory for the
+reference process. Verify the resolved file with `fc-match -f '%{file}' Geist`.
+Keep this capture separate from any earlier system-font reference and record
+the font paths alongside the comparison.
+
 ## Index individual test declarations
 
 Run `python3 scripts/reference-cases.py > /tmp/rexcode-cases.csv` with the pinned
