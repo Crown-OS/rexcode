@@ -6,11 +6,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crownui::ext::{DrawCommand, Modifier, Path, Stroke, StyleProp, TextStyle};
 use crownui::prelude::*;
 use rexcode_protocol::ConversationId;
 use serde::{Deserialize, Serialize};
 
-use super::projects::Project;
+use super::projects::{Hue, Project};
 use super::theme::typography::sized;
 use super::theme::{palette, tone};
 use super::{App, set, sidebar_sort};
@@ -23,12 +24,36 @@ const FOLDED: &str = "rail";
 /// The group of the chats of no listed project.
 const LOOSE: &str = "Chats";
 
-const ROW: f32 = 32.0;
+// Match the standard density of the design system's session rows. Keep
+// the gap inside the virtual row, so the tree can span it without clipping.
+const SLOT: f32 = 30.0;
+const ROW: f32 = SLOT + 2.0;
 const INSET: f32 = 6.0;
 const SQUARE: f32 = 18.0;
-/// The width of the tree gutter. Its line is centered under the square.
-const GUTTER: f32 = 17.0;
-const LINE_AT: f32 = SQUARE / 2.0;
+const GLYPH: f32 = 14.0;
+const TRUNK: f32 = INSET + SQUARE / 2.0;
+const BEND: f32 = 6.0;
+const GLYPH_LEFT: f32 = TRUNK + BEND + (SLOT - GLYPH) / 2.0;
+const TITLE_LEFT: f32 = TRUNK + BEND + SLOT;
+
+/// The project tile pairs a saturated 500 fill with its own 50 ink.
+/// The project editor uses lighter colors, sized for dark text.
+fn tile_colors(hue: Hue) -> (u32, u32) {
+    match hue {
+        Hue::Violet => (0x9579ee, 0xf7f6fe),
+        Hue::Blue => (0x4b8ff3, 0xf2f7fe),
+        Hue::Emerald => (0x27ac7a, 0xeffaf4),
+        Hue::Sky => (0x149dd2, 0xeff9fe),
+        Hue::Amber => (0xd68d0a, 0xfef6ec),
+        Hue::Rose => (0xe25e76, 0xfef4f5),
+        Hue::Lime => (0x86b241, 0xf4f9ef),
+        Hue::Teal => (0x18aa99, 0xeffaf7),
+        Hue::Orange => (0xe07434, 0xfef5f0),
+        Hue::Indigo => (0x7584f4, 0xf4f6fe),
+        Hue::Pink => (0xd6629e, 0xfff3f8),
+        Hue::Cyan => (0x09a6b7, 0xeff9fb),
+    }
+}
 
 /// Collapsed groups. `None` is the group of no project.
 #[derive(Default, Serialize, Deserialize)]
@@ -70,7 +95,7 @@ impl Agent {
     fn art(self) -> &'static str {
         match self {
             Self::Claude => {
-                r##"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><path fill="#000" d="M7 0L8.5 5.5L14 7L8.5 8.5L7 14L5.5 8.5L0 7L5.5 5.5Z"/></svg>"##
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><path stroke="#000" stroke-width="1.4" stroke-linecap="round" d="M.75 7H13.25M7 .75V13.25M1.8 4L12.2 10M1.8 10L12.2 4M4 1.8L10 12.2M4 12.2L10 1.8"/></svg>"##
             }
             Self::Codex => {
                 r##"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><path fill="#000" fill-rule="evenodd" d="M7 0L13 3.5V10.5L7 14L1 10.5V3.5ZM7 4L4 5.75V8.25L7 10L10 8.25V5.75Z"/></svg>"##
@@ -79,7 +104,7 @@ impl Agent {
                 r##"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><path fill="#000" d="M7 0L14 7L7 14L0 7Z"/></svg>"##
             }
             Self::Other => {
-                r##"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><circle fill="#000" cx="7" cy="7" r="4"/></svg>"##
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><circle fill="#000" cx="7" cy="7" r="2.5"/></svg>"##
             }
         }
     }
@@ -91,7 +116,8 @@ struct Heading {
     project: Option<u64>,
     name: String,
     /// The initial and color of the square. The loose group has none.
-    square: Option<(String, u32)>,
+    square: Option<(String, Hue)>,
+    count: usize,
     open: bool,
 }
 
@@ -154,7 +180,8 @@ fn arrange(
         rows.push(Row::Heading(Heading {
             project: id,
             name: project.map_or_else(|| LOOSE.to_owned(), |p| p.name.clone()),
-            square: project.map(|p| (p.shown_icon(), p.hue().rgb())),
+            square: project.map(|p| (p.shown_icon(), p.hue())),
+            count: group.len(),
             open,
         }));
         group.retain(|chat| open || chat.selected);
@@ -285,9 +312,10 @@ pub(super) fn list(app: App) -> impl View {
 
         let row_app = app.clone();
         let tree = variable_list(rows, row_key, ROW, move |cx, row: Signal<Row>| {
-            match row.with_untracked(cx, Clone::clone) {
-                Row::Heading(_) => heading_row(row_app.clone(), row, folded).boxed(),
-                Row::Chat { .. } => chat_row(row_app.clone(), row).boxed(),
+            if row.with_untracked(cx, |row| matches!(row, Row::Heading(_))) {
+                heading_row(row_app.clone(), row, folded).boxed()
+            } else {
+                chat_row(row_app.clone(), row).boxed()
             }
         })
         .flex_1()
@@ -307,12 +335,16 @@ fn header(app: App) -> impl View {
         text("Projects")
             .pl(2.0)
             .role(Role::Heading)
+            .font_medium()
             .text_size(sized(11.0))
             .text_color(tone(scheme, |p| p.tertiary))
             .flex_1()
             .min_w(0.0),
         button("+")
             .label("Add a project in Files")
+            .opacity(0.0)
+            .hover(|s| s.opacity(1.0))
+            .focus_visible(|s| s.opacity(1.0))
             .px(6.0)
             .py(0.0)
             .shrink(0.0)
@@ -328,71 +360,104 @@ fn header(app: App) -> impl View {
 
 fn heading_row(app: App, row: Signal<Row>, folded: Signal<BTreeSet<Option<u64>>>) -> impl View {
     let scheme = app.ui.scheme;
-    let read = move |rt: &mut Runtime| {
+    let square = move |rt: &mut Runtime| {
         row.with(rt, |row| match row {
-            Row::Heading(heading) => Some(heading.clone()),
+            Row::Heading(heading) => heading.square.as_ref().map(|(_, hue)| tile_colors(*hue)),
             Row::Chat { .. } => None,
         })
     };
-    let square = move |rt: &mut Runtime| read(rt).and_then(|heading| heading.square);
-    hstack((
+    let body = hstack((
         hstack(
             text(bind(move |rt| {
-                square(rt).map_or_else(|| "#".to_owned(), |(initial, _)| initial)
+                row.with(rt, |row| match row {
+                    Row::Heading(Heading {
+                        square: Some((initial, _)),
+                        ..
+                    }) => initial.clone(),
+                    _ => "#".to_owned(),
+                })
             }))
             .text_size(sized(11.0))
-            .font_medium(),
+            .font_semibold(),
         )
         .items_center()
         .justify_center()
-        .w(SQUARE)
-        .h(SQUARE)
+        .size(SQUARE)
         .shrink(0.0)
-        .rounded(5.0)
-        .text_size(sized(10.0))
-        .text_center()
+        .rounded(4.0)
         .bg(bind(move |rt| match square(rt) {
-            Some((_, color)) => rgb(color),
+            Some((fill, _)) => rgb(fill),
             None => palette(scheme.get(rt)).raised,
         }))
         .text_color(bind(move |rt| match square(rt) {
-            Some(_) => rgb(0x10101a),
+            Some((_, ink)) => rgb(ink),
             None => palette(scheme.get(rt)).muted,
         })),
         text(bind(move |rt| {
-            read(rt).map_or_else(String::new, |heading| heading.name)
+            row.with(rt, |row| match row {
+                Row::Heading(heading) => heading.name.clone(),
+                _ => String::new(),
+            })
         }))
         .truncate()
         .flex_1()
         .min_w(0.0)
-        .text_size(sized(12.5))
+        .text_size(sized(13.0))
         .font_medium(),
         text(bind(move |rt| {
-            let open = read(rt).is_some_and(|heading| heading.open);
-            if open { "" } else { "▸" }.to_owned()
+            row.with(rt, |row| match row {
+                Row::Heading(heading) if !heading.open => heading.count.to_string(),
+                _ => String::new(),
+            })
         }))
-        .text_size(sized(10.0))
-        .text_color(tone(scheme, |p| p.muted))
+        .text_size(sized(11.0))
+        .text_color(tone(scheme, |p| p.tertiary))
         .shrink(0.0),
     ))
     .items_center()
-    .gap(6.0)
-    .h(ROW)
+    .gap(INSET)
+    .h(SLOT)
     .px(INSET)
+    .rounded(8.0)
+    .hover(|s| s.bg(Color::new(0.5, 0.5, 0.5, 0.1)))
     .cursor(CursorIcon::Pointer)
     .role(Role::Button)
     .focusable(true)
     .label(bind(move |rt| {
-        read(rt).map_or_else(String::new, |heading| {
-            let action = if heading.open { "Collapse" } else { "Expand" };
-            format!("{action} {}", heading.name)
+        row.with(rt, |row| match row {
+            Row::Heading(heading) => {
+                let action = if heading.open { "Collapse" } else { "Expand" };
+                format!("{action} {}", heading.name)
+            }
+            _ => String::new(),
         })
     }))
     .on_click(move |cx, _| {
-        if let Some(heading) = read(cx) {
-            toggle(cx, &app, folded, heading.project);
+        let group = row.with_untracked(cx, |row| match row {
+            Row::Heading(heading) => Some(heading.project),
+            _ => None,
+        });
+        if let Some(group) = group {
+            toggle(cx, &app, folded, group);
         }
-    })
+    });
+    vstack(body).items_stretch().h(ROW)
+}
+
+/// A single thin stroke bends toward the provider mark. Continuing groups
+/// also run the trunk across the two pixels of spacing below this chat.
+fn branch(last: bool) -> Path {
+    let mid = (SLOT - 1.0) / 2.0;
+    let bend = Point::new(TRUNK, mid - BEND);
+    let mut path = Path::new()
+        .move_to(Point::new(TRUNK, 0.0))
+        .line_to(bend)
+        .quad_to(Point::new(TRUNK, mid), Point::new(TRUNK + BEND, mid))
+        .line_to(Point::new(GLYPH_LEFT - 4.0, mid));
+    if !last {
+        path = path.move_to(bend).line_to(Point::new(TRUNK, ROW));
+    }
+    path
 }
 
 fn chat_row(app: App, row: Signal<Row>) -> impl View {
@@ -416,66 +481,75 @@ fn chat_row(app: App, row: Signal<Row>) -> impl View {
         })
     };
     let selected = move |rt: &mut Runtime| read(rt).is_some_and(|(_, selected, ..)| selected);
-    let line = move || vstack(()).absolute().bg(tone(scheme, |p| p.border));
-    let gutter = vstack((
-        line().left(LINE_AT).top(0.0).w(1.0).h(bind(move |rt| {
-            let last = read(rt).is_some_and(|(.., last)| last);
-            if last { ROW / 2.0 } else { ROW }
-        })),
-        line()
-            .left(LINE_AT)
-            .top(ROW / 2.0)
-            .w(GUTTER - LINE_AT - 2.0)
-            .h(1.0),
-    ))
-    .relative()
-    .w(GUTTER)
+    let strong = move |rt: &mut Runtime| {
+        read(rt).is_some_and(|(_, selected, status, ..)| selected || !status.is_empty())
+    };
+    let gutter = canvas(move |rt, _, list| {
+        let last = read(rt).is_some_and(|(.., last)| last);
+        let color = Color {
+            a: 0.12,
+            ..palette(scheme.get(rt)).text
+        };
+        list.push(DrawCommand::StrokePath(
+            branch(last),
+            Stroke::new(1.0),
+            color.into(),
+        ));
+    })
+    .absolute()
+    .left(0.0)
+    .top(0.0)
+    .w(GLYPH_LEFT)
     .h(ROW)
-    .shrink(0.0);
+    .pointer_events_none();
     let glyph = keyed(
         move |rt| read(rt).map(|(.., agent, _)| agent).unwrap_or_default(),
         move |_, agent: Agent| {
             icon(
                 agent.art(),
                 bind(move |rt| {
-                    if agent == Agent::Claude {
-                        rgb(0xcc795d)
-                    } else {
-                        palette(scheme.get(rt)).tertiary
+                    let colors = palette(scheme.get(rt));
+                    let tint = match agent {
+                        Agent::Claude => rgb(0xd97757),
+                        Agent::Other => Color {
+                            a: 0.28,
+                            ..colors.text
+                        },
+                        _ => colors.muted,
+                    };
+                    Color {
+                        a: tint.a * if strong(rt) { 0.9 } else { 0.5 },
+                        ..tint
                     }
                 }),
             )
             .label(agent.name())
-            .w(14.0)
-            .h(14.0)
+            .size(GLYPH)
             .boxed()
         },
     )
     .shrink(0.0);
-    // Working chats are marked with a dot; an unconfirmed one says so.
-    let status = text(bind(move |rt| {
-        match read(rt).map_or("", |(_, _, status, ..)| status) {
-            "" => String::new(),
-            WORKING => "●".to_owned(),
-            other => other.to_owned(),
-        }
+    // A live state takes the age's place so it never steals space twice.
+    let standing = text(bind(move |rt| match read(rt) {
+        Some((id, _, "", ..)) => ui.ages.with(rt, |ages| {
+            ages.get(&id).map(ToString::to_string).unwrap_or_default()
+        }),
+        Some((_, _, WORKING, ..)) => "●".to_owned(),
+        Some((_, _, status, ..)) => status.to_owned(),
+        None => String::new(),
     }))
     .label(bind(move |rt| {
         read(rt).map_or_else(String::new, |(_, _, status, ..)| status.to_owned())
     }))
-    .text_size(sized(10.0))
-    .text_color(tone(scheme, |p| p.accent))
-    .shrink(0.0);
-    let age = text(bind(move |rt| {
-        let Some(id) = id(rt) else {
-            return String::new();
-        };
-        ui.ages.with(rt, |ages| {
-            ages.get(&id).map(ToString::to_string).unwrap_or_default()
-        })
+    .text_size(sized(11.0))
+    .text_color(bind(move |rt| {
+        let colors = palette(scheme.get(rt));
+        match read(rt) {
+            Some((_, _, WORKING, ..)) => colors.muted,
+            Some((_, _, "", ..)) | None => colors.tertiary,
+            _ => colors.on_warning,
+        }
     }))
-    .text_size(sized(10.0))
-    .text_color(tone(scheme, |p| p.tertiary))
     .shrink(0.0);
     let face = hstack((
         glyph,
@@ -484,26 +558,27 @@ fn chat_row(app: App, row: Signal<Row>) -> impl View {
             .flex_1()
             .min_w(0.0)
             .text_color(bind(move |rt| {
-                let palette = palette(scheme.get(rt));
-                let past = id(rt).is_some_and(|id| ui.ages.with(rt, |ages| ages.contains_key(&id)));
-                if past
-                    && !selected(rt)
-                    && read(rt).is_some_and(|(_, _, status, ..)| status.is_empty())
-                {
-                    palette.muted
+                let colors = palette(scheme.get(rt));
+                if strong(rt) {
+                    colors.text
                 } else {
-                    palette.text
+                    colors.muted
                 }
             }))
-            .text_size(sized(12.0)),
-        status,
-        age,
+            .modifier(Modifier::Bound(Box::new(move |rt| {
+                let mut weight = TextStyle::default().font_weight;
+                weight.0 =
+                    scheme.with(rt, |look| look.weight.value()) + if strong(rt) { 100 } else { 0 };
+                StyleProp::FontWeight(weight)
+            })))
+            .text_size(sized(13.0)),
+        standing,
     ))
     .items_center()
-    .gap(8.0)
-    .px(6.0)
-    .h(ROW)
-    .flex_1()
+    .gap(TITLE_LEFT - GLYPH_LEFT - GLYPH)
+    .pl(GLYPH_LEFT)
+    .pr(INSET)
+    .h(SLOT)
     .min_w(0.0)
     .rounded(8.0)
     .bg(bind(move |rt| {
@@ -514,6 +589,7 @@ fn chat_row(app: App, row: Signal<Row>) -> impl View {
             palette.sidebar
         }
     }))
+    .hover(|s| s.bg(Color::new(0.5, 0.5, 0.5, 0.1)))
     .cursor(CursorIcon::Pointer)
     .role(Role::Button)
     .focusable(true)
@@ -526,7 +602,7 @@ fn chat_row(app: App, row: Signal<Row>) -> impl View {
             });
         }
     });
-    hstack((gutter, face)).h(ROW).px(INSET)
+    vstack((face, gutter)).relative().items_stretch().h(ROW)
 }
 
 #[cfg(test)]
@@ -611,6 +687,27 @@ mod tests {
         let folded = BTreeSet::from([Some(1), None]);
         let rows = arrange(&chats, &projects, &members, &BTreeMap::new(), &folded);
         assert_eq!(shown(&rows), ["Atlas", "2'", "Chats"]);
+        assert!(matches!(
+            &rows[0],
+            Row::Heading(Heading {
+                count: 3,
+                open: false,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn only_continuing_branches_span_the_row_gap() {
+        let end = branch(true).bounds();
+        let through = branch(false).bounds();
+        for bounds in [end, through] {
+            assert_eq!(bounds.min_x(), INSET + SQUARE / 2.0);
+            assert_eq!(bounds.max_x(), GLYPH_LEFT - 4.0);
+            assert_eq!(bounds.min_y(), 0.0);
+        }
+        assert_eq!(end.max_y(), SLOT / 2.0 - 0.5);
+        assert_eq!(through.max_y(), ROW);
     }
 
     #[test]
