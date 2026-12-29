@@ -281,15 +281,15 @@ where
                 Appearance::System
             },
         );
-        let scheme = cx.color_scheme();
-        // The window controls take their colors from the kit theme.
-        let kit = provide_theme(cx, Theme::light());
-        cx.effect(move |runtime| {
-            let theme = match scheme.get(runtime) {
-                ColorScheme::Dark => Theme::dark(),
-                _ => Theme::light(),
-            };
-            kit.set(runtime, theme);
+        // System notifications can update the platform signal even when the
+        // user has pinned an appearance. Follow the same resolved look as the
+        // workspace, including for dialogs opened after a platform change.
+        let look = settings.look;
+        let initial = look.with_untracked(cx, |v| theme::widgets(*v));
+        let kit = provide_theme(cx, initial);
+        cx.effect(move |rt| {
+            let resolved = theme::widgets(look.get(rt));
+            set(rt, kit, resolved);
         });
         let ui = Signals {
             workspace,

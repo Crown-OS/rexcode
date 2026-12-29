@@ -82,6 +82,31 @@ const DARK: Palette = Palette {
     tertiary: rgb(0x6c6c6e),
 };
 
+/// Keep kit popovers, fields and native glyphs on the workspace palette.
+pub(super) fn widgets(look: Look) -> crownui::kit::Theme {
+    use crownui::kit::Theme;
+    let mut theme = match look.scheme {
+        ColorScheme::Dark => Theme::dark(),
+        _ => Theme::light(),
+    };
+    let p = palette(look);
+    theme.text.body = p.text;
+    theme.text.primary = p.text;
+    theme.text.icon = p.text;
+    theme.text.icon_muted = p.muted;
+    theme.text.muted = p.muted;
+    theme.menu.bg = p.surface;
+    theme.menu.border = p.border;
+    theme.menu.text = p.text;
+    theme.menu.shortcut_text = p.muted;
+    theme.menu.header_text = p.muted;
+    theme.menu.separator = p.border;
+    theme.menu.selected_bg = p.raised;
+    theme.menu.selected_border = p.border;
+    theme.menu.selected_text = p.text;
+    theme
+}
+
 pub(super) fn palette(look: Look) -> Palette {
     let mut palette = match look.scheme {
         ColorScheme::Dark => DARK,
@@ -133,6 +158,17 @@ mod tests {
         };
         let (one, other) = (luminance(one), luminance(other));
         (one.max(other) + 0.05) / (one.min(other) + 0.05)
+    }
+
+    #[test]
+    fn dialogs_and_the_workspace_resolve_the_same_scheme() {
+        for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+            let current = look(scheme, None);
+            let kit = widgets(current);
+            let colors = palette(current);
+            assert!(kit.menu.bg == colors.surface && kit.text.body == colors.text);
+            assert!(kit.menu.selected_text == colors.text && kit.menu.selected_bg == colors.raised);
+        }
     }
 
     #[test]
