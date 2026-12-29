@@ -391,7 +391,7 @@ fn new_chat(app: App, open: Signal<bool>, picks: Picks) -> impl View {
         .items_stretch()
         .w(360.0)
         .gap(8.0)
-        .modifier(typography::interface_font("Inter Variable"))
+        .modifier(typography::interface_font("Geist"))
         .text_size(sized(14.0))
     })
 }
@@ -481,7 +481,7 @@ fn sheet(app: App, open: Signal<bool>) -> impl View {
         .items_stretch()
         .w(420.0)
         .gap(10.0)
-        .modifier(typography::interface_font("Inter Variable"))
+        .modifier(typography::interface_font("Geist"))
         .text_size(sized(14.0))
     })
 }

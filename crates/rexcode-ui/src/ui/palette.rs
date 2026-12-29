@@ -185,7 +185,7 @@ pub(super) fn body(app: App, open: Signal<bool>) -> impl View {
             handle.ensure_visible(cx, index);
         })
         // The dialog's card names its own font and size.
-        .modifier(typography::interface_font("Inter Variable"))
+        .modifier(typography::interface_font("Geist"))
         .text_size(sized(14.0));
         // What is inside would otherwise inherit the card's spring.
         if still {

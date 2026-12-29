@@ -8,6 +8,7 @@ pub mod bots;
 mod controller;
 mod drafts;
 pub mod files;
+pub mod fonts;
 pub mod index;
 pub mod model;
 pub mod new_chat;

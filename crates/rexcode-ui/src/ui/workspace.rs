@@ -275,7 +275,7 @@ pub(super) fn window(app: App, settings: Settings) -> impl View {
             .bg(tone(ui.scheme, |p| p.window))
             .text_color(tone(ui.scheme, |p| p.text))
             .modifier(controls::text_weight(ui.scheme))
-            .modifier(typography::interface_font(""))
+            .modifier(typography::interface_font("Geist"))
             .text_size(sized(13.0));
         layout.measure(sidebar_activity::listen(app, shell), ui.composer_limit)
     })

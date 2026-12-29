@@ -61,6 +61,8 @@ class PackagingTest(unittest.TestCase):
         ui.mkdir(parents=True)
         (self.root / "Cargo.toml").write_text("")
         (ui / "Cargo.toml").write_text("")
+        (ui / "fonts").mkdir()
+        (ui / "fonts/Geist-OFL.txt").write_text("font license")
         for name in ("shipped", "devonly"):
             directory = self.scratch / "vendor" / name
             directory.mkdir(parents=True)
@@ -161,6 +163,7 @@ class PackagingTest(unittest.TestCase):
 
     def test_desktop_install_runs_through_wrapper(self):
         package = self.unpack("desktop")
+        self.assertEqual((package / "share/doc/Geist-OFL.txt").read_text(), "font license")
         self.install(package)
         wrapper = self.prefix / "bin/rexcode"
         self.assertEqual(self.run_command(wrapper).stdout, "one\n")

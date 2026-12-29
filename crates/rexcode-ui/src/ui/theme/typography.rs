@@ -75,7 +75,7 @@ pub(in crate::ui) fn interface_font(fallback: &'static str) -> Modifier {
 }
 
 pub(in crate::ui) fn code_font() -> Modifier {
-    family(|t| &t.code, "monospace")
+    family(|t| &t.code, "Geist Mono")
 }
 
 /// Whether motion is reduced. Ask while building a view: event handlers do not

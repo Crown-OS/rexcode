@@ -14,7 +14,7 @@ fn main() -> ExitCode {
     } else {
         ui::root(Controller::from_environment).boxed()
     };
-    match crownui::run(root, config) {
+    match crownui::run(root, rexcode_ui::fonts::register(config)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("rexcode: {error}");

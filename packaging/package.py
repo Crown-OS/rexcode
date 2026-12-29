@@ -248,6 +248,7 @@ def build(options):
                 install_file(path, documents / path.name, 0o644)
         if desktop:
             install_file(ui_target / profile / UI_BINARY, stage / "bin" / UI_BINARY, 0o755)
+            install_file(ui_manifest.parent / "fonts/Geist-OFL.txt", documents / "Geist-OFL.txt", 0o644)
             impeller = options.impeller or ui_target / IMPELLER
             install_file(impeller, stage / "lib/libimpeller.so", 0o755)
             install_file(PACKAGING / "rexcode.desktop", stage / "share/rexcode.desktop", 0o644)
