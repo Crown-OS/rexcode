@@ -275,6 +275,32 @@ fn navigating_to_chats_reveals_the_draft_behind_the_panel() -> anyhow::Result<()
 }
 
 #[test]
+fn the_location_chip_compacts_and_returns_with_the_dock() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::workspace(directory.path(), 960.)?;
+    let width = |desktop: &mut Desktop| -> anyhow::Result<f32> {
+        let (id, _) = desktop
+            .find(Role::Button, "Open Files")
+            .context("no location button")?;
+        Ok(desktop
+            .ui
+            .semantic_tree()
+            .get(id)
+            .context("no location")?
+            .bounds
+            .size
+            .width)
+    };
+    ensure!(width(&mut desktop)? > 24.);
+    desktop.click("Show terminal panel")?;
+    let compact = width(&mut desktop)?;
+    ensure!((compact - 24.).abs() < 1., "compact width {compact}");
+    desktop.click("Close terminal panel")?;
+    ensure!(width(&mut desktop)? > 24.);
+    Ok(())
+}
+
+#[test]
 fn workspace_keeps_the_composer_in_bounds_and_opens_tools() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut desktop = Desktop::workspace(directory.path(), 960.0)?;

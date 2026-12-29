@@ -41,7 +41,31 @@ struct Found {
     git: (Head, bool),
 }
 
-pub(in crate::ui) fn view(app: App) -> impl View {
+/// Measure the whole footer, not the chip, so changing the trail cannot
+/// feed back into its own breakpoint. Keep the same action and Git read
+/// mounted across resizes. The leading icon and its padding take 24px.
+pub(in crate::ui) fn footer<V: View + 'static>(
+    app: App,
+    min_trail_width: f32,
+    content: impl FnOnce(AnyView) -> V + 'static,
+) -> impl View {
+    component(move |cx| {
+        let compact = cx.signal(false);
+        let chip = view(app)
+            .max_w(bind(move |rt| if compact.get(rt) { 24.0 } else { 512.0 }))
+            .min_w(24.0)
+            .overflow_hidden();
+        crate::ui::markdown::mounted(content(chip.boxed()), move |cx, node| {
+            let rect = cx.observe_rect(node);
+            cx.effect(move |rt| {
+                let width = rect.get(rt).size.width;
+                set(rt, compact, width > 0.0 && width < min_trail_width);
+            });
+        })
+    })
+}
+
+pub(in crate::ui) fn view(app: App) -> Element<impl crownui::ext::Kind> {
     let chrome = app.ui.chrome;
     let controller = app.controller.clone();
     keyed(

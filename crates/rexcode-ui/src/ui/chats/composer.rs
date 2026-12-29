@@ -245,12 +245,15 @@ pub(super) fn composer(
                     if open {
                         actions(aux.clone(), metrics, completion, true).boxed()
                     } else {
-                        hstack((place::view(aux.clone()), spacer(), status(aux.clone())))
-                            .items_center()
-                            .px(16.0)
-                            .gap(8.0)
-                            .min_w(0.0)
-                            .boxed()
+                        let side = aux.clone();
+                        place::footer(aux.clone(), 324.0, move |place| {
+                            hstack((place, spacer(), status(side)))
+                                .items_center()
+                                .px(16.0)
+                                .gap(8.0)
+                                .min_w(0.0)
+                        })
+                        .boxed()
                     }
                 },
             )

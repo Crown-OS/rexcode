@@ -195,38 +195,40 @@ pub(super) fn view(app: App, draft: Signal<String>) -> impl View {
             }
         });
 
-        let row = hstack((
-            super::access::chip(ui, move |rt| shown.with(rt, |c| c.agent_kind)),
-            super::chats::composer::place::view(app.clone()),
-            spacer(),
+        let row = super::chats::composer::place::footer(app.clone(), 392.0, move |place| {
             hstack((
-                keyed(
-                    move |rt| shown.with(rt, |c| c.agent_kind),
-                    move |_, provider| match provider {
-                        Some(agent) => super::provider_mark::mark(agent, 14.0, 1.0).boxed(),
-                        None => icon_colored(icons::BOT, 1.6, |t| t.text.icon_muted)
-                            .size(14.0)
-                            .boxed(),
-                    },
-                ),
-                text(bind(move |rt| shown.with(rt, |c| c.agent.clone())))
-                    .text_size(sized(12.0))
-                    .text_color(tone(ui.scheme, |p| p.tertiary))
-                    .truncate()
-                    .min_w(0.0),
+                super::access::chip(ui, move |rt| shown.with(rt, |c| c.agent_kind)),
+                place,
+                spacer(),
+                hstack((
+                    keyed(
+                        move |rt| shown.with(rt, |c| c.agent_kind),
+                        move |_, provider| match provider {
+                            Some(agent) => super::provider_mark::mark(agent, 14.0, 1.0).boxed(),
+                            None => icon_colored(icons::BOT, 1.6, |t| t.text.icon_muted)
+                                .size(14.0)
+                                .boxed(),
+                        },
+                    ),
+                    text(bind(move |rt| shown.with(rt, |c| c.agent.clone())))
+                        .text_size(sized(12.0))
+                        .text_color(tone(ui.scheme, |p| p.tertiary))
+                        .truncate()
+                        .min_w(0.0),
+                ))
+                .items_center()
+                .gap(5.0)
+                .min_w(0.0)
+                .role(Role::Button)
+                .label("Choose agent and name chat")
+                .focusable(true)
+                .on_click(move |cx, _| ui.naming.set(cx, true)),
             ))
             .items_center()
-            .gap(5.0)
-            .min_w(0.0)
-            .role(Role::Button)
-            .label("Choose agent and name chat")
-            .focusable(true)
-            .on_click(move |cx, _| ui.naming.set(cx, true)),
-        ))
-        .items_center()
-        .gap(4.0)
-        .pl(10.0)
-        .pr(16.0);
+            .gap(4.0)
+            .pl(10.0)
+            .pr(16.0)
+        });
 
         vstack(
             vstack((
