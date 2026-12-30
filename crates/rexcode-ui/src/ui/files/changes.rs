@@ -142,49 +142,61 @@ pub(super) fn view(app: App) -> impl View {
                 }),
             ))
             .gap(8.0),
-            // Mounted only while shown, so that refs are not read otherwise.
-            keyed(
-                move |rt| browsing.get(rt),
-                move |_, shown| {
-                    if shown {
-                        branches::view(branches_app.clone(), branches_root.clone()).boxed()
-                    } else {
-                        vstack(()).display_none().boxed()
-                    }
-                },
-            )
-            .flex_1()
-            .min_h(0.0)
-            .hidden(bind(move |rt| !browsing.get(rt))),
-            // The board and its loader only exist while requested.
-            keyed(
-                move |rt| hosted.get(rt),
-                move |_, active| {
-                    if active {
-                        super::github::view(github_app.clone()).boxed()
-                    } else {
-                        vstack(()).display_none().boxed()
-                    }
-                },
-            )
-            .flex_1()
-            .min_h(0.0)
-            .hidden(bind(move |rt| !hosted.get(rt))),
-            // Kept mounted, so that the open diff survives a look at branches.
-            hstack((
-                list(app.clone(), local),
-                diff::view(app, local),
-                list_loader(root.clone(), local),
-                diff_loader(root.clone(), local),
-                stage::loader(root, local),
+            vstack((
+                // Mounted only while shown, so that refs are not read otherwise.
+                keyed(
+                    move |rt| browsing.get(rt),
+                    move |_, shown| {
+                        if shown {
+                            branches::view(branches_app.clone(), branches_root.clone()).boxed()
+                        } else {
+                            vstack(()).display_none().boxed()
+                        }
+                    },
+                )
+                .absolute()
+                .inset(0.)
+                .flex_col()
+                .items_stretch()
+                .min_h(0.0)
+                .hidden(bind(move |rt| !browsing.get(rt))),
+                // The board and its loader only exist while requested.
+                keyed(
+                    move |rt| hosted.get(rt),
+                    move |_, active| {
+                        if active {
+                            super::github::view(github_app.clone()).boxed()
+                        } else {
+                            vstack(()).display_none().boxed()
+                        }
+                    },
+                )
+                .absolute()
+                .inset(0.)
+                .flex_col()
+                .items_stretch()
+                .min_h(0.0)
+                .hidden(bind(move |rt| !hosted.get(rt))),
+                // Kept mounted, so that the open diff survives a look at branches.
+                hstack((
+                    list(app.clone(), local),
+                    diff::view(app, local),
+                    list_loader(root.clone(), local),
+                    diff_loader(root.clone(), local),
+                    stage::loader(root, local),
+                ))
+                .items_stretch()
+                .gap(12.0)
+                .flex_1()
+                .min_w(0.0)
+                .min_h(0.0)
+                .overflow_hidden()
+                .hidden(bind(move |rt| browsing.get(rt) || hosted.get(rt))),
             ))
-            .items_stretch()
-            .gap(12.0)
             .flex_1()
-            .min_w(0.0)
-            .min_h(0.0)
-            .overflow_hidden()
-            .hidden(bind(move |rt| browsing.get(rt) || hosted.get(rt))),
+            .min_h(0.)
+            .min_w(0.)
+            .items_stretch(),
         ))
         .items_stretch()
         .gap(8.0)

@@ -183,19 +183,30 @@ fn project_view(app: App, projects: Projects) -> impl View {
                 .gap(8.0)
                 .boxed()
             },
-            Measured { view: row, panes },
-            keyed(
-                move |rt| changing.get(rt),
-                move |_, shown| {
-                    if shown {
-                        changes::view(changes_app.clone()).boxed()
-                    } else {
-                        vstack(()).display_none().boxed()
-                    }
-                },
-            )
+            // Keep the editor mounted for its scroll and selection state.
+            // The active pane owns the full area beneath the toolbar.
+            vstack((
+                Measured { view: row, panes },
+                keyed(
+                    move |rt| changing.get(rt),
+                    move |_, shown| {
+                        if shown {
+                            changes::view(changes_app.clone()).boxed()
+                        } else {
+                            vstack(()).display_none().boxed()
+                        }
+                    },
+                )
+                .absolute()
+                .inset(0.)
+                .flex_col()
+                .items_stretch()
+                .hidden(bind(move |rt| !changing.get(rt))),
+            ))
             .flex_1()
-            .min_h(0.0),
+            .items_stretch()
+            .min_h(0.)
+            .min_w(0.),
             // Last, so that it is drawn over the rest.
             lightbox,
         ))
