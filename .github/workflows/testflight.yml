@@ -119,10 +119,12 @@ jobs:
             fi
           fi
 
-          echo "AC_KEY_PATH=$key_path" >> "$GITHUB_ENV"
-          echo "AC_TOKEN_PATH=$token_path" >> "$GITHUB_ENV"
-          echo "ASC_APP_ID=$app_id" >> "$GITHUB_ENV"
-          echo "BUILD_NUMBER=$build_number" >> "$GITHUB_ENV"
+          {
+            echo "AC_KEY_PATH=$key_path"
+            echo "AC_TOKEN_PATH=$token_path"
+            echo "ASC_APP_ID=$app_id"
+            echo "BUILD_NUMBER=$build_number"
+          } >> "$GITHUB_ENV"
           echo "Preparing $AUDIENCE TestFlight build $build_number from $GITHUB_SHA."
 
       - name: Rust toolchain + iOS targets
@@ -152,7 +154,7 @@ jobs:
         run: |
           app="$RUNNER_TEMP/Rexcode.xcarchive/Products/Applications/Rexcode.app"
           codesign --force --sign - --entitlements apps/ios/Rexcode.entitlements "$app"
-          codesign -d --entitlements :- "$app" | grep -q aps-environment
+          codesign -d --entitlements :- "$app" | grep aps-environment > /dev/null
 
       - name: Upload to TestFlight
         run: |

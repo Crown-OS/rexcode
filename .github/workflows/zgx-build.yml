@@ -175,7 +175,7 @@ jobs:
           test -d "$dir/plugins-builtin"
           test ! -e "$dir/ui/tests"
           readelf -d "$dir/rexcode" | grep NEEDED
-          if readelf -d "$dir/rexcode" | grep NEEDED | grep -qvE 'lib(c|m|gcc_s|stdc\+\+|asound|z|xcb|xkbcommon|xkbcommon-x11)\.so|ld-linux'; then
+          if readelf -d "$dir/rexcode" | grep NEEDED | grep -vE 'lib(c|m|gcc_s|stdc\+\+|asound|z|xcb|xkbcommon|xkbcommon-x11)\.so|ld-linux' > /dev/null; then
             echo "rexcode needs a library the old app didn't"; exit 1
           fi
           HOME="$home" "$dir/install.sh"
