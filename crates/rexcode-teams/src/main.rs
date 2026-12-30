@@ -7,13 +7,17 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use rexcode_teams::{Config, Plan, Review, RunStatus, State, Team};
 
+mod workflow_cli;
+
 const USAGE: &str = "usage: rexcode-team [--repo DIR] [--state-dir DIR] [--claude PROGRAM] \
-[--codex PROGRAM] plan FILE | approve RUN DIGEST | run RUN | resume RUN | status RUN | \
-accept RUN REVISION | cancel RUN";
+[--codex PROGRAM] [--catalog FILE] plan FILE | approve RUN DIGEST | run RUN | resume RUN | status RUN | \
+accept RUN REVISION | cancel RUN | workflow ...";
 
 struct Arguments {
     repo: PathBuf,
+    repo_explicit: bool,
     state_dir: Option<PathBuf>,
+    catalog: Option<PathBuf>,
     claude: OsString,
     codex: OsString,
     command: Vec<String>,
@@ -22,7 +26,9 @@ struct Arguments {
 fn parse() -> Option<Arguments> {
     let mut parsed = Arguments {
         repo: PathBuf::from("."),
+        repo_explicit: false,
         state_dir: None,
+        catalog: None,
         claude: "claude".into(),
         codex: "codex".into(),
         command: Vec::new(),
@@ -30,8 +36,12 @@ fn parse() -> Option<Arguments> {
     let mut arguments = env::args_os().skip(1);
     while let Some(argument) = arguments.next() {
         match argument.to_str()? {
-            "--repo" => parsed.repo = arguments.next()?.into(),
+            "--repo" => {
+                parsed.repo = arguments.next()?.into();
+                parsed.repo_explicit = true;
+            }
             "--state-dir" => parsed.state_dir = Some(arguments.next()?.into()),
+            "--catalog" => parsed.catalog = Some(arguments.next()?.into()),
             "--claude" => parsed.claude = arguments.next()?,
             "--codex" => parsed.codex = arguments.next()?,
             word => parsed.command.push(word.to_owned()),
@@ -111,15 +121,35 @@ fn print(state: &State) {
 }
 
 fn execute(arguments: Arguments) -> Result<Option<ExitCode>> {
+    let state_dir = match arguments.state_dir {
+        Some(dir) => dir,
+        None => default_state_dir()?,
+    };
+    let catalog = arguments
+        .catalog
+        .or_else(|| env::var_os("REXCODE_WORKFLOW_CATALOG").map(PathBuf::from));
     let team = Team::new(Config {
-        state_dir: match arguments.state_dir {
-            Some(dir) => dir,
-            None => default_state_dir()?,
-        },
+        state_dir,
         claude: vec![arguments.claude],
         codex: vec![arguments.codex],
     });
     let words: Vec<&str> = arguments.command.iter().map(String::as_str).collect();
+    if let ["workflow", command @ ..] = words.as_slice() {
+        let catalog = match catalog {
+            Some(path) => path,
+            None => default_state_dir()?
+                .parent()
+                .context("missing Rexcode state directory")?
+                .join("workflows.json"),
+        };
+        return workflow_cli::execute(
+            &team,
+            arguments.repo_explicit.then_some(arguments.repo.as_path()),
+            &catalog,
+            command,
+        )
+        .map(Some);
+    }
     let mut code = ExitCode::SUCCESS;
     let state = match words.as_slice() {
         ["plan", file] => {

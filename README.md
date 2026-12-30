@@ -9,7 +9,7 @@ The [CrownUI desktop](crates/rexcode-ui/README.md) is a separate workspace.
 Prepare a fresh checkout with `scripts/toolkit.sh --desktop` and run
 `scripts/check-desktop.sh`. The [team runner](crates/rexcode-teams/README.md)
 uses isolated worktrees. Point the dashboard at its state file with
-`REXCODE_RUN_PATH`.
+`REXCODE_RUN_PATH`. The Workflows dashboard and [workflow commands](crates/rexcode-teams/README.md#reusable-engineering-workflows) let you define reusable project-scoped specialists, import and assign tracker issues, and queue scheduled proposals for review.
 
 - [Product and architecture roadmap](plans/ROADMAP.md)
 - [Parallel work assignments and milestone checks](plans/tasks/README.md)

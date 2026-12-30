@@ -134,14 +134,40 @@ impl Team {
     /// reported in the returned status.
     pub fn run(&self, id: &str) -> Result<State> {
         let dir = self.run_dir(id)?;
-        let _lock = state::lock(&dir)?;
+        let lock = state::lock(&dir)?;
         match fs::remove_file(dir.join("cancel")) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
             _ => {}
         }
         let state = state::load(&dir)?;
+        self.run_locked(dir, state, lock, false)?
+            .context("manual run did not start")
+    }
+
+    /// A one-shot worker may dispatch only a freshly approved run. Unlike
+    /// manual `run`, this never resumes a previously started run or clears a
+    /// cancellation marker. The exclusive run lock covers both the eligibility
+    /// decision and the entire execution, so a stale observation cannot start
+    /// a second worker or bypass another person's approval/cancellation state.
+    pub fn run_if_approved(&self, id: &str) -> Result<Option<State>> {
+        let dir = self.run_dir(id)?;
+        let lock = state::lock(&dir)?;
+        let state = state::load(&dir)?;
+        if state.status != RunStatus::Approved || cancellation_requested(&dir)? {
+            return Ok(None);
+        }
+        self.run_locked(dir, state, lock, true)
+    }
+
+    fn run_locked(
+        &self,
+        dir: PathBuf,
+        state: State,
+        _lock: state::RunLock,
+        approved_only: bool,
+    ) -> Result<Option<State>> {
         if state.status == RunStatus::Integrated {
-            return Ok(state);
+            return Ok(Some(state));
         }
         let approved = state
             .approved
@@ -155,6 +181,12 @@ impl Team {
             current == state.base || Some(current.as_str()) == integrated,
             "target changed since approval; create a new plan"
         );
+        // Cancellation can write its marker without the lock to signal an
+        // active worker. Recheck after Git preflight, and leave the marker
+        // untouched so the existing execution loop also observes it.
+        if approved_only && cancellation_requested(&dir)? {
+            return Ok(None);
+        }
         let run = Run::new(&self.config, dir, state);
         run.update(|state| {
             state.status = RunStatus::Running;
@@ -171,7 +203,7 @@ impl Team {
                 state.message = Some(format!("{error:#}"));
             }
         })?;
-        Ok(run.snapshot())
+        Ok(Some(run.snapshot()))
     }
 
     pub fn status(&self, id: &str) -> Result<State> {
@@ -229,6 +261,16 @@ impl Team {
         );
         let dir = self.config.state_dir.join(id);
         fs::canonicalize(&dir).with_context(|| format!("run {id} not found"))
+    }
+}
+
+/// Treat every existing directory entry as a cancellation request (including
+/// broken symlinks) and propagate unreadable metadata rather than dispatching.
+fn cancellation_requested(dir: &Path) -> Result<bool> {
+    match fs::symlink_metadata(dir.join("cancel")) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
     }
 }
 

@@ -26,6 +26,160 @@ Options:
 Exit status is 0 on success, 1 on error, 2 on wrong usage and 3 when `run` or
 `resume` stops without integrating.
 
+## Reusable engineering workflows
+
+A workflow catalog is a local, versioned collection of project context,
+specialist role profiles, templates, imported issues, and run proposals.
+The new **Dashboard → Workflows** tab shows the catalog, lets you propose
+manual workflows, check due schedules, and assign imported issues to a
+matching template. The definitions editor lets you edit and validate the
+project, specialist and template JSON without losing the inbox or already
+queued plans. It does not start or approve a team run.
+
+Start with [an example catalog](examples/workflows.json). Review and adapt the
+project context, owned paths and test commands for each checkout before
+importing. A project's optional `repository` is an absolute local checkout
+path; a proposal freezes this binding. The catalog does not contain provider
+credentials. Specialist role guidance is included in each compiled task's
+prompt; the team runner still uses its existing Claude Code writer and
+independent Codex critic roles.
+
+```sh
+rexcode-team workflow catalog init
+rexcode-team workflow catalog import crates/rexcode-teams/examples/workflows.json
+rexcode-team workflow catalog show
+rexcode-team workflow propose manual-review example-request-001
+rexcode-team workflow tick-now
+```
+
+The default catalog is `$XDG_STATE_HOME/rexcode/workflows.json` (or
+`~/.local/state/rexcode/workflows.json`). Use `REXCODE_WORKFLOW_CATALOG` to
+point both desktop and CLI at another catalog, or `--catalog FILE` for a
+single CLI invocation. Definitions can be edited in a reviewed JSON file and
+reimported; imports preserve existing proposals and inbox assignments. A
+corrupt or incompatible catalog reports an error rather than silently resetting.
+
+### GitHub and Linear task inbox
+
+Import read-only snapshots from a specific repository or Linear workspace/team.
+Rexcode normalizes the issue identity and deduplicates refreshes, preserving
+local assignments. An import does not change any remote issue or assign it
+automatically. Use the Dashboard or the CLI to select an eligible workflow.
+
+```sh
+rexcode-team workflow inbox import github owner/repo github-issues.json
+rexcode-team workflow inbox assign github owner/repo 42 example bug-fix
+rexcode-team workflow inbox import linear workspace:ENG linear-issues.json
+rexcode-team workflow inbox assign linear workspace:ENG ENG-42 example linear-bug-fix
+```
+
+GitHub snapshots may be produced by
+[`gh issue list`](https://cli.github.com/manual/gh_issue_list) with fields
+`number,title,url,state,labels,updatedAt`; Linear accepts an array of issue
+objects or [GraphQL paginated nodes](https://linear.app/developers/pagination)
+with identifier, title, url, state name, labels and update timestamp. Each
+source project key is part of the local issue identity. Import additional pages
+explicitly. Missing records are not deletions.
+
+The CLI also supports explicitly fetching bounded read-only pages from each
+tracker, without editing remote issues:
+
+```sh
+# Uses the host's existing GitHub CLI sign-in.
+rexcode-team workflow inbox fetch github owner/repo 50
+# Set LINEAR_API_KEY securely in the calling environment using a read-only,
+# team-limited key. Do not put a key in the catalog or shell command.
+rexcode-team workflow inbox fetch linear workspace:ENG ENG 50
+# Repeat with the returned next cursor as the final argument if needed.
+```
+
+The Linear fetch uses a fixed query scoped to the supplied team key and the
+official Linear GraphQL endpoint; the local workspace-qualified key prevents
+collisions between similarly named teams. It requires `curl`; no tracker
+credential is stored in the catalog. Network and credential setup are explicit,
+never triggered when the workflow dashboard opens. Failed/partial fetches leave
+the catalog unchanged.
+
+The assignment produces a reviewable proposal keyed by project, template,
+source and issue identity. External issue text stays separate from the
+generated instructions. Review the issue and create your own trusted context
+file before handing off an issue proposal. The current workflow runner does
+not use imported issue text as instructions automatically.
+
+### Run a proposal
+
+```sh
+rexcode-team workflow catalog show
+rexcode-team workflow export-plan 'PROPOSAL_KEY' reviewed-context.txt
+rexcode-team --repo /absolute/path/to/project workflow handoff 'PROPOSAL_KEY' reviewed-context.txt
+rexcode-team approve RUN_ID DIGEST
+rexcode-team run RUN_ID
+```
+
+Export is read-only. Handoff is an explicit action: it creates the existing
+team plan and invokes its normal plan critique. For an issue proposal,
+provide a human-reviewed context file. The plan and target revision must
+still pass the original approval gate, then the user explicitly runs it.
+The workflow catalog records the linked run ID, and the Workflows dashboard
+shows a bounded summary of recent linked run states and recorded findings.
+Missing or invalid snapshots are shown as unknown. For full progress, findings,
+revisions and results, open the existing Tasks dashboard with the run file
+(`REXCODE_RUN_PATH`). If your CLI uses a custom `--state-dir`, point the
+desktop at the same directory with `REXCODE_TEAM_STATE_DIR`.
+
+### Proactive proposals
+
+A schedule template defines a Unix-time interval. Running `workflow tick-now`
+periodically (for example, from a user-configured systemd timer or cron) creates
+one proposal per current interval per template. Repeated ticks in the same
+interval are deduplicated; missed intervals are not replayed. You may also use
+`workflow tick UNIX_SECONDS` for deterministic testing. The timer must be
+enabled by the programmer, and proposes work only; it never automatically
+approves or dispatches an agent, modifies external issues, or publishes code.
+Use the visible proposal queue and the existing review/authorization path to
+decide what to execute.
+
+Example user timer configuration (substitute the installed absolute
+`rexcode-team` path and use your own catalog). Save these as
+`~/.config/systemd/user/rexcode-workflows.service` and
+`~/.config/systemd/user/rexcode-workflows.timer` respectively:
+
+```ini
+[Unit]
+Description=Check Rexcode workflow schedules
+
+[Service]
+Type=oneshot
+ExecStart=/absolute/path/to/rexcode-team workflow tick-now
+```
+
+```ini
+[Unit]
+Description=Check Rexcode workflows periodically
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Enable or disable this optional **proposal-only** timer yourself with
+`systemctl --user enable --now rexcode-workflows.timer` or
+`systemctl --user disable --now rexcode-workflows.timer`. It does not enable
+unattended worker execution or tracker polling.
+
+If you want previously approved runs to be picked up without another
+manual command, explicitly run `rexcode-team workflow work-once` or
+configure a **separate** user timer for that command. It processes at most
+one linked run that is already approved, rechecks approval and cancellation
+under the existing run lock, never approves a proposal, and never resumes
+paused, failed, cancelled or already completed runs. It performs the same
+local integration as an explicit `run` and never pushes. Keep this opt-in
+worker separate from the proposal-only timer; stop it before changing your
+execution policy.
+
 ## Plan format
 
 ```json

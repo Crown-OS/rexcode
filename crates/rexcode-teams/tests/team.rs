@@ -371,3 +371,97 @@ fn runaway_diagnostics_stop_the_job() -> Result<()> {
     assert_eq!(fixture.head()?, run.base);
     Ok(())
 }
+
+#[test]
+fn worker_dispatches_only_once_after_explicit_approval() -> Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.script("a", "echo a > a.txt")?;
+    let run = fixture
+        .team
+        .plan(&fixture.repo(), plan(vec![task("a", &["true"])]))?;
+    assert!(fixture.team.run_if_approved(&run.id)?.is_none());
+    assert!(!fixture.agent("invocations").exists());
+    fixture.team.approve(&run.id, &run.digest)?;
+    let result = fixture
+        .team
+        .run_if_approved(&run.id)?
+        .context("approved worker did not start")?;
+    assert_eq!(result.status, RunStatus::Integrated);
+    assert!(fixture.team.run_if_approved(&run.id)?.is_none());
+    assert_eq!(fixture.invocations()?, 1);
+    Ok(())
+}
+
+#[test]
+fn worker_does_not_clear_cancel_marker_even_if_state_is_approved() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let run = single(&fixture)?;
+    let marker = fixture
+        .root
+        .path()
+        .join("state")
+        .join(&run.id)
+        .join("cancel");
+    // A cancellation request can arrive before the state transition becomes durable.
+    fs::write(&marker, "")?;
+    assert_eq!(fixture.team.status(&run.id)?.status, RunStatus::Approved);
+    assert!(fixture.team.run_if_approved(&run.id)?.is_none());
+    assert!(marker.exists());
+    assert!(!fixture.agent("invocations").exists());
+    fixture.team.cancel(&run.id)?;
+    assert_eq!(fixture.team.status(&run.id)?.status, RunStatus::Cancelled);
+    assert!(fixture.team.run_if_approved(&run.id)?.is_none());
+    assert!(marker.exists());
+    assert!(!fixture.agent("invocations").exists());
+    Ok(())
+}
+
+#[test]
+fn worker_never_resumes_paused_or_failed_runs() -> Result<()> {
+    let paused = Fixture::new()?;
+    let run = single(&paused)?;
+    fs::write(paused.agent("findings-task-a"), SERIOUS)?;
+    let state = paused
+        .team
+        .run_if_approved(&run.id)?
+        .context("no dispatch")?;
+    assert_eq!(state.status, RunStatus::Paused);
+    assert!(paused.team.run_if_approved(&run.id)?.is_none());
+    let revision = state.tasks["a"].revision.clone().context("revision")?;
+    paused.team.accept(&run.id, &revision)?;
+    // Accepting a review is not a new plan approval; only manual resume works.
+    assert!(paused.team.run_if_approved(&run.id)?.is_none());
+    assert_eq!(paused.invocations()?, 1);
+    assert_eq!(paused.team.run(&run.id)?.status, RunStatus::Integrated);
+
+    let failed = Fixture::new()?;
+    failed.script("a", "echo a > a.txt")?;
+    let run = failed.approved(plan(vec![task("a", &["false"])]))?;
+    let state = failed
+        .team
+        .run_if_approved(&run.id)?
+        .context("no dispatch")?;
+    assert_eq!(state.status, RunStatus::Failed);
+    assert!(failed.team.run_if_approved(&run.id)?.is_none());
+    assert_eq!(failed.invocations()?, 1);
+    Ok(())
+}
+
+#[test]
+fn worker_reloads_under_lock_and_checks_approved_base() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let run = single(&fixture)?;
+    let lock_path = fixture.root.path().join("state").join(&run.id).join("lock");
+    let lock = fs::OpenOptions::new().append(true).open(lock_path)?;
+    lock.try_lock()?;
+    assert!(fixture.team.run_if_approved(&run.id).is_err());
+    assert!(!fixture.agent("invocations").exists());
+    lock.unlock()?;
+    git(
+        &fixture.repo(),
+        &["commit", "--quiet", "--allow-empty", "-m", "chore: move"],
+    )?;
+    assert!(fixture.team.run_if_approved(&run.id).is_err());
+    assert!(!fixture.agent("invocations").exists());
+    Ok(())
+}
