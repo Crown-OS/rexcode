@@ -94,11 +94,11 @@ pub(super) struct Loaded {
 
 /// Reads pull request `number` of the repository at `root`. This blocks, and
 /// runs only `pr view` and `pr diff`, which change nothing.
-pub(super) fn load(source: &Source, root: &Path, number: u64) -> Loaded {
-    let number = number.to_string();
+pub(super) fn load(source: &Source, root: &Path, expected: u64, repo: &str) -> Loaded {
+    let number = expected.to_string();
     let run = |arguments: &[&str], limit| {
         let mut command = source();
-        command.args(arguments);
+        command.args(arguments).args(["--repo", repo]);
         prepare(&mut command, root);
         capture_start(command, TIMEOUT, limit)
     };
@@ -112,7 +112,7 @@ pub(super) fn load(source: &Source, root: &Path, number: u64) -> Loaded {
                 if cut {
                     Err("This pull request is too large to read.".to_owned())
                 } else {
-                    parse_details(&bytes)
+                    parse_details(&bytes, repo, expected)
                 }
             },
         );
@@ -245,10 +245,13 @@ impl Blocks {
     }
 }
 
-fn parse_details(bytes: &[u8]) -> Result<Details, String> {
+fn parse_details(bytes: &[u8], repo: &str, expected: u64) -> Result<Details, String> {
     let view: View = serde_json::from_slice(bytes)
         .map_err(|_| "gh returned a pull request that could not be read.".to_owned())?;
-    if view.number == 0 {
+    if view.number == 0
+        || view.number != expected
+        || !super::identity::matches(repo, &view.url, super::Kind::Pulls, expected)
+    {
         return Err("gh returned a pull request that could not be read.".into());
     }
     let title = format!("#{} {}", view.number, clean(&view.title));
@@ -633,7 +636,7 @@ pub(super) mod tests {
 
     #[test]
     fn reads_the_overview_and_orders_the_activity() -> Result<(), String> {
-        let details = parse_details(VIEW.as_bytes())?;
+        let details = parse_details(VIEW.as_bytes(), "github.com/o/r", 7)?;
         assert_eq!(
             texts(&details.overview),
             [
@@ -662,8 +665,10 @@ pub(super) mod tests {
                 "lee approved · 2026-01-04 10:00",
             ]
         );
-        assert!(parse_details(b"{}").is_err());
-        assert!(parse_details(b"<html>").is_err());
+        assert!(parse_details(VIEW.as_bytes(), "github.com/o/other", 7).is_err());
+        assert!(parse_details(VIEW.as_bytes(), "github.com/o/r", 8).is_err());
+        assert!(parse_details(b"{}", "github.com/o/r", 7).is_err());
+        assert!(parse_details(b"<html>", "github.com/o/r", 7).is_err());
         Ok(())
     }
 
@@ -734,7 +739,7 @@ pub(super) mod tests {
 
     #[test]
     fn loads_through_a_fake_command_and_keeps_failures_apart() -> Result<(), String> {
-        let loaded = load(&fake(ANSWERS), Path::new("."), 7);
+        let loaded = load(&fake(ANSWERS), Path::new("."), 7, "github.com/o/r");
         assert_eq!(loaded.details?.files.len(), 2);
         assert_eq!(loaded.patch?.files.len(), 2);
         let loaded = load(
@@ -743,6 +748,7 @@ pub(super) mod tests {
             ),
             Path::new("."),
             7,
+            "github.com/o/r",
         );
         assert!(loaded.details.is_ok());
         assert_eq!(loaded.patch, Err("gh failed: boom".into()));
@@ -752,7 +758,7 @@ pub(super) mod tests {
     #[test]
     fn cuts_an_endless_diff() -> Result<(), String> {
         let endless = fake(r#"[ "$2" = diff ] || exit 1; echo 'diff --git a/a b/a'; exec yes"#);
-        let patch = load(&endless, Path::new("."), 7).patch?;
+        let patch = load(&endless, Path::new("."), 7, "github.com/o/r").patch?;
         assert!(patch.truncated);
         assert_eq!(patch.files.len(), 1);
         Ok(())

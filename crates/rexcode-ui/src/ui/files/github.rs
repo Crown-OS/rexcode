@@ -1,12 +1,15 @@
-//! A read-only board of the project's open GitHub issues and pull requests,
+//! A project board of the project's open GitHub issues and pull requests,
 //! as listed by the `gh` command, and a review of one pull request. Nothing is
-//! written, and signing in is left to `gh` itself.
+//! written to GitHub. Signing in is left to `gh` itself.
 //!
 //! Nothing is requested until Refresh or Review is pressed. Results last as
 //! long as the view that holds this one.
 
 mod data;
+mod fix;
+mod identity;
 mod review;
+mod work;
 
 use std::fs::File;
 use std::io::{self, Read, Seek};
@@ -84,6 +87,7 @@ struct Listing {
 /// What one refresh found. Either list may fail alone, as when a repository
 /// has issues turned off.
 struct Fetched {
+    repo: Option<Arc<str>>,
     issues: Result<Listing, String>,
     pulls: Result<Listing, String>,
 }
@@ -104,8 +108,9 @@ struct State {
     busy: Signal<bool>,
     /// The project to read, and a count so that it can be read again.
     wanted: Signal<(u64, Option<PathBuf>)>,
-    /// The pull request under review, and its project.
-    reviewing: Signal<Option<(u64, PathBuf)>>,
+    fixing: Signal<Option<(u64, PathBuf, Arc<str>)>>,
+    repo: Signal<Option<Arc<str>>>,
+    reviewing: Signal<Option<(u64, PathBuf, Arc<str>)>>,
 }
 
 impl State {
@@ -132,6 +137,8 @@ pub(super) fn view(app: App) -> impl View {
             chosen: cx.signal(None),
             busy: cx.signal(false),
             wanted: cx.signal((0, None)),
+            fixing: cx.signal(None),
+            repo: cx.signal(None),
             reviewing: cx.signal(None),
         };
         let shown = cx.signal(Vec::new());
@@ -160,6 +167,7 @@ pub(super) fn view(app: App) -> impl View {
                     state.tab.set(cx, kind);
                 })
         };
+        let fix_app = app.clone();
         let refresh = button(bind(move |rt| {
             if state.busy.get(rt) {
                 "Loading from GitHub…".to_owned()
@@ -187,6 +195,14 @@ pub(super) fn view(app: App) -> impl View {
                 refresh,
             ))
             .gap(8.0),
+            text(bind(move |rt| {
+                state
+                    .repo
+                    .with(rt, |repo| repo.as_deref().unwrap_or_default().to_owned())
+            }))
+            .text_size(12.0)
+            .truncate()
+            .hidden(bind(move |rt| state.repo.with(rt, Option::is_none))),
             text(bind(move |rt| state.column(state.tab.get(rt)).note.get(rt)))
                 .text_size(12.0)
                 .text_color(tone(ui.scheme, |p| p.muted)),
@@ -200,27 +216,48 @@ pub(super) fn view(app: App) -> impl View {
         .min_w(0.0)
         .min_h(0.0)
         .overflow_hidden()
-        .hidden(bind(move |rt| state.reviewing.with(rt, Option::is_some)));
+        .hidden(bind(move |rt| {
+            state.reviewing.with(rt, Option::is_some) || state.fixing.with(rt, Option::is_some)
+        }));
 
         let reviewed = keyed(
             move |rt| state.reviewing.get(rt),
             move |_, target| {
-                let Some((number, root)) = target else {
+                let Some((number, root, repo)) = target else {
                     return vstack(()).display_none().boxed();
                 };
                 let target = review::Target {
                     number,
                     root,
+                    repo,
                     source: Arc::new(|| Command::new("gh")),
                 };
                 review::view(ui.scheme, target, move |cx| state.reviewing.set(cx, None)).boxed()
             },
         )
-        .flex_1()
+        .flex_col()
+        .items_stretch()
+        .absolute()
+        .inset(0.)
         .min_h(0.0)
         .hidden(bind(move |rt| state.reviewing.with(rt, Option::is_none)));
 
-        vstack((board, reviewed))
+        let fixing = keyed(
+            move |rt| state.fixing.get(rt),
+            move |_, selected| {
+                let Some((number, root, repo)) = selected else {
+                    return vstack(()).display_none().boxed();
+                };
+                fix::view(fix_app.clone(), state, root, repo, number).boxed()
+            },
+        )
+        .flex_col()
+        .items_stretch()
+        .absolute()
+        .inset(0.)
+        .min_h(0.0)
+        .hidden(bind(move |rt| state.fixing.with(rt, Option::is_none)));
+        vstack((board, reviewed, fixing))
             .items_stretch()
             .flex_1()
             .min_w(0.0)
@@ -317,12 +354,23 @@ fn poll(cx: &mut Cx, state: State, receiver: Receiver<Fetched>) {
 
 fn failed(error: &str) -> Fetched {
     Fetched {
+        repo: None,
         issues: Err(error.to_owned()),
         pulls: Err(error.to_owned()),
     }
 }
 
 fn finish(cx: &mut Cx, state: State, fetched: Fetched) {
+    // Switching remotes at the same path invalidates both columns, even when
+    // the next fetch fails. Never combine a cached issue with a different PR.
+    if state.repo.with_untracked(cx, |old| *old != fetched.repo) {
+        state.chosen.set(cx, None);
+        state.reviewing.set(cx, None);
+        for column in [state.issues, state.pulls] {
+            column.items.set(cx, Vec::new());
+        }
+        state.repo.set(cx, fetched.repo);
+    }
     for (kind, result) in [(Kind::Issues, fetched.issues), (Kind::Pulls, fetched.pulls)] {
         let column = state.column(kind);
         let held = column.items.with_untracked(cx, Vec::len);
@@ -345,6 +393,11 @@ fn settle(kind: Kind, held: usize, result: Result<Listing, String>) -> (Option<V
                 format!("Only the first {MAX_ITEMS} open {name} are shown.")
             } else if listing.items.is_empty() {
                 format!("No open {name}.")
+            } else if listing.items.len() == 1 {
+                match kind {
+                    Kind::Issues => "1 open issue.".into(),
+                    Kind::Pulls => "1 open pull request.".into(),
+                }
             } else {
                 format!("{} open {name}.", listing.items.len())
             };
@@ -360,10 +413,15 @@ fn fetch(root: &Path) -> Fetched {
     if Repository::open(root).is_err() {
         return failed("This project is not a Git repository.");
     }
+    let repo = match identity::resolve(root) {
+        Ok(repo) => repo,
+        Err(error) => return failed(&error),
+    };
     thread::scope(|scope| {
-        let issues = scope.spawn(|| list(root, Kind::Issues));
-        let pulls = list(root, Kind::Pulls);
+        let issues = scope.spawn(|| list(root, Kind::Issues, &repo));
+        let pulls = list(root, Kind::Pulls, &repo);
         Fetched {
+            repo: Some(repo.clone()),
             issues: issues
                 .join()
                 .unwrap_or_else(|_| Err("gh could not be run.".into())),
@@ -372,11 +430,19 @@ fn fetch(root: &Path) -> Fetched {
     })
 }
 
-fn list(root: &Path, kind: Kind) -> Result<Listing, String> {
+fn list(root: &Path, kind: Kind, repo: &str) -> Result<Listing, String> {
     let mut command = Command::new("gh");
-    command.args(kind.arguments());
+    command.args(kind.arguments()).args(["--repo", repo]);
     prepare(&mut command, root);
-    parse(kind, &capture(command, TIMEOUT)?)
+    let listing = parse(kind, &capture(command, TIMEOUT)?)?;
+    if listing
+        .items
+        .iter()
+        .any(|item| !identity::matches(repo, &item.url, kind, item.number))
+    {
+        return Err("GitHub returned an item outside this repository.".into());
+    }
+    Ok(listing)
 }
 
 /// Points `gh` at the project, and keeps it from asking or decorating.
@@ -389,6 +455,9 @@ fn prepare(command: &mut Command, root: &Path) {
         .env("NO_COLOR", "1");
     // These would read another repository or add to the output.
     for name in [
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_COMMON_DIR",
         "GH_REPO",
         "GH_DEBUG",
         "GH_FORCE_TTY",
@@ -638,20 +707,32 @@ fn chosen_item(state: State, shown: Signal<Vec<Item>>) -> impl View {
                     .self_start()
                     .on_click(move |cx, _| {
                         let root = state.wanted.with_untracked(cx, |w| w.1.clone());
-                        if let Some(root) = root {
-                            state.reviewing.set(cx, Some((number, root)));
+                        if let (Some(root), Some(repo)) = (root, state.repo.get(cx)) {
+                            state.reviewing.set(cx, Some((number, root, repo)));
                         }
                     })
                     .boxed()
             } else {
-                vstack(()).display_none().boxed()
+                button("Fix issue")
+                    .self_start()
+                    .disabled(bind(move |rt| state.busy.get(rt)))
+                    .on_click(move |cx, _| {
+                        let root = state.wanted.with_untracked(cx, |w| w.1.clone());
+                        if let (Some(root), Some(repo)) = (root, state.repo.get(cx)) {
+                            state.fixing.set(cx, Some((number, root, repo)));
+                        }
+                    })
+                    .boxed()
             };
             vstack((
                 text(item.detail.to_string()).text_size(12.0),
-                review,
-                button("Copy link")
-                    .self_start()
-                    .on_click(move |cx, _| cx.copy_to_clipboard(url.to_string())),
+                hstack((
+                    review,
+                    button("Copy link")
+                        .self_start()
+                        .on_click(move |cx, _| cx.copy_to_clipboard(url.to_string())),
+                ))
+                .gap(8.),
             ))
             .items_stretch()
             .gap(6.0)

@@ -72,6 +72,7 @@ struct State {
 pub(super) struct Target {
     pub number: u64,
     pub root: PathBuf,
+    pub repo: Arc<str>,
     pub source: Source,
 }
 
@@ -371,7 +372,7 @@ fn start(cx: &mut Cx, state: State, target: Target) {
     let _ = thread::Builder::new()
         .name("project-review".into())
         .spawn(move || {
-            let loaded = data::load(&target.source, &target.root, target.number);
+            let loaded = data::load(&target.source, &target.root, target.number, &target.repo);
             drop(permit);
             let _ = sender.send(loaded);
         });
@@ -631,6 +632,7 @@ mod tests {
             let target = Target {
                 number: 7,
                 root: Path::new(".").to_owned(),
+                repo: Arc::from("github.com/o/r"),
                 source,
             };
             let mut ui = Ui::new(component(move |cx| {
