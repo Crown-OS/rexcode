@@ -1,150 +1,176 @@
-name: Rust
-on: [push, pull_request, workflow_dispatch]
+name: CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 6 * * *'
+
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
 jobs:
-  portable:
-    name: Protocol and comparison tool (${{ matrix.runner }})
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15, windows-2025]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: cargo clippy --locked --all-targets -p rexcode-protocol -p rexcode-test -- -D warnings
-      - run: cargo test --locked -p rexcode-protocol -p rexcode-test
-      - name: Build and verify the compare archive
-        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-        run: python -B packaging/compare.py
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-        with:
-          name: dist-compare-${{ runner.os }}-${{ runner.arch }}
-          path: target/dist/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
-
-  headless:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: rexcode
-          persist-credentials: false
-      - run: rexcode/scripts/toolkit.sh
-      - run: scripts/check.sh
-        working-directory: rexcode
-      - name: Test installation and rollback
-        working-directory: rexcode
-        run: |
-          python3 -B -m unittest discover -s packaging/tests -v
-          python3 packaging/package.py headless --debug
-          python3 packaging/smoke.py target/packages/rexcode-headless-*-debug.tar.gz
-      - name: Build and verify the headless archive
-        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-        working-directory: rexcode
-        run: packaging/ci-linux.sh headless
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-        with:
-          name: dist-headless-${{ runner.os }}-${{ runner.arch }}
-          path: rexcode/target/dist/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
-
-  desktop:
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      CARGO_INCREMENTAL: 0
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CROWN_CONFIG_DIR: /tmp/rexcode-desktop-ci
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: rexcode
-          persist-credentials: false
-      - run: rexcode/scripts/toolkit.sh --desktop
-      - name: Install native build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config cmake nasm libclang-dev libwayland-dev wayland-protocols \
-            libxkbcommon-dev libvulkan-dev libegl1-mesa-dev libgbm-dev libfontconfig-dev \
-            libfreetype-dev libdbus-1-dev libbluetooth-dev libxcb1-dev libx11-dev libpipewire-0.3-dev
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            rexcode/crates/rexcode-ui/target
-          key: desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rexcode/crates/rexcode-ui/Cargo.lock', 'rexcode/rust-toolchain.toml', 'rexcode/scripts/toolkit.sh', 'rexcode/crownui.lock') }}
-      - name: Build and test CrownUI desktop
-        working-directory: rexcode
-        run: scripts/check-desktop.sh
-      - name: Build and verify the desktop archive
-        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-        working-directory: rexcode
-        run: packaging/ci-linux.sh desktop
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-        with:
-          name: dist-desktop-${{ runner.os }}-${{ runner.arch }}
-          path: rexcode/target/dist/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
-
-  verify:
-    name: Verify distribution
-    needs: [headless, desktop, portable]
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Check release ancestry
-        if: github.ref_type == 'tag'
-        run: |
-          git merge-base --is-ancestor HEAD origin/main
-          test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$(git rev-parse HEAD)"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: dist-*
-          merge-multiple: true
-          path: target/bundle
-      - run: python3 -B packaging/verify.py target/bundle
-
-  publish:
-    needs: verify
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      suites: ${{ steps.plan.outputs.suites }}
+      reservation: ${{ steps.plan.outputs.reservation }}
+      tier: ${{ steps.plan.outputs.tier }}
+      keys: ${{ steps.plan.outputs.keys }}
+      skip: ${{ steps.plan.outputs.skip }}
+      flags: ${{ steps.plan.outputs.flags }}
+      pr: ${{ steps.plan.outputs.pr }}
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          pattern: dist-*
-          merge-multiple: true
-          path: bundle
-      - name: Publish verified packages on GitHub
+          sparse-checkout: |
+            scripts/ci
+            scripts/tests
+            .github
+            crates
+            apps/zeron
+      - name: Planner and admission tests
+        run: python3 -m unittest discover -s scripts/tests -p 'test_ci_*.py'
+      - id: plan
         env:
-          GH_TOKEN: ${{ github.token }}
-        working-directory: bundle
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/ci/plan.py
+
+  admit:
+    name: "admit [${{ needs.plan.outputs.reservation }}]${{ needs.plan.outputs.pr != '' && format(' #{0}', needs.plan.outputs.pr) || '' }}"
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: scripts/ci
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CI_RESERVATION: ${{ needs.plan.outputs.reservation }}
+          CI_BUDGET_TOTAL: ${{ vars.CI_BUDGET_TOTAL }}
+          CI_BUDGET_MACOS: ${{ vars.CI_BUDGET_MACOS }}
+          CI_BUDGET_WINDOWS: ${{ vars.CI_BUDGET_WINDOWS }}
+          CI_ADMISSION: ${{ vars.CI_ADMISSION }}
+          MAX_WAIT_MINUTES: 120
+        run: python3 -I scripts/ci/admit.py
+
+  linux-core:
+    needs: [plan, admit]
+    if: fromJSON(needs.plan.outputs.suites).core
+    uses: ./.github/workflows/ui-tests.yml
+    secrets: inherit
+    with:
+      core: true
+      pass-key: ${{ fromJSON(needs.plan.outputs.keys).core || '' }}
+
+  cursor:
+    needs: [plan, admit]
+    if: fromJSON(needs.plan.outputs.suites).cursor
+    uses: ./.github/workflows/cursor-compatibility.yml
+    with:
+      rust-tests: false
+      pass-key: ${{ fromJSON(needs.plan.outputs.keys).cursor || '' }}
+
+  edge:
+    needs: [plan, admit]
+    if: fromJSON(needs.plan.outputs.suites).edge
+    uses: ./.github/workflows/preview-tests.yml
+    with:
+      pass-key: ${{ fromJSON(needs.plan.outputs.keys).edge || '' }}
+
+  installer:
+    needs: [plan, admit]
+    if: fromJSON(needs.plan.outputs.suites).installer
+    uses: ./.github/workflows/linux-installer.yml
+    with:
+      pass-key: ${{ fromJSON(needs.plan.outputs.keys).installer || '' }}
+
+  voice:
+    needs: [plan, admit]
+    if: fromJSON(needs.plan.outputs.suites).voice
+    uses: ./.github/workflows/voice-tests.yml
+    secrets: inherit
+    with:
+      pass-key: ${{ fromJSON(needs.plan.outputs.keys).voice || '' }}
+      skip: ${{ toJSON(fromJSON(needs.plan.outputs.skip).voice || fromJSON('[]')) }}
+
+  windows:
+    needs: [plan, admit]
+    if: fromJSON(needs.plan.outputs.suites).windows
+    uses: ./.github/workflows/windows.yml
+    secrets: inherit
+    with:
+      pass-key: ${{ fromJSON(needs.plan.outputs.keys).windows || '' }}
+      skip: ${{ toJSON(fromJSON(needs.plan.outputs.skip).windows || fromJSON('[]')) }}
+
+  macos:
+    needs: [plan, admit]
+    if: fromJSON(needs.plan.outputs.suites).macos
+    uses: ./.github/workflows/macos.yml
+    secrets: inherit
+    with:
+      native: true
+      ios: false
+      pass-key: ${{ fromJSON(needs.plan.outputs.keys).macos || '' }}
+
+  ios:
+    needs: [plan, admit]
+    if: fromJSON(needs.plan.outputs.suites).ios
+    uses: ./.github/workflows/macos.yml
+    secrets: inherit
+    with:
+      native: false
+      ios: true
+      skip: ${{ toJSON(fromJSON(needs.plan.outputs.skip).ios || fromJSON('[]')) }}
+      pass-key: ${{ fromJSON(needs.plan.outputs.keys).ios || '' }}
+
+  android:
+    needs: [plan, admit]
+    if: fromJSON(needs.plan.outputs.suites).android
+    uses: ./.github/workflows/android.yml
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ github.event_name == 'push' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ github.event_name == 'push' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+      ANDROID_KEY_ALIAS: ${{ github.event_name == 'push' && secrets.ANDROID_KEY_ALIAS || '' }}
+      ANDROID_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.ANDROID_KEY_PASSWORD || '' }}
+      CLOUDFLARE_API_TOKEN: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_API_TOKEN || '' }}
+    with:
+      pass-key: ${{ fromJSON(needs.plan.outputs.keys).android || '' }}
+
+  zgx:
+    needs: [plan, admit]
+    if: fromJSON(needs.plan.outputs.suites).zgx
+    uses: ./.github/workflows/zgx-tests.yml
+    secrets: inherit
+    with:
+      pass-key: ${{ fromJSON(needs.plan.outputs.keys).zgx || '' }}
+
+  result:
+    name: Full CI result
+    needs: [plan, admit, linux-core, cursor, edge, installer, voice, windows, macos, ios, android, zgx]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          RESULTS: ${{ toJSON(needs) }}
         run: |
-          sha256sum -c --strict *.sha256
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --generate-notes --title "Rexcode $GITHUB_REF_NAME" \
-            -- *.tar.gz *.sha256
+          echo "$RESULTS" | python3 -c 'import json,sys; [print(k.ljust(13), v["result"]) for k, v in json.load(sys.stdin).items()]'
+          test "$FAILED" = false
