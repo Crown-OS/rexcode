@@ -1,6 +1,6 @@
 /**
  * PR Review Dashboard API & shared service operations (used by both the
- * `admin.zeron.sh` web UI and the `admin.zeron.sh/mcp` server).
+ * `admin.rexcode.invalid` web UI and the `admin.rexcode.invalid/mcp` server).
  *
  * Routes:
  *   GET  /api/prs
@@ -940,8 +940,8 @@ export const syncPullRequestsService = async (
 
       const carried = await tryCarryReviewAcrossRebaseService(
         env,
-        { via: "token", userId: "system:rebase-carry", email: "rebase-carry@zeron.sh", name: "Rebase Carry", superadmin: false },
-        options.adminOrigin ?? "https://admin.zeron.sh",
+        { via: "token", userId: "system:rebase-carry", email: "rebase-carry@rexcode.invalid", name: "Rebase Carry", superadmin: false },
+        options.adminOrigin ?? "https://admin.rexcode.invalid",
         {
           repo,
           prNumber: options.prNumber,
@@ -1733,7 +1733,7 @@ export const tryCarryReviewAcrossRebaseService = async (
     `carry:v2:${options.repo.toLowerCase()}:${options.prNumber}:${currentHeadSha}:${currentBaseSha}`
   );
   const reviewId = `rev_carry_${carryKeyHash.replace(/[^A-Za-z0-9]/g, "").slice(0, 20)}`;
-  const reviewMarker = `<!-- zeron-review-id:${reviewId} -->`;
+  const reviewMarker = `<!-- rexcode-review-id:${reviewId} -->`;
 
   const carriedCoverage: ReviewCoverage = {
     requestedMode: priorCoverage?.requestedMode ?? priorMode,

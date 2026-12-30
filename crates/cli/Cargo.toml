@@ -1,13 +1,13 @@
 [package]
-name = "zeron-cli"
+name = "rexcode-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
-zeron-launch.workspace = true
-zeron-update.workspace = true
+rexcode-launch.workspace = true
+rexcode-update.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 libc.workspace = true

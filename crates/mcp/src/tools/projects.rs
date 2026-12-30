@@ -5,8 +5,8 @@ use futures::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::time::Instant;
-use zeron_proto::{Device, HomeFolderSearchResult, Space};
-use zeron_rpc::{RpcError, methods};
+use rexcode_proto::{Device, HomeFolderSearchResult, Space};
+use rexcode_rpc::{RpcError, methods};
 
 use super::{ToolDef, Tools, parse};
 
@@ -43,13 +43,13 @@ pub(super) fn catalog() -> Vec<ToolDef> {
         },
         ToolDef {
             name: ADD_PROJECT,
-            description: "Add an existing folder on this device or on any other of the person's online devices as a Zeron project, so create_chat can work in it (pass the returned `project.id`). The folder must be inside that device's home folder, and not the home itself; the person adds any other from Zeron. A folder that's already a project comes back as it is, with `created: false`. `ready: false` means the project hasn't reached this device yet: do what `note` says before using it. Zeron tells the person which chat added it, and they can undo it, so add only the folders the work needs. A delegated chat can't add projects.",
+            description: "Add an existing folder on this device or on any other of the person's online devices as a Rexcode project, so create_chat can work in it (pass the returned `project.id`). The folder must be inside that device's home folder, and not the home itself; the person adds any other from Rexcode. A folder that's already a project comes back as it is, with `created: false`. `ready: false` means the project hasn't reached this device yet: do what `note` says before using it. Rexcode tells the person which chat added it, and they can undo it, so add only the folders the work needs. A delegated chat can't add projects.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "path": { "type": "string", "description": "The folder's full path on that device, or `~/…` from its home folder there. If you don't know it, look it up with find_folders." },
                     "device": device_schema(),
-                    "name": { "type": "string", "description": "The project's name in Zeron. Omit to use the folder's: checkouts of one repository on several devices share their name, so this renames them all." }
+                    "name": { "type": "string", "description": "The project's name in Rexcode. Omit to use the folder's: checkouts of one repository on several devices share their name, so this renames them all." }
                 },
                 "required": ["path"]
             }),
@@ -91,7 +91,7 @@ impl Target {
         let lower = said.to_ascii_lowercase();
         if matches!(error, RpcError::UnknownMethod(_)) {
             return anyhow::anyhow!(
-                "{}'s Zeron is too old to {task}: update Zeron there and restart it",
+                "{}'s Rexcode is too old to {task}: update Rexcode there and restart it",
                 self.name
             );
         }
@@ -101,7 +101,7 @@ impl Target {
                 .any(|word| lower.contains(word));
         if away && !self.local {
             return anyhow::anyhow!(
-                "{} isn't available: it's off, asleep or not connected ({said}). Try again once it's online with Zeron open",
+                "{} isn't available: it's off, asleep or not connected ({said}). Try again once it's online with Rexcode open",
                 self.name
             );
         }
@@ -141,13 +141,13 @@ impl Tools {
 
     async fn project_device(&self, key: Option<&str>) -> anyhow::Result<Target> {
         let (devices, here) =
-            tokio::try_join!(self.zeron.devices(), self.zeron.local_device_id())?;
-        let id = self.zeron.resolve_device_id(key).await?;
+            tokio::try_join!(self.rexcode.devices(), self.rexcode.local_device_id())?;
+        let id = self.rexcode.resolve_device_id(key).await?;
         let device = devices.iter().find(|d| d.id == id);
         let name = device.map_or_else(|| "This device".to_owned(), |d| d.name.clone());
         anyhow::ensure!(
-            !zeron_proto::is_cloud_device(&id, device.map_or("", |d| &d.platform)),
-            "{name} is a Cloud machine: its projects come from GitHub repositories, not folders. Ask the person to add the repository from Zeron, or choose another device"
+            !rexcode_proto::is_cloud_device(&id, device.map_or("", |d| &d.platform)),
+            "{name} is a Cloud machine: its projects come from GitHub repositories, not folders. Ask the person to add the repository from Rexcode, or choose another device"
         );
         Ok(Target { local: id == here, id, name, devices })
     }
@@ -165,7 +165,7 @@ impl Tools {
         let mut wait = INDEX_FIRST_RETRY;
         let found = loop {
             let reply = self
-                .zeron
+                .rexcode
                 .call_rpc(methods::SEARCH_HOME_FOLDERS, params.clone())
                 .await
                 .map_err(|e| target.said(e, "find folders"))?;
@@ -177,7 +177,7 @@ impl Tools {
             tokio::time::sleep(wait).await;
             wait = (wait * 2).min(INDEX_LAST_RETRY);
         };
-        let spaces = self.zeron.spaces().await?;
+        let spaces = self.rexcode.spaces().await?;
         let project = |path: &str| {
             spaces
                 .iter()
@@ -204,11 +204,11 @@ impl Tools {
         if let Some(name) = args.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
             params["name"] = json!(name);
         }
-        if let Some(chat) = &self.zeron.origin().chat_id {
+        if let Some(chat) = &self.rexcode.origin().chat_id {
             params["createdByChatId"] = json!(chat);
         }
         let reply = self
-            .zeron
+            .rexcode
             .call_rpc(methods::ADD_PROJECT, params)
             .await
             .map_err(|e| target.said(e, "add projects for agents"))?;
@@ -232,7 +232,7 @@ impl Tools {
     async fn project_arrives(&self, id: &str) -> bool {
         let deadline = Instant::now() + SYNC_WAIT;
         loop {
-            if self.zeron.spaces().await.is_ok_and(|spaces| spaces.iter().any(|s| s.id == id)) {
+            if self.rexcode.spaces().await.is_ok_and(|spaces| spaces.iter().any(|s| s.id == id)) {
                 return true;
             }
             if Instant::now() + SYNC_POLL > deadline {
@@ -248,10 +248,10 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use futures::StreamExt;
-    use zeron_rpc::RpcReply;
+    use rexcode_rpc::RpcReply;
 
     use super::*;
-    use crate::zeron::{Origin, Zeron};
+    use crate::rexcode::{Origin, Rexcode};
 
     #[derive(Default)]
     struct Engine {
@@ -273,7 +273,7 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl zeron_rpc::RpcService for Engine {
+    impl rexcode_rpc::RpcService for Engine {
         async fn handle(&self, method: &str, params: Value) -> Result<RpcReply, RpcError> {
             let stream = |item: Value| RpcReply::Stream(futures::stream::iter(vec![item]).boxed());
             if matches!(method, methods::SEARCH_HOME_FOLDERS | methods::ADD_PROJECT) {
@@ -318,7 +318,7 @@ mod tests {
 
     fn tools(engine: &Arc<Engine>, chat: Option<&str>) -> Tools {
         let origin = Origin { chat_id: chat.map(str::to_owned), ..Default::default() };
-        Tools::new(Arc::new(Zeron::with_client(zeron_rpc::memory_client(engine.clone()), origin)))
+        Tools::new(Arc::new(Rexcode::with_client(rexcode_rpc::memory_client(engine.clone()), origin)))
     }
 
     #[tokio::test]
@@ -424,7 +424,7 @@ mod tests {
     #[tokio::test]
     async fn a_device_that_cant_answer_is_named_with_what_to_do() {
         for (error, said) in [
-            ((|| RpcError::UnknownMethod("AddProject".into())) as fn() -> RpcError, "Worker's Zeron is too old"),
+            ((|| RpcError::UnknownMethod("AddProject".into())) as fn() -> RpcError, "Worker's Rexcode is too old"),
             (|| RpcError::Failed("cannot reach device dev-remote (offline)".into()), "Worker isn't available"),
             (|| RpcError::Transport("no reply from device".into()), "Worker isn't available"),
             (|| RpcError::Failed("~/x is a file, not a folder".into()), "~/x is a file"),

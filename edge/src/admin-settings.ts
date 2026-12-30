@@ -47,7 +47,7 @@ export interface AdminSettings {
 export const DEFAULT_REVIEW_MODEL = "gpt-6.2-sol";
 
 export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
-  syncedRepos: ["zeronsh/zeron"],
+  syncedRepos: ["Crown-OS/rexcode"],
   autoSyncEnabled: true,
   defaultModel: DEFAULT_REVIEW_MODEL,
   defaultReasoningEffort: "high",
@@ -495,7 +495,7 @@ export const handleAdminSettingsApi = async (
     return json({
       chatgpt,
       github,
-      zeronBot:
+      rexcodeBot:
         filteredBotInfo ?? {
           configured: false,
           installations: [],
@@ -546,7 +546,7 @@ export const handleAdminSettingsApi = async (
       return json(
         {
           error: botInfo ? botInfo.error : "upstream",
-          message: botInfo ? botInfo.message : "Failed to load Zeron Bot installations"
+          message: botInfo ? botInfo.message : "Failed to load Rexcode Bot installations"
         },
         botInfo ? botInfo.status : 502
       );

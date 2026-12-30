@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex};
 
 use futures::future::BoxFuture;
 use loro::{ExportMode, LoroDoc, VersionVector};
-use zeron_sync::SyncError;
-use zeron_sync::chat_client::{ChatClient, ChatDocSink, CheckpointFetcher, RowImportOutcome};
+use rexcode_sync::SyncError;
+use rexcode_sync::chat_client::{ChatClient, ChatDocSink, CheckpointFetcher, RowImportOutcome};
 
 struct DocSink {
     doc: Mutex<LoroDoc>,

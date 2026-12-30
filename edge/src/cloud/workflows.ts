@@ -189,15 +189,15 @@ const ttlFor = (env: Env, provider: SandboxProvider) =>
   effectiveTtl(provider.capabilities, parseTtlSeconds(env.CLOUD_TTL_SECONDS));
 
 const sessionEnv = (p: ProvisionParams): SessionEnv => ({
-  ZERON_RUNNER_ENROLL: `${p.orgId}.${p.userId}.${p.deviceId}.${p.enrollCode}`,
-  ZERON_EDGE_URL: p.edgeUrl,
-  ZERON_DEVICE_NAME: "Cloud session",
-  ZERON_DEVICE_PLATFORM: "cloud",
-  ZERON_CLOUD_ACCOUNT: p.accountDeviceId,
-  ZERON_CLOUD_CHAT: p.chatId,
-  ZERON_CLOUD_REPO: p.project.cloneUrl,
-  ZERON_CLOUD_PATH: p.project.path,
-  ZERON_CLOUD_BRANCH: p.project.defaultBranch
+  REXCODE_RUNNER_ENROLL: `${p.orgId}.${p.userId}.${p.deviceId}.${p.enrollCode}`,
+  REXCODE_EDGE_URL: p.edgeUrl,
+  REXCODE_DEVICE_NAME: "Cloud session",
+  REXCODE_DEVICE_PLATFORM: "cloud",
+  REXCODE_CLOUD_ACCOUNT: p.accountDeviceId,
+  REXCODE_CLOUD_CHAT: p.chatId,
+  REXCODE_CLOUD_REPO: p.project.cloneUrl,
+  REXCODE_CLOUD_PATH: p.project.path,
+  REXCODE_CLOUD_BRANCH: p.project.defaultBranch
 });
 
 export class ProvisionWorkflow extends WorkflowEntrypoint<Env, ProvisionParams> {

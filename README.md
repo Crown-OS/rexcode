@@ -1,56 +1,36 @@
-# Zeron
+# Rexcode
 
-Control your coding agents (Claude Code, Codex, Cursor, OpenCode, Devin, Grok, Hermes, Pi, Oh My Pi, Antigravity, Muse Code, fx) locally by default, with optional multi-device sync.
+Control your coding agents (Claude Code, Codex, Cursor, OpenCode, Devin, Grok, Hermes, Pi, Oh My Pi, Antigravity, Muse Code, fx) from one native app. Sessions run and stay on your device, with no account needed.
 
-*English | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [Español](README.es.md)*
+> **Status:** early fork. There are no releases yet, so build from source. The other README languages are inherited translations and may be out of date.
 
-![Zeron desktop app](docs/media/readme/app-screenshot.jpg)
+## Layout
 
-## Desktop app
+| Path | Contents |
+| --- | --- |
+| `apps/zgx` | Desktop app (Rust and Luau, built on [zgx](https://github.com/zeronsh/zgx)) |
+| `apps/rexcode` | CLI and headless engine |
+| `apps/ios`, `apps/android` | Mobile apps |
+| `crates` | Engine, agent harnesses, sync, protocol and shared libraries |
+| `edge`, `apps/admin-web`, `apps/card-web` | Inherited cloud backend, not deployed. Kept as the protocol reference until it is replaced |
 
-Download the latest release for your platform from [GitHub Releases](https://github.com/zeronsh/zeron/releases/latest):
+## Build
 
-- **macOS** (Apple silicon, macOS 13+) — `zeron-<version>-macos-arm64.dmg`
-- **Windows** — `zeron-<version>-windows-x86_64-setup.exe`
-- **Linux** — `zeron-<version>-linux-<arch>.tar.gz`, then run its `install.sh`
-
-No account or network connection is needed; sessions stay on your device. The desktop app is built on [zgx](https://zgx.zeron.sh) (native Rust with a hot-reloading Luau UI supporting plugins, templates, and themes) and updates itself.
-
-## Headless (CLI)
-
-For servers and other machines without a display, such as a VPS that keeps agents running after you close your laptop. Linux only:
+You need a stable Rust toolchain. On Linux the desktop app also needs GTK 3 and WebKitGTK 4.1.
 
 ```bash
-curl -fsSL https://zeron.sh/install.sh | sh
-zeron status
+cargo build --workspace                          # CLI, engine and libraries
+cargo build --manifest-path apps/zgx/Cargo.toml  # desktop app
 ```
 
-The installer starts the engine as a background service that survives reboots.
+Rexcode keeps its data in `~/.rexcode` and its engine listens on port 28654, so it can sit next to a Zeron install.
 
-```bash
-zeron status      # local/synced mode and engine status
-zeron update      # update to the latest release
-zeron daemon start|stop|restart|status
-```
+## Multi-device access
 
-## Multi-device sync (optional)
+Cloud sign-in, sync, hosted model lists and automatic updates are inactive: their addresses point at `rexcode.invalid`, a reserved name that never resolves. Direct connections over Tailscale and the local network are planned as the replacement.
 
-Sign in to start an agent on one device and follow or drive it from another:
+## Origin and license
 
-```bash
-zeron daemon stop
-zeron login        # or: zeron logout to return to local-only
-zeron daemon start
-```
+Rexcode is based on [Zeron](https://github.com/zeronsh/zeron) at commit `77a11ca`, used under the [MIT License](LICENSE). See [CONTRIBUTORS.md](CONTRIBUTORS.md) for the original contributors and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party code. The earlier CrownUI implementation is on the `crown-ui` branch.
 
-Devices signed in to the same account can read and write each other's workspace files, so only sign in devices you trust. Existing local sessions are never uploaded.
-
-## Sponsors
-
-Thank you to [The Context Company](https://www.thecontextcompany.com/) for sponsoring Zeron. You can help fund Zeron's development too by [becoming a sponsor on GitHub](https://github.com/sponsors/zeronsh).
-
----
-
-Developing or curious how it works? [Ask DeepWiki](https://deepwiki.com/zeronsh/zeron), read [ARCHITECTURE.md](ARCHITECTURE.md), or see [CONTRIBUTORS.md](CONTRIBUTORS.md) and [apps/zgx/README.md](apps/zgx/README.md).
-
-Licensed under the [MIT License](LICENSE).
+Read [ARCHITECTURE.md](ARCHITECTURE.md) and [apps/zgx/README.md](apps/zgx/README.md) for how it works.

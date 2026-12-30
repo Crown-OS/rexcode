@@ -5,7 +5,7 @@ use std::time::Duration;
 use futures::{StreamExt, stream};
 use sha2::{Digest, Sha256};
 
-use zeron_proto::{
+use rexcode_proto::{
     DriveEntry, FileSearchMatch, FolderEntry, FolderListing, GitHistoryCommit,
     GitHistoryComparison, GitHistoryPage, GitHistoryRef, GitHistoryRefKind, HomeFolderMatch,
     HomeFolderSearchResult, Repo, RepoRef, Worktree,
@@ -34,7 +34,7 @@ const ADJECTIVES: &[&str] = &[
     "sharp", "gentle", "vivid", "amber", "cobalt",
 ];
 const NOUNS: &[&str] = &[
-    "otter", "harbor", "falcon", "cedar", "meadow", "zeron", "delta", "ember", "lynx", "maple",
+    "otter", "harbor", "falcon", "cedar", "meadow", "rexcode", "delta", "ember", "lynx", "maple",
     "onyx", "quartz", "raven", "summit", "willow", "aspen",
 ];
 
@@ -73,7 +73,7 @@ pub(crate) fn expand_home(cwd: &str) -> Result<String, &'static str> {
 }
 
 pub(crate) fn resolve_chat_cwd(cwd: &str, scratch_root: &Path) -> Result<String, String> {
-    if !zeron_proto::projectless::is_scratch_cwd(cwd) {
+    if !rexcode_proto::projectless::is_scratch_cwd(cwd) {
         return expand_home(cwd).map_err(str::to_string);
     }
     let name = cwd.trim().rsplit('/').next().unwrap_or_default();
@@ -143,8 +143,8 @@ impl Repos {
         Self::with_worktree_preferences(
             data_dir,
             device_id,
-            home_dir().join(".zeron").join("worktrees"),
-            std::env::var_os("ZERON_WORKTREES_DIR")
+            home_dir().join(".rexcode").join("worktrees"),
+            std::env::var_os("REXCODE_WORKTREES_DIR")
                 .filter(|s| !s.is_empty())
                 .map(PathBuf::from),
         )
@@ -182,14 +182,14 @@ impl Repos {
         }
     }
 
-    pub fn worktree_settings(&self) -> zeron_proto::WorktreeSettingsStatus {
+    pub fn worktree_settings(&self) -> rexcode_proto::WorktreeSettingsStatus {
         self.inner.worktrees.status()
     }
 
     pub async fn set_worktree_settings(
         &self,
-        settings: zeron_proto::WorktreeSettings,
-    ) -> Result<zeron_proto::WorktreeSettingsStatus, EngineError> {
+        settings: rexcode_proto::WorktreeSettings,
+    ) -> Result<rexcode_proto::WorktreeSettingsStatus, EngineError> {
         self.inner.worktrees.set(settings).await
     }
 
@@ -1274,7 +1274,7 @@ impl Repos {
                 ADJECTIVES[(seed % ADJECTIVES.len() as u64) as usize],
                 NOUNS[((seed / 31) % NOUNS.len() as u64) as usize]
             );
-            if !base.join(&candidate).exists() && !existing.contains(&format!("zeron/{candidate}"))
+            if !base.join(&candidate).exists() && !existing.contains(&format!("rexcode/{candidate}"))
             {
                 name = Some(candidate);
                 break;
@@ -1286,7 +1286,7 @@ impl Repos {
         #[cfg(windows)]
         validate_windows_worktree_path(&path.to_string_lossy())?;
         std::fs::create_dir_all(&base)?;
-        let branch_name = format!("zeron/{name}");
+        let branch_name = format!("rexcode/{name}");
         #[cfg(windows)]
         self.add_worktree_in_two_steps(repo_path, &path, &branch_name, branch)
             .await?;
@@ -1421,7 +1421,7 @@ impl Repos {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        if current != expected_branch || expected_branch != format!("zeron/{folder}") {
+        if current != expected_branch || expected_branch != format!("rexcode/{folder}") {
             return Ok(current);
         }
         let preferred = worktree_branch_from_title(title);
@@ -1476,7 +1476,7 @@ impl Repos {
             }
         }
         let _ = self.git(&["worktree", "prune"], Some(repo_path)).await;
-        if branch.starts_with("zeron/") {
+        if branch.starts_with("rexcode/") {
             let _ = self.git(&["branch", "-D", &branch], Some(repo_path)).await;
         }
         Ok(())
@@ -1587,7 +1587,7 @@ async fn disposable_worker<T: Send + 'static>(
 fn list_folders_blocking(target: &Path) -> Result<FolderListing, EngineError> {
     let read = std::fs::read_dir(target).map_err(|e| match e.kind() {
         std::io::ErrorKind::PermissionDenied => {
-            EngineError::Other("Zeron doesn't have access to this folder on the device.".into())
+            EngineError::Other("Rexcode doesn't have access to this folder on the device.".into())
         }
         _ => EngineError::Other(format!("could not read that folder: {e}")),
     })?;
@@ -2156,7 +2156,7 @@ pub fn worktree_branch_from_title(title: &str) -> String {
     }
     slug.truncate(48);
     let slug = slug.trim_matches('-');
-    format!("zeron/{}", if slug.is_empty() { "update" } else { slug })
+    format!("rexcode/{}", if slug.is_empty() { "update" } else { slug })
 }
 
 fn bounded_field(value: &str, max_chars: usize) -> String {
@@ -2420,7 +2420,7 @@ mod tests {
                 .await
                 .unwrap()
                 .iter()
-                .all(|b| !b.starts_with("zeron/"))
+                .all(|b| !b.starts_with("rexcode/"))
         );
 
         let sibling =
@@ -2483,7 +2483,7 @@ mod tests {
         let (tmp, repos, repo) = two_step_fixture(0).await;
         let path = tmp.path().join("new checkout");
         repos
-            .add_worktree_in_two_steps(&repo, &path, "zeron/test", "main")
+            .add_worktree_in_two_steps(&repo, &path, "rexcode/test", "main")
             .await
             .unwrap();
         let head = repos
@@ -2526,7 +2526,7 @@ mod tests {
             .unwrap();
         let path = tmp.path().join("failed checkout");
         let error = repos
-            .add_worktree_in_two_steps(&repo, &path, "zeron/failed", "main")
+            .add_worktree_in_two_steps(&repo, &path, "rexcode/failed", "main")
             .await
             .unwrap_err();
         assert!(error.to_string().contains("smudge"), "{error}");
@@ -2550,7 +2550,7 @@ mod tests {
         let path = tmp.path().join("hook failure");
         assert!(
             repos
-                .add_worktree_in_two_steps(&repo, &path, "zeron/hook-failure", "main")
+                .add_worktree_in_two_steps(&repo, &path, "rexcode/hook-failure", "main")
                 .await
                 .is_err()
         );

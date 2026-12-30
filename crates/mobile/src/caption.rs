@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 use std::time::Instant;
-use zeron_veil::CaptionVeil;
+use rexcode_veil::CaptionVeil;
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CaptionSpan {

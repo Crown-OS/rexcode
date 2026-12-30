@@ -1,4 +1,4 @@
-use zeron_harness::{CursorHarness, Harness};
+use rexcode_harness::{CursorHarness, Harness};
 
 #[tokio::main]
 async fn main() {

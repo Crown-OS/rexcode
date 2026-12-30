@@ -26,7 +26,7 @@ export type Slots = { dark: Palette?, light: Palette? }
 
 export type Fix = { role: string, from: string, to: string, min: number }
 
-local OWN = { ["zeron-dark"] = true, ["zeron-light"] = true }
+local OWN = { ["rexcode-dark"] = true, ["rexcode-light"] = true }
 
 local library: State<any>? = nil
 function M.library(): State<any>
@@ -218,7 +218,7 @@ function M.tokens(p: Palette): ({ [string]: any }?, { Fix })
 
 	local tint = a(bg, pick(0.8, 0.72))
 	local out: { [string]: any } = {
-		["zeron.window"] = bg,
+		["rexcode.window"] = bg,
 		background = tint,
 		["glass.tint"] = tint,
 		["popover.bg"] = pick(M.mix(raised, card, 0.25), card),
@@ -236,111 +236,111 @@ function M.tokens(p: Palette): ({ [string]: any }?, { Fix })
 		hover = a(text, 0.05),
 		pressed = a(text, pick(0.09, 0.08)),
 		["selection.item"] = a(text, pick(0.1, 0.07)),
-		["zeron.edge"] = a(text, pick(0.05, 0.18)),
-		["zeron.well.edge"] = a(text, pick(0.09, 0.07)),
+		["rexcode.edge"] = a(text, pick(0.05, 0.18)),
+		["rexcode.well.edge"] = a(text, pick(0.09, 0.07)),
 		accent = fill.accent,
 		["accent.hover"] = M.mix(fill.accent, pick(WHITE, BLACK), pick(0.12, 0.1)),
 		["accent.text"] = M.on(fill.accent),
-		["zeron.accent.active"] = M.mix(fill.accent, BLACK, 0.15),
-		["zeron.accents.default"] = fill.accent,
+		["rexcode.accent.active"] = M.mix(fill.accent, BLACK, 0.15),
+		["rexcode.accents.default"] = fill.accent,
 		selection = pick("alpha({accent}, 0.35)", "alpha({accent}, 0.24)"),
 		["focus.ring"] = "alpha({accent}, 0.6)",
 		danger = fill.danger,
 		warning = fill.warning,
 		success = fill.success,
 		info = fill.info,
-		["zeron.selected.bg"] = pick(a(text, 0.11), a(card, 0.92)),
-		["zeron.selected.ring"] = a(text, pick(0.08, 0.2)),
-		["zeron.selected.flat.bg"] = a(text, pick(0.14, 0.07)),
-		["zeron.segmented.thumb"] = pick(a(text, 0.14), a(card, 0.55)),
-		["zeron.menu.tint"] = a(shell, pick(0.65, 0.45)),
-		["zeron.menu.solid"] = menu,
-		["zeron.menu.selected"] = a(text, pick(0.09, 0.06)),
-		["zeron.composer.tint"] = pick(a(shell, 0.35), a(card, 0.55)),
-		["zeron.composer.solid"] = pick(M.mix(card, raised, 0.18), card),
-		["zeron.composer.edge"] = a(text, pick(0.09, 0.12)),
-		["zeron.island.tint"] = a(menu, pick(0.75, 0.45)),
-		["zeron.panel.tint"] = a(bg, 0.4),
-		["zeron.field.glass"] = pick(a(text, 0.06), a(card, 0.35)),
-		["zeron.field.glass_hover"] = pick(a(text, 0.1), a(card, 0.8)),
-		["zeron.sidebar.tint"] = a(text, 0.05),
-		["zeron.tab.selected"] = a(text, 0.1),
-		["zeron.tab.hover"] = a(text, 0.06),
-		["zeron.settings.tint"] = a(text, 0.045),
-		["zeron.settings.note"] = a(text, 0.035),
-		["zeron.settings.comment"] = a(text, 0.05),
-		["zeron.bar.ink"] = muted,
-		["zeron.bar.hover"] = a(text, pick(0.11, 0.06)),
-		["zeron.bar.pressed"] = a(text, pick(0.16, 0.1)),
+		["rexcode.selected.bg"] = pick(a(text, 0.11), a(card, 0.92)),
+		["rexcode.selected.ring"] = a(text, pick(0.08, 0.2)),
+		["rexcode.selected.flat.bg"] = a(text, pick(0.14, 0.07)),
+		["rexcode.segmented.thumb"] = pick(a(text, 0.14), a(card, 0.55)),
+		["rexcode.menu.tint"] = a(shell, pick(0.65, 0.45)),
+		["rexcode.menu.solid"] = menu,
+		["rexcode.menu.selected"] = a(text, pick(0.09, 0.06)),
+		["rexcode.composer.tint"] = pick(a(shell, 0.35), a(card, 0.55)),
+		["rexcode.composer.solid"] = pick(M.mix(card, raised, 0.18), card),
+		["rexcode.composer.edge"] = a(text, pick(0.09, 0.12)),
+		["rexcode.island.tint"] = a(menu, pick(0.75, 0.45)),
+		["rexcode.panel.tint"] = a(bg, 0.4),
+		["rexcode.field.glass"] = pick(a(text, 0.06), a(card, 0.35)),
+		["rexcode.field.glass_hover"] = pick(a(text, 0.1), a(card, 0.8)),
+		["rexcode.sidebar.tint"] = a(text, 0.05),
+		["rexcode.tab.selected"] = a(text, 0.1),
+		["rexcode.tab.hover"] = a(text, 0.06),
+		["rexcode.settings.tint"] = a(text, 0.045),
+		["rexcode.settings.note"] = a(text, 0.035),
+		["rexcode.settings.comment"] = a(text, 0.05),
+		["rexcode.bar.ink"] = muted,
+		["rexcode.bar.hover"] = a(text, pick(0.11, 0.06)),
+		["rexcode.bar.pressed"] = a(text, pick(0.16, 0.1)),
 		["caption.pressed"] = a(text, pick(0.08, 0.04)),
-		["zeron.primary.bg"] = text,
-		["zeron.primary.hover"] = M.mix(text, pick(WHITE, BLACK), 0.15),
-		["zeron.primary.active"] = M.mix(text, pick(BLACK, WHITE), 0.12),
-		["zeron.primary.text"] = bg,
-		["zeron.secondary.bg"] = a(text, pick(0.08, 0.05)),
-		["zeron.secondary.hover"] = a(text, pick(0.12, 0.08)),
-		["zeron.secondary.active"] = a(text, pick(0.16, 0.11)),
-		["zeron.destructive.bg"] = fill.danger,
-		["zeron.destructive.hover"] = M.mix(fill.danger, pick(WHITE, BLACK), 0.1),
-		["zeron.destructive.active"] = M.mix(fill.danger, BLACK, 0.15),
-		["zeron.destructive.text"] = M.on(fill.danger),
-		["zeron.switch.track"] = a(text, pick(0.14, 0.09)),
-		["zeron.field.edge"] = a(text, pick(0.08, 0.12)),
-		["zeron.field.edge_hover"] = a(text, pick(0.15, 0.22)),
-		["zeron.check.edge"] = a(text, 0.22),
-		["zeron.lightbox.scrim"] = pick(a(M.mix(shell, BLACK, 0.4), 0.88), a(bg, 0.92)),
-		["zeron.diff.added"] = ink.success,
-		["zeron.diff.removed"] = ink.danger,
-		["zeron.git.modified"] = ink.warning,
-		["zeron.git.added"] = ink.success,
-		["zeron.git.untracked"] = ink.success,
-		["zeron.git.renamed"] = ink.accent,
-		["zeron.git.deleted"] = ink.danger,
-		["zeron.git.conflict"] = ink.danger,
-		["zeron.pr.open"] = ink.success,
-		["zeron.pr.merged"] = ink.accent,
-		["zeron.pr.closed"] = ink.danger,
-		["zeron.pr.draft"] = faint,
-		["zeron.review.approved"] = ink.success,
-		["zeron.review.changes"] = ink.danger,
-		["zeron.review.pending"] = ink.warning,
-		["zeron.checks.passing"] = ink.success,
-		["zeron.checks.failing"] = ink.danger,
-		["zeron.checks.running"] = ink.warning,
-		["zeron.syntax.text"] = text,
-		["zeron.syntax.quote"] = muted,
-		["zeron.syntax.meta"] = muted,
-		["zeron.syntax.inserted"] = ink.success,
-		["zeron.syntax.deleted"] = ink.danger,
+		["rexcode.primary.bg"] = text,
+		["rexcode.primary.hover"] = M.mix(text, pick(WHITE, BLACK), 0.15),
+		["rexcode.primary.active"] = M.mix(text, pick(BLACK, WHITE), 0.12),
+		["rexcode.primary.text"] = bg,
+		["rexcode.secondary.bg"] = a(text, pick(0.08, 0.05)),
+		["rexcode.secondary.hover"] = a(text, pick(0.12, 0.08)),
+		["rexcode.secondary.active"] = a(text, pick(0.16, 0.11)),
+		["rexcode.destructive.bg"] = fill.danger,
+		["rexcode.destructive.hover"] = M.mix(fill.danger, pick(WHITE, BLACK), 0.1),
+		["rexcode.destructive.active"] = M.mix(fill.danger, BLACK, 0.15),
+		["rexcode.destructive.text"] = M.on(fill.danger),
+		["rexcode.switch.track"] = a(text, pick(0.14, 0.09)),
+		["rexcode.field.edge"] = a(text, pick(0.08, 0.12)),
+		["rexcode.field.edge_hover"] = a(text, pick(0.15, 0.22)),
+		["rexcode.check.edge"] = a(text, 0.22),
+		["rexcode.lightbox.scrim"] = pick(a(M.mix(shell, BLACK, 0.4), 0.88), a(bg, 0.92)),
+		["rexcode.diff.added"] = ink.success,
+		["rexcode.diff.removed"] = ink.danger,
+		["rexcode.git.modified"] = ink.warning,
+		["rexcode.git.added"] = ink.success,
+		["rexcode.git.untracked"] = ink.success,
+		["rexcode.git.renamed"] = ink.accent,
+		["rexcode.git.deleted"] = ink.danger,
+		["rexcode.git.conflict"] = ink.danger,
+		["rexcode.pr.open"] = ink.success,
+		["rexcode.pr.merged"] = ink.accent,
+		["rexcode.pr.closed"] = ink.danger,
+		["rexcode.pr.draft"] = faint,
+		["rexcode.review.approved"] = ink.success,
+		["rexcode.review.changes"] = ink.danger,
+		["rexcode.review.pending"] = ink.warning,
+		["rexcode.checks.passing"] = ink.success,
+		["rexcode.checks.failing"] = ink.danger,
+		["rexcode.checks.running"] = ink.warning,
+		["rexcode.syntax.text"] = text,
+		["rexcode.syntax.quote"] = muted,
+		["rexcode.syntax.meta"] = muted,
+		["rexcode.syntax.inserted"] = ink.success,
+		["rexcode.syntax.deleted"] = ink.danger,
 	}
 	if not dark then
-		out["zeron.field.bg"] = a(card, 0.6)
-		out["zeron.field.hover"] = a(card, 0.8)
-		out["zeron.check.bg"] = a(card, 0.8)
+		out["rexcode.field.bg"] = a(card, 0.6)
+		out["rexcode.field.hover"] = a(card, 0.8)
+		out["rexcode.check.bg"] = a(card, 0.8)
 	end
 	for tone, c in fill do
-		out[`zeron.tone.{tone}.ink`] = ink[tone]
-		out[`zeron.tone.{tone}.wash`] = a(c, pick(0.14, 0.1))
-		out[`zeron.tone.{tone}.edge`] = a(c, pick(0.3, 0.26))
+		out[`rexcode.tone.{tone}.ink`] = ink[tone]
+		out[`rexcode.tone.{tone}.wash`] = a(c, pick(0.14, 0.1))
+		out[`rexcode.tone.{tone}.edge`] = a(c, pick(0.3, 0.26))
 	end
 	for state, tone in STATUS do
-		out[`zeron.status.{state}`] = ink[tone]
-		out[`zeron.status.dot.{state}`] = ink[tone]
+		out[`rexcode.status.{state}`] = ink[tone]
+		out[`rexcode.status.dot.{state}`] = ink[tone]
 	end
 	for i, names in SYNTAX do
 		local color = p.syntax[i]
 		if color and #names > 0 then
 			local min = if QUIET[i] then 3 else 4.5
-			local legible = ensure(`zeron.syntax.{names[1]}`, color, code, min)
+			local legible = ensure(`rexcode.syntax.{names[1]}`, color, code, min)
 			for _, name in names do
-				out[`zeron.syntax.{name}`] = legible
+				out[`rexcode.syntax.{name}`] = legible
 			end
 		end
 	end
 	for name, i in SERIES do
 		local color = ansi[if dark then i + 8 else i]
 		if color then
-			out[`zeron.visual.series.{name}`] = ensure(`zeron.visual.series.{name}`, color, { bg }, 3)
+			out[`rexcode.visual.series.{name}`] = ensure(`rexcode.visual.series.{name}`, color, { bg }, 3)
 		end
 	end
 	terminal(out, p, dark, surfaces, card, text, fill.accent, ensure)
@@ -430,7 +430,7 @@ function M.wear(slots: Slots?, extra: { [string]: any }?): { dark: string, light
 	for _, kind: any in { "dark", "light" } do
 		local p = if slots then (slots :: any)[kind] :: Palette? else nil
 		if slots and p == nil then
-			p = M.find(`zeron-{kind}`)
+			p = M.find(`rexcode-{kind}`)
 		end
 		local said = `{signature(p)}|{signature(extra)}`
 		if worn[kind] ~= said then
@@ -444,7 +444,7 @@ function M.wear(slots: Slots?, extra: { [string]: any }?): { dark: string, light
 			local spec = {
 				name = (M.scheme :: any)[kind],
 				type = kind,
-				extends = `zeron-{kind}`,
+				extends = `rexcode-{kind}`,
 				tokens = tokens,
 			}
 			if extra then

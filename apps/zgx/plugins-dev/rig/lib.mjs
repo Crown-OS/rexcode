@@ -8,19 +8,19 @@ export const RIG_DIR = dirname(fileURLToPath(import.meta.url));
 export const REPO = resolve(RIG_DIR, "../../../..");
 
 export const STATE =
-  process.env.ZERON_RIG_STATE || join(tmpdir(), "zeron-rig");
+  process.env.REXCODE_RIG_STATE || join(tmpdir(), "rexcode-rig");
 
-export const BIN = process.env.ZERON_RIG_BIN || join(REPO, "target/debug/zeron-engine");
+export const BIN = process.env.REXCODE_RIG_BIN || join(REPO, "target/debug/rexcode-engine");
 
 export const STAGING = {
-  edge: "https://staging.zeron.sh",
+  edge: "https://staging.rexcode.invalid",
   client: "client_01KWD0E9SYPV2WE4QN9TP9DP0W",
-  callbackPort: 27642,
+  callbackPort: 28642,
 };
 
 export const USERS = {
-  u1: { email: "zeron-plugin-rig-u1@example.net", first: "Rig", last: "One", org: "Plugin Rig U1" },
-  u2: { email: "zeron-plugin-rig-u2@example.net", first: "Rig", last: "Two", org: "Plugin Rig U2" },
+  u1: { email: "rexcode-plugin-rig-u1@example.net", first: "Rig", last: "One", org: "Plugin Rig U1" },
+  u2: { email: "rexcode-plugin-rig-u2@example.net", first: "Rig", last: "Two", org: "Plugin Rig U2" },
 };
 
 export const ENGINES = [
@@ -30,7 +30,7 @@ export const ENGINES = [
 ].map((e) => {
   const root = join(STATE, e.name.toLowerCase());
   let port = e.port;
-  const override = Number(process.env[`ZERON_RIG_PORT_${e.name}`]);
+  const override = Number(process.env[`REXCODE_RIG_PORT_${e.name}`]);
   if (override) port = override;
   else {
     try {
@@ -40,8 +40,8 @@ export const ENGINES = [
   return { ...e, port, root, data: join(root, "data"), home: join(root, "home"), pidFile: join(root, "engine.pid") };
 });
 
-const PRODUCTION_PORT = 27654;
-const PRODUCTION_DATA = [join(homedir(), ".comet-native"), join(homedir(), ".zeron")];
+const PRODUCTION_PORT = 28654;
+const PRODUCTION_DATA = [join(homedir(), ".comet-native"), join(homedir(), ".rexcode")];
 
 export function guard(port, data) {
   if (Number(port) === PRODUCTION_PORT) throw new Error(`port ${PRODUCTION_PORT} is the production engine's`);
@@ -98,7 +98,7 @@ export function commandOf(pid) {
 export function ourPid(engine) {
   const pid = readPid(engine);
   if (!pid || !alive(pid)) return null;
-  return commandOf(pid).includes("zeron-engine") ? pid : null;
+  return commandOf(pid).includes("rexcode-engine") ? pid : null;
 }
 
 export function listeners(port) {

@@ -1,0 +1,51 @@
+[package]
+name = "rexcode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "rexcode_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rexcode"
+path = "src/main.rs"
+
+[[bin]]
+name = "rexcode-engine"
+path = "src/bin/rexcode-engine.rs"
+
+[dependencies]
+rexcode-engine.workspace = true
+rexcode-rpc.workspace = true
+rexcode-proto.workspace = true
+rexcode-update.workspace = true
+rexcode-cli.workspace = true
+rexcode-mcp.workspace = true
+rexcode-notify.workspace = true
+rexcode-sync.workspace = true
+tokio.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+open = "5"
+reqwest.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+mimalloc.workspace = true
+libmimalloc-sys = { version = "0.1.49", features = ["extended"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[build-dependencies]
+embed-resource = "3.0.11"

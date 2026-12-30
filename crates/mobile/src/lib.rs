@@ -1,4 +1,4 @@
-uniffi::setup_scaffolding!("zeron_core");
+uniffi::setup_scaffolding!("rexcode_core");
 
 mod client_ffi;
 pub mod layout;

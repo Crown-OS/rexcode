@@ -24,9 +24,9 @@ end
 
 templates.now:set({
 	state = "ready",
-	active = "zeron",
+	active = "rexcode",
 	list = {
-		{ id = "zeron", name = "Zeron", builtin = true, active = true, status = "ok" },
+		{ id = "rexcode", name = "Rexcode", builtin = true, active = true, status = "ok" },
 		{ id = "ledger", name = "Ledger", author = "you", builtin = false, active = false, status = "ok" },
 	},
 } :: any)
@@ -135,8 +135,8 @@ ui.command { id = "appearance", title = "Open Appearance", run = function()
 end }
 ui.command { id = "read", title = "Read what's worn", run = function()
 	local slots = palettes.slots(data.LEDGER_FILE :: any)
-	worn:set(`{ui.theme.current:peek()} {ui.theme.get("zeron.window")}`)
-	slots_said:set(`{if slots.light then slots.light.id else "zeron"} {if slots.dark then slots.dark.id or "ledger" else "zeron"}`)
+	worn:set(`{ui.theme.current:peek()} {ui.theme.get("rexcode.window")}`)
+	slots_said:set(`{if slots.light then slots.light.id else "rexcode"} {if slots.dark then slots.dark.id or "ledger" else "rexcode"}`)
 end }
 
 local shape_said = ui.state("shape", "")
@@ -156,7 +156,7 @@ ui.command { id = "read_shape", title = "Read the template's values", run = func
 	local same = function(a: string, b: string): string
 		return tostring(ui.theme.get(a) == ui.theme.get(b))
 	end
-	shape_said:set(`{ui.theme.get("zeron.menu.blur")} {ui.theme.get("font.size.xl")} {ui.theme.get("zeron.window")} {same("zeron.dropdown.chip.ink", "text.tertiary")}{same("zeron.dropdown.chip.ink_hover", "text.secondary")}{same("zeron.dropdown.chip.detail", "text.disabled")}`)
+	shape_said:set(`{ui.theme.get("rexcode.menu.blur")} {ui.theme.get("font.size.xl")} {ui.theme.get("rexcode.window")} {same("rexcode.dropdown.chip.ink", "text.tertiary")}{same("rexcode.dropdown.chip.ink_hover", "text.secondary")}{same("rexcode.dropdown.chip.detail", "text.disabled")}`)
 end }
 
 publish()
@@ -164,7 +164,7 @@ publish()
 return ui.scroll {
 	w_full = true,
 	h_full = true,
-	bg = "$zeron.window",
+	bg = "$rexcode.window",
 	ui.column {
 		w_full = true,
 		p = "$space.6",

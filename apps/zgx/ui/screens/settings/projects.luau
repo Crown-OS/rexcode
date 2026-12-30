@@ -396,7 +396,7 @@ local function project_row(_p: Row, _i: number, p: State<Row>): Node
 			rounded = "$radius.md",
 			hover = { opacity = 0.85 },
 			active = { opacity = 0.7 },
-			focus = { outline = "$zeron.focus.width", outline_color = "$zeron.focus.ring", outline_offset = 2 },
+			focus = { outline = "$rexcode.focus.width", outline_color = "$rexcode.focus.ring", outline_offset = 2 },
 			on_click = edit,
 			face(),
 		}

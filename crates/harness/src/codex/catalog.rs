@@ -1,4 +1,4 @@
-use zeron_proto::{Model, ModelOption, ModelOptionChoice, ReasoningLevel, SandboxLevel};
+use rexcode_proto::{Model, ModelOption, ModelOptionChoice, ReasoningLevel, SandboxLevel};
 
 pub(crate) const REASONING_LEVELS: &[ReasoningLevel] = &[
     ReasoningLevel::Minimal,

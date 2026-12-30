@@ -1,4 +1,4 @@
--- The main window, after setup: Zeron's shell.
+-- The main window, after setup: Rexcode's shell.
 
 local ds = require("@ds")
 local material = require("@ds/material")
@@ -169,7 +169,7 @@ return function(): Node
 		return (panel.open_url :: any)(session, url, route.project:peek(), page) == true
 	end
 	Links.in_app = function(): boolean
-		return prefs.open_links:peek() == "zeron"
+		return prefs.open_links:peek() == "rexcode"
 	end
 	Links.panel_ready = function(): boolean
 		return route.session:peek() ~= nil or route.page:peek() ~= nil
@@ -178,7 +178,7 @@ return function(): Node
 		if plugin_links.take(route.session:peek(), url) then
 			return true
 		end
-		if prefs.open_links:peek() ~= "zeron" then
+		if prefs.open_links:peek() ~= "rexcode" then
 			return false
 		end
 		return (Links.panel :: (string) -> boolean)(url)
@@ -413,7 +413,7 @@ return function(): Node
 				(panel.focus_moved :: any)()
 			end
 		end,
-		bg = ui.tween(frosted, { from = "$zeron.window", to = "$background", duration = 320, ease = "outQuad" }),
+		bg = ui.tween(frosted, { from = "$rexcode.window", to = "$background", duration = 320, ease = "outQuad" }),
 		ui.column {
 			id = "shell-chats",
 			w_full = true,

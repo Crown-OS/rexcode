@@ -425,7 +425,7 @@ export const createAdminReviewFake = () => {
         },
         {
           id: 5003,
-          full_name: "zeronsh/zeron",
+          full_name: "Crown-OS/rexcode",
           private: true,
           default_branch: "main",
           owner: { login: "zeronsh" },
@@ -501,13 +501,13 @@ export const createAdminReviewFake = () => {
       ]);
     }
 
-    if (request.method === "GET" && p === "/repos/zeronsh/zeron/pulls") {
+    if (request.method === "GET" && p === "/repos/Crown-OS/rexcode/pulls") {
       const state = url.searchParams.get("state") ?? "open";
       const list = state === "open" ? [samplePr42] : [samplePr42, samplePr41];
       return json(list);
     }
 
-    if (request.method === "GET" && p === "/repos/zeronsh/zeron/pulls/42") {
+    if (request.method === "GET" && p === "/repos/Crown-OS/rexcode/pulls/42") {
       if (pr42FailNextGet) {
         pr42FailNextGet = false;
         return json({ message: "Simulated transient GitHub 502" }, 502);
@@ -527,11 +527,11 @@ export const createAdminReviewFake = () => {
       return json(samplePr42);
     }
 
-    if (request.method === "GET" && p === "/repos/zeronsh/zeron/pulls/41") {
+    if (request.method === "GET" && p === "/repos/Crown-OS/rexcode/pulls/41") {
       return json(samplePr41);
     }
 
-    if (request.method === "GET" && p === "/repos/zeronsh/zeron/pulls/42/files") {
+    if (request.method === "GET" && p === "/repos/Crown-OS/rexcode/pulls/42/files") {
       const pageNum = Number(url.searchParams.get("page") ?? "1");
       if (pr42FailPage2) {
         if (pageNum === 1) {
@@ -554,7 +554,7 @@ export const createAdminReviewFake = () => {
       return json(sampleFiles42);
     }
 
-    if (request.method === "GET" && p === "/repos/zeronsh/zeron/pulls/42/commits") {
+    if (request.method === "GET" && p === "/repos/Crown-OS/rexcode/pulls/42/commits") {
       return json([
         { sha: samplePr42.head.sha, commit: { message: "Tighten OAuth token check and add audit table" } }
       ]);
@@ -569,13 +569,13 @@ export const createAdminReviewFake = () => {
       });
     }
 
-    if (request.method === "GET" && p === "/repos/zeronsh/zeron/pulls/76") {
+    if (request.method === "GET" && p === "/repos/Crown-OS/rexcode/pulls/76") {
       return json(samplePr76);
     }
-    if (request.method === "GET" && p === "/repos/zeronsh/zeron/pulls/76/files") {
+    if (request.method === "GET" && p === "/repos/Crown-OS/rexcode/pulls/76/files") {
       return json(sampleFiles76);
     }
-    if (request.method === "GET" && p === "/repos/zeronsh/zeron/pulls/76/commits") {
+    if (request.method === "GET" && p === "/repos/Crown-OS/rexcode/pulls/76/commits") {
       return json([{ sha: samplePr76.head.sha, commit: { message: samplePr76.title } }]);
     }
     if (request.method === "GET" && p === `/repos/zeronsh/zeron/commits/${samplePr76.head.sha}`) {
@@ -587,13 +587,13 @@ export const createAdminReviewFake = () => {
       });
     }
 
-    if (request.method === "GET" && p === "/repos/zeronsh/zeron/pulls/74") {
+    if (request.method === "GET" && p === "/repos/Crown-OS/rexcode/pulls/74") {
       return json(getSamplePr74().pr);
     }
-    if (request.method === "GET" && p === "/repos/zeronsh/zeron/pulls/74/files") {
+    if (request.method === "GET" && p === "/repos/Crown-OS/rexcode/pulls/74/files") {
       return json(getSamplePr74().files);
     }
-    if (request.method === "GET" && p === "/repos/zeronsh/zeron/pulls/74/commits") {
+    if (request.method === "GET" && p === "/repos/Crown-OS/rexcode/pulls/74/commits") {
       const s = getSamplePr74();
       return json(s.commits.map((c) => ({ sha: c.sha, commit: { message: c.subject } })));
     }
@@ -619,8 +619,8 @@ export const createAdminReviewFake = () => {
         }
       }
     }
-    if (request.method === "GET" && p.startsWith("/repos/zeronsh/zeron/compare/")) {
-      const range = decodeURIComponent(p.slice("/repos/zeronsh/zeron/compare/".length));
+    if (request.method === "GET" && p.startsWith("/repos/Crown-OS/rexcode/compare/")) {
+      const range = decodeURIComponent(p.slice("/repos/Crown-OS/rexcode/compare/".length));
       if (range.includes("stale11111111111111111111111111111111111")) {
         pr42ShiftPending = false;
         return json({ message: "Not Found" }, 404);
@@ -656,8 +656,8 @@ export const createAdminReviewFake = () => {
       });
     }
 
-    if (request.method === "GET" && p.startsWith("/repos/zeronsh/zeron/git/trees/")) {
-      const refSha = decodeURIComponent(p.slice("/repos/zeronsh/zeron/git/trees/".length));
+    if (request.method === "GET" && p.startsWith("/repos/Crown-OS/rexcode/git/trees/")) {
+      const refSha = decodeURIComponent(p.slice("/repos/Crown-OS/rexcode/git/trees/".length));
       const textContentMode =
         refSha === "f111111111111111111111111111111111111111" ||
         refSha === "f075500044444444444444444444444444444444"
@@ -692,7 +692,7 @@ export const createAdminReviewFake = () => {
 
     if (
       request.method === "POST" &&
-      (p === "/repos/zeronsh/zeron/pulls/76/reviews" || p === "/repos/zeronsh/zeron/pulls/74/reviews")
+      (p === "/repos/Crown-OS/rexcode/pulls/76/reviews" || p === "/repos/Crown-OS/rexcode/pulls/74/reviews")
     ) {
       const b = (body ?? {}) as { body?: string; event?: string; commit_id?: string };
       const prNum = p.includes("/76/") ? 76 : 74;
@@ -718,9 +718,9 @@ export const createAdminReviewFake = () => {
 
     if (
       request.method === "GET" &&
-      (p === "/repos/zeronsh/zeron/pulls/42/reviews" ||
-        p === "/repos/zeronsh/zeron/pulls/76/reviews" ||
-        p === "/repos/zeronsh/zeron/pulls/74/reviews")
+      (p === "/repos/Crown-OS/rexcode/pulls/42/reviews" ||
+        p === "/repos/Crown-OS/rexcode/pulls/76/reviews" ||
+        p === "/repos/Crown-OS/rexcode/pulls/74/reviews")
     ) {
       const prNum = p.includes("/42/") ? 42 : p.includes("/76/") ? 76 : 74;
       if (prNum === 42 && pr42ReviewPages > 0) {
@@ -738,7 +738,7 @@ export const createAdminReviewFake = () => {
         }));
         const headers: Record<string, string> = { "content-type": "application/json" };
         if (page < pr42ReviewPages) {
-          headers.link = `<https://api.github.com/repos/zeronsh/zeron/pulls/42/reviews?per_page=100&page=${page + 1}>; rel="next"`;
+          headers.link = `<https://api.github.com/repos/Crown-OS/rexcode/pulls/42/reviews?per_page=100&page=${page + 1}>; rel="next"`;
         }
         return new Response(JSON.stringify(dummy), { status: 200, headers });
       }
@@ -748,15 +748,15 @@ export const createAdminReviewFake = () => {
     if (
       request.method === "GET" &&
       (p === "/repos/zeronsh/zeron/issues/76/comments" ||
-        p === "/repos/zeronsh/zeron/pulls/76/comments" ||
+        p === "/repos/Crown-OS/rexcode/pulls/76/comments" ||
         p === "/repos/zeronsh/zeron/issues/74/comments" ||
-        p === "/repos/zeronsh/zeron/pulls/74/comments")
+        p === "/repos/Crown-OS/rexcode/pulls/74/comments")
     ) {
       return json([]);
     }
 
-    if (request.method === "GET" && p.startsWith("/repos/zeronsh/zeron/contents")) {
-      const filePath = decodeURIComponent(p.slice("/repos/zeronsh/zeron/contents".length).replace(/^\/+/, ""));
+    if (request.method === "GET" && p.startsWith("/repos/Crown-OS/rexcode/contents")) {
+      const filePath = decodeURIComponent(p.slice("/repos/Crown-OS/rexcode/contents".length).replace(/^\/+/, ""));
       const ref = url.searchParams.get("ref") ?? "";
       const wantsRaw = (request.headers.get("accept") ?? "").includes("raw");
       if (filePath === "" || filePath === "edge/src") {
@@ -812,7 +812,7 @@ export const createAdminReviewFake = () => {
             name: "edge-typecheck",
             status: "completed",
             conclusion: "success",
-            html_url: "https://github.com/zeronsh/zeron/runs/1",
+            html_url: "https://github.com/Crown-OS/rexcode/runs/1",
             output: { title: "Typecheck passed", summary: "0 errors" }
           }
         ]
@@ -823,7 +823,7 @@ export const createAdminReviewFake = () => {
       return json(issueComments);
     }
 
-    if (request.method === "GET" && p === "/repos/zeronsh/zeron/pulls/42/comments") {
+    if (request.method === "GET" && p === "/repos/Crown-OS/rexcode/pulls/42/comments") {
       return json(inlineComments);
     }
 
@@ -843,7 +843,7 @@ export const createAdminReviewFake = () => {
       return json(created, 201);
     }
 
-    if (request.method === "POST" && p === "/repos/zeronsh/zeron/pulls/42/comments") {
+    if (request.method === "POST" && p === "/repos/Crown-OS/rexcode/pulls/42/comments") {
       const b = (body ?? {}) as { body?: string; path?: string; line?: number; side?: string };
       const user = resolveUserFromAuth(request.headers.get("authorization") ?? "");
       const login = user?.login ?? "zeronsh[bot]";
@@ -862,7 +862,7 @@ export const createAdminReviewFake = () => {
       return json(created, 201);
     }
 
-    if (request.method === "POST" && p === "/repos/zeronsh/zeron/pulls/42/reviews") {
+    if (request.method === "POST" && p === "/repos/Crown-OS/rexcode/pulls/42/reviews") {
       const b = (body ?? {}) as { body?: string; event?: string; commit_id?: string; comments?: unknown[] };
       if (typeof b.body === "string" && b.body.includes("force-422-fallback")) {
         if (Array.isArray(b.comments) && b.comments.length > 0) {
@@ -915,7 +915,7 @@ export const createAdminReviewFake = () => {
       const clientId = params.get("client_id") ?? "oaiapp_test";
       if (grant === "authorization_code") {
         const code = params.get("code") ?? "";
-        const email = code.includes("bob") ? "bob-siwc@zeron.sh" : "alice-siwc@zeron.sh";
+        const email = code.includes("bob") ? "bob-siwc@rexcode.invalid" : "alice-siwc@rexcode.invalid";
         const accountId = code.includes("bob") ? "acct_siwc_bob" : "acct_siwc_alice";
         const idToken = makeFakeJwt({
           email,
@@ -937,7 +937,7 @@ export const createAdminReviewFake = () => {
       }
       if (grant === "refresh_token") {
         const rt = params.get("refresh_token") ?? "";
-        const email = rt.includes("bob") ? "bob-siwc@zeron.sh" : "alice-siwc@zeron.sh";
+        const email = rt.includes("bob") ? "bob-siwc@rexcode.invalid" : "alice-siwc@rexcode.invalid";
         const accountId = rt.includes("bob") ? "acct_siwc_bob" : "acct_siwc_alice";
         return json({
           access_token: `siwc_refreshed_${accountId}`,
@@ -959,7 +959,7 @@ export const createAdminReviewFake = () => {
 
     if (request.method === "GET" && (url.pathname === "/api/accounts/oauth/userinfo" || url.pathname === "/userinfo")) {
       const auth = request.headers.get("authorization") ?? "";
-      const email = auth.includes("bob") ? "bob-siwc@zeron.sh" : "alice-siwc@zeron.sh";
+      const email = auth.includes("bob") ? "bob-siwc@rexcode.invalid" : "alice-siwc@rexcode.invalid";
       return json({ email, sub: auth.includes("bob") ? "acct_siwc_bob" : "acct_siwc_alice" });
     }
 
@@ -1193,7 +1193,7 @@ export const createAdminReviewFake = () => {
                 call_id: "call_bench_vm_1",
                 name: "run_in_boat_vm",
                 arguments: JSON.stringify({
-                  command: "python3 tools/bench.py --compare refs/zeron/base refs/zeron/head",
+                  command: "python3 tools/bench.py --compare refs/rexcode/base refs/rexcode/head",
                   reason: "Re-run textContent A/B benchmark in Boat.dev VM to verify claimed 69 to 4.7 µs speedup"
                 })
               }
@@ -1214,7 +1214,7 @@ export const createAdminReviewFake = () => {
                     findings: [],
                     benchmarkVerification: {
                       status: "verified",
-                      command: "python3 tools/bench.py --compare refs/zeron/base refs/zeron/head",
+                      command: "python3 tools/bench.py --compare refs/rexcode/base refs/rexcode/head",
                       summary: "A/B Boat VM run measured 14.0x speedup and 2 -> 0 allocs/frame, matching PR claims."
                     }
                   })

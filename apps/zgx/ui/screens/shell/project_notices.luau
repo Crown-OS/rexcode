@@ -1,4 +1,4 @@
--- A notice for each project an agent adds, on every device with Zeron open: which chat added it, and an Undo.
+-- A notice for each project an agent adds, on every device with Rexcode open: which chat added it, and an Undo.
 
 local toast = require("@ds/toast")
 local locale = require("@ds/locale")

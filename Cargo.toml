@@ -33,7 +33,7 @@ members = [
     "crates/visual-gpu",
     "crates/zatex",
     "crates/plugin-guard",
-    "apps/zeron",
+    "apps/rexcode",
 ]
 
 [workspace.package]
@@ -43,36 +43,36 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
-zeron-voice-session = { path = "crates/voice-session" }
-zeron-orb = { path = "crates/orb" }
-zeron-veil = { path = "crates/veil" }
-zeron-term = { path = "crates/term" }
-zeron-term-link = { path = "crates/term-link" }
-zeron-voice-media = { path = "crates/voice-media" }
-zeron-audio = { path = "crates/audio" }
-zeron-proto = { path = "crates/proto" }
-zeron-preview = { path = "crates/preview" }
-zeron-preview-label = { path = "crates/preview-label" }
-zeron-doc = { path = "crates/doc" }
-zeron-sync = { path = "crates/sync" }
-zeron-harness = { path = "crates/harness" }
-zeron-engine = { path = "crates/engine" }
-zeron-rpc = { path = "crates/rpc" }
-zeron-update = { path = "crates/update" }
-zeron-cli = { path = "crates/cli" }
-zeron-launch = { path = "crates/launch" }
-zeron-notify = { path = "crates/notify" }
-zeron-syntax = { path = "crates/syntax" }
-zeron-markdown = { path = "crates/markdown" }
-zeron-mobile = { path = "crates/mobile" }
-zeron-client = { path = "crates/client" }
-zeron-theme = { path = "crates/theme" }
-zeron-mcp = { path = "crates/mcp" }
-zeron-text = { path = "crates/text" }
+rexcode-voice-session = { path = "crates/voice-session" }
+rexcode-orb = { path = "crates/orb" }
+rexcode-veil = { path = "crates/veil" }
+rexcode-term = { path = "crates/term" }
+rexcode-term-link = { path = "crates/term-link" }
+rexcode-voice-media = { path = "crates/voice-media" }
+rexcode-audio = { path = "crates/audio" }
+rexcode-proto = { path = "crates/proto" }
+rexcode-preview = { path = "crates/preview" }
+rexcode-preview-label = { path = "crates/preview-label" }
+rexcode-doc = { path = "crates/doc" }
+rexcode-sync = { path = "crates/sync" }
+rexcode-harness = { path = "crates/harness" }
+rexcode-engine = { path = "crates/engine" }
+rexcode-rpc = { path = "crates/rpc" }
+rexcode-update = { path = "crates/update" }
+rexcode-cli = { path = "crates/cli" }
+rexcode-launch = { path = "crates/launch" }
+rexcode-notify = { path = "crates/notify" }
+rexcode-syntax = { path = "crates/syntax" }
+rexcode-markdown = { path = "crates/markdown" }
+rexcode-mobile = { path = "crates/mobile" }
+rexcode-client = { path = "crates/client" }
+rexcode-theme = { path = "crates/theme" }
+rexcode-mcp = { path = "crates/mcp" }
+rexcode-text = { path = "crates/text" }
 zatex = { path = "crates/zatex" }
-zeron-visual = { path = "crates/visual" }
-zeron-visual-gpu = { path = "crates/visual-gpu" }
-zeron-plugin-guard = { path = "crates/plugin-guard" }
+rexcode-visual = { path = "crates/visual" }
+rexcode-visual-gpu = { path = "crates/visual-gpu" }
+rexcode-plugin-guard = { path = "crates/plugin-guard" }
 
 loro = "1.17"
 loro-protocol = "0.3"
@@ -139,10 +139,10 @@ debug = true
 [profile.dev-debug.package."*"]
 debug = true
 
-[profile.dev.package.zeron-visual]
+[profile.dev.package.rexcode-visual]
 opt-level = 3
 
-[profile.dev.package.zeron-visual-gpu]
+[profile.dev.package.rexcode-visual-gpu]
 opt-level = 3
 
 [profile.mobile]

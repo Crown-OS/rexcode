@@ -2,9 +2,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-unset ZERON_APP ZERON_ORIGIN ZERON_MANAGED_ENGINE ZERON_DATA_DIR ZERON_IPC_PORT \
-  ZERON_EDGE_URL ZERON_WORKOS_CLIENT_ID ZERON_CALLBACK_PORT ZERON_IPC_TOKEN ZERON_IPC_TOKEN_FILE
+unset REXCODE_APP REXCODE_ORIGIN REXCODE_MANAGED_ENGINE REXCODE_DATA_DIR REXCODE_IPC_PORT \
+  REXCODE_EDGE_URL REXCODE_WORKOS_CLIENT_ID REXCODE_CALLBACK_PORT REXCODE_IPC_TOKEN REXCODE_IPC_TOKEN_FILE
 
-(cd "$ROOT" && LUAU_CXXFLAGS=-DNDEBUG cargo build --release -p zeron --bin zeron-engine)
+(cd "$ROOT" && LUAU_CXXFLAGS=-DNDEBUG cargo build --release -p rexcode --bin rexcode-engine)
 cd "$ROOT/apps/zgx"
-ZERON_ZGX_ENGINE_BIN="$ROOT/target/release/zeron-engine" exec cargo run --release -- "${@:-main}"
+REXCODE_ZGX_ENGINE_BIN="$ROOT/target/release/rexcode-engine" exec cargo run --release -- "${@:-main}"

@@ -84,13 +84,13 @@ the first todo.
 ## Testing
 
 ```sh
-cargo test --locked -p zeron-proto todo_item_tests
-cargo test --locked -p zeron-harness            # normalizers: claude, opencode, acp, codex, cursor
-cargo test --locked -p zeron-doc todo
-cargo test --locked -p zeron-ui --lib todo_panel
+cargo test --locked -p rexcode-proto todo_item_tests
+cargo test --locked -p rexcode-harness            # normalizers: claude, opencode, acp, codex, cursor
+cargo test --locked -p rexcode-doc todo
+cargo test --locked -p rexcode-ui --lib todo_panel
 ```
 
-Live: `ZERON_HARNESS=mock ZERON_MOCK_TODO=1 ZERON_MOCK_DELAY_MS=900` (see
+Live: `REXCODE_HARNESS=mock REXCODE_MOCK_TODO=1 REXCODE_MOCK_DELAY_MS=900` (see
 `CONTRIBUTORS.md`) walks an 8-item list through every state.
 
 ## Not done

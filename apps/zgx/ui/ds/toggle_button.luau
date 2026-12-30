@@ -9,7 +9,7 @@ local recipe = ui.variants {
 		items = "center",
 		justify = "center",
 		p = 0,
-		rounded = "$zeron.icon_button.radius",
+		rounded = "$rexcode.icon_button.radius",
 		bg = "#00000000",
 		cursor = "pointer",
 		hover = { bg = "$hover", color = "$text.primary" },
@@ -18,9 +18,9 @@ local recipe = ui.variants {
 	},
 	variants = {
 		size = {
-			sm = { w = "$zeron.icon_button.sm", h = "$zeron.icon_button.sm", text_size = "$font.size.sm" },
-			md = { w = "$zeron.icon_button.md", h = "$zeron.icon_button.md", text_size = "$font.size.md" },
-			lg = { w = "$zeron.icon_button.lg", h = "$zeron.icon_button.lg", text_size = "$font.size.md" },
+			sm = { w = "$rexcode.icon_button.sm", h = "$rexcode.icon_button.sm", text_size = "$font.size.sm" },
+			md = { w = "$rexcode.icon_button.md", h = "$rexcode.icon_button.md", text_size = "$font.size.md" },
+			lg = { w = "$rexcode.icon_button.lg", h = "$rexcode.icon_button.lg", text_size = "$font.size.md" },
 		},
 		tone = {
 			normal = { color = "$text.secondary" },
@@ -31,10 +31,10 @@ local recipe = ui.variants {
 	compound = {
 		{
 			on = true,
-			bg = "$zeron.selected.flat.bg",
+			bg = "$rexcode.selected.flat.bg",
 			color = "$text.primary",
-			hover = { bg = "$zeron.selected.flat.bg" },
-			active = { bg = "$zeron.selected.flat.bg" },
+			hover = { bg = "$rexcode.selected.flat.bg" },
+			active = { bg = "$rexcode.selected.flat.bg" },
 		},
 	},
 	defaults = { size = "md", tone = "normal", on = false },

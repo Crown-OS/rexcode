@@ -371,8 +371,8 @@ mod tests {
 
     #[test]
     fn the_branch_its_latest_run_started_on_wins_over_the_one_it_was_made_on() {
-        let s = json!({ "cwd": "/w/atlas", "branch": "main", "source_branch": "zeron/readme-pr", "device": "mac" });
-        assert_eq!(watch_params(&s).unwrap()["branch"], json!("zeron/readme-pr"));
+        let s = json!({ "cwd": "/w/atlas", "branch": "main", "source_branch": "rexcode/readme-pr", "device": "mac" });
+        assert_eq!(watch_params(&s).unwrap()["branch"], json!("rexcode/readme-pr"));
         let s = json!({ "cwd": "/w/atlas", "branch": "main", "device": "mac" });
         assert_eq!(watch_params(&s).unwrap()["branch"], json!("main"));
     }

@@ -6,7 +6,7 @@ pub const KIND_CLOUD_AGENTS: &str = "cloudAgents";
 pub enum CloudAgentChoice {
     NativeSubagents,
     CodeMode,
-    ZeronMcpOnly,
+    RexcodeMcpOnly,
 }
 
 impl CloudAgentChoice {
@@ -14,7 +14,7 @@ impl CloudAgentChoice {
         match self {
             Self::NativeSubagents => "nativeSubagents",
             Self::CodeMode => "codeMode",
-            Self::ZeronMcpOnly => "zeronMcpOnly",
+            Self::RexcodeMcpOnly => "rexcodeMcpOnly",
         }
     }
 }
@@ -23,7 +23,7 @@ impl CloudAgentChoice {
 pub struct CloudAgentChoices {
     pub native_subagents: Option<bool>,
     pub code_mode: Option<bool>,
-    pub zeron_mcp_only: Option<bool>,
+    pub rexcode_mcp_only: Option<bool>,
 }
 
 impl CloudAgentChoices {
@@ -32,7 +32,7 @@ impl CloudAgentChoices {
         Self {
             native_subagents: read(CloudAgentChoice::NativeSubagents),
             code_mode: read(CloudAgentChoice::CodeMode),
-            zeron_mcp_only: read(CloudAgentChoice::ZeronMcpOnly),
+            rexcode_mcp_only: read(CloudAgentChoice::RexcodeMcpOnly),
         }
     }
 
@@ -40,7 +40,7 @@ impl CloudAgentChoices {
         match choice {
             CloudAgentChoice::NativeSubagents => self.native_subagents,
             CloudAgentChoice::CodeMode => self.code_mode,
-            CloudAgentChoice::ZeronMcpOnly => self.zeron_mcp_only,
+            CloudAgentChoice::RexcodeMcpOnly => self.rexcode_mcp_only,
         }
     }
 }

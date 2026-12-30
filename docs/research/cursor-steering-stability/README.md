@@ -12,7 +12,7 @@ workspaces are disposable. No real user's conversation is resumed or modified.
    execute; command-ID deduplication and interrupt supersession remain intact.
    The fix applies to every harness using this shared command path.
 2. **Interrupted startup:** Cursor can stop before committing the current user
-   message to its conversation checkpoint. Zeron's transcript already contains
+   message to its conversation checkpoint. Rexcode's transcript already contains
    that message, but a plain SDK resume cannot recover it. A live engine test
    interrupted immediately after `SessionStarted`, asked for a random token
    from that message, and received: “No INTERRUPTED token was in your previous
@@ -32,7 +32,7 @@ user-visible transcript. This conservative startup bridge can repeat historical
 context already saved by Cursor; it never creates an additional executable turn.
 The receipt uses mode 0600 beside the existing conversation store. Invalid
 receipts or unexpected history schemas produce an explicit error instead of
-silently discarding context. Legacy SDK-default stores without a Zeron-owned
+silently discarding context. Legacy SDK-default stores without a Rexcode-owned
 store have no receipt; the new protection cannot reconstruct previously lost
 messages from those stores.
 
@@ -85,19 +85,19 @@ These live checks require a logged-in Cursor account with Muse Spark access and
 consume provider quota. Always set a fresh isolated state directory.
 
 ```sh
-cargo test -p zeron-doc
-cargo test -p zeron-engine --test message_queue
-cargo test -p zeron-harness
+cargo test -p rexcode-doc
+cargo test -p rexcode-engine --test message_queue
+cargo test -p rexcode-harness
 
-ZERON_CURSOR_STATE_DIR=$(mktemp -d) ZERON_CURSOR_EARLY_ROUNDS=10 \
-  cargo test -p zeron-engine --test cursor_live -- --ignored --nocapture --test-threads=1
+REXCODE_CURSOR_STATE_DIR=$(mktemp -d) REXCODE_CURSOR_EARLY_ROUNDS=10 \
+  cargo test -p rexcode-engine --test cursor_live -- --ignored --nocapture --test-threads=1
 
-ZERON_CURSOR_STATE_DIR=$(mktemp -d) ZERON_CURSOR_TEST_MODEL=muse-spark-1.3 \
-  cargo run -p zeron-harness --example cursor_stability_probe -- history 40
-ZERON_CURSOR_STATE_DIR=$(mktemp -d) ZERON_CURSOR_TEST_MODEL=muse-spark-1.3 \
-  cargo run -p zeron-harness --example cursor_stability_probe -- sessions 12
-ZERON_CURSOR_STATE_DIR=$(mktemp -d) ZERON_CURSOR_TEST_MODEL=muse-spark-1.3 \
-  cargo run -p zeron-harness --example cursor_stability_probe -- cancel-burst 40
+REXCODE_CURSOR_STATE_DIR=$(mktemp -d) REXCODE_CURSOR_TEST_MODEL=muse-spark-1.3 \
+  cargo run -p rexcode-harness --example cursor_stability_probe -- history 40
+REXCODE_CURSOR_STATE_DIR=$(mktemp -d) REXCODE_CURSOR_TEST_MODEL=muse-spark-1.3 \
+  cargo run -p rexcode-harness --example cursor_stability_probe -- sessions 12
+REXCODE_CURSOR_STATE_DIR=$(mktemp -d) REXCODE_CURSOR_TEST_MODEL=muse-spark-1.3 \
+  cargo run -p rexcode-harness --example cursor_stability_probe -- cancel-burst 40
 
 cursor-agent update
 python3 scripts/cursor-cli-history-probe.py
@@ -105,7 +105,7 @@ python3 scripts/cursor-cli-history-probe.py
 
 For accelerated auth expiry, use the clock-preload command in the
 [auth investigation](../cursor-auth-incident/README.md), with
-`ZERON_CURSOR_TEST_MODEL=muse-spark-1.3` and `parked 8`.
+`REXCODE_CURSOR_TEST_MODEL=muse-spark-1.3` and `parked 8`.
 
 ## Limits
 

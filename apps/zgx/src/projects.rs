@@ -72,7 +72,7 @@ pub fn install(host: &ScriptHost) {
 }
 
 /// The device that owns the folder adds it, so one folder makes one project whoever adds it.
-/// Cloud's projects, and a device whose Zeron doesn't have `AddProject` yet, are written from here.
+/// Cloud's projects, and a device whose Rexcode doesn't have `AddProject` yet, are written from here.
 async fn add<F>(
     call: impl Fn(&'static str, Json) -> F,
     device: &str,
@@ -83,7 +83,7 @@ async fn add<F>(
 where
     F: Future<Output = Result<Json, String>>,
 {
-    if repo.is_none() && !zeron_proto::is_cloud_device(device, "") {
+    if repo.is_none() && !rexcode_proto::is_cloud_device(device, "") {
         let params = json!({ "path": path, "anywhere": true, "targetDeviceId": device });
         match call("AddProject", params).await {
             Ok(added) => {
@@ -120,7 +120,7 @@ fn refusal(error: &str, path: &str) -> Option<&'static str> {
     } else if has("doesn't have access to") {
         Some("no_access")
     } else if has("is outside that device's home") || has("is that device's home folder itself") {
-        // It was asked for `anywhere`, so its Zeron has AddProject but not that field.
+        // It was asked for `anywhere`, so its Rexcode has AddProject but not that field.
         Some("home_only")
     } else if engine::outcome(&said) == "offline"
         || ["transport: ", "connection closed", "cannot reach device"].iter().any(|away| said.starts_with(away))
@@ -192,9 +192,9 @@ mod tests {
         for (error, said) in [
             ("/srv/comet doesn't exist on that device: check the path, or look the folder up with find_folders", "missing"),
             ("/srv/comet is a file, not a folder: give the folder that holds it", "not_folder"),
-            ("Zeron doesn't have access to /srv/comet on that device: the person has to allow it there", "no_access"),
-            ("/srv/comet is outside that device's home folder (/home/me). Agents only add folders inside it: ask the person to add this one from Zeron", "home_only"),
-            ("/srv/comet is that device's home folder itself. Agents only add folders inside it: ask the person to add this one from Zeron", "home_only"),
+            ("Rexcode doesn't have access to /srv/comet on that device: the person has to allow it there", "no_access"),
+            ("/srv/comet is outside that device's home folder (/home/me). Agents only add folders inside it: ask the person to add this one from Rexcode", "home_only"),
+            ("/srv/comet is that device's home folder itself. Agents only add folders inside it: ask the person to add this one from Rexcode", "home_only"),
             ("transport: peer box: device is offline (no recent presence)", "offline"),
             ("transport: no reply from device box for AddProject within 30s", "offline"),
             ("cannot reach device box: remote routing unavailable (offline)", "offline"),

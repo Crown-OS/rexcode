@@ -10,14 +10,14 @@ local CHECK_ICON: { [string]: string } = { passing = "check-circle", failing = "
 local BADGE_H = 20
 local NESTED = control.nest(PanelHome.ROW_RADIUS, (PanelHome.ROW_H - BADGE_H) / 2)
 
-return function(zeron: any, watch: any)
+return function(rexcode: any, watch: any)
 	return function(): Node
-		local details = zeron.context("panel_details")
+		local details = rexcode.context("panel_details")
 		local session = details and details.session
 		if type(session) ~= "string" then
 			return ui.div {}
 		end
-		local panel = zeron.context("panel")
+		local panel = rexcode.context("panel")
 		local pr = watch.pr(session)
 		local function state(): string
 			local now = pr()
@@ -39,7 +39,7 @@ return function(zeron: any, watch: any)
 			return pr() ~= nil
 		end, ui.column {
 			w_full = true,
-			pt = "$zeron.list.gap",
+			pt = "$rexcode.list.gap",
 			PanelHome.Row {
 				id = "github-panel-pr",
 				icon = "pull-request",
@@ -49,7 +49,7 @@ return function(zeron: any, watch: any)
 				end,
 				name = function(): string
 					local now = pr()
-					return if now then zeron.s("panel_row.label", { number = now.number, title = now.title or "", state = zeron.s(`panel_row.state.{state()}`) }) else ""
+					return if now then rexcode.s("panel_row.label", { number = now.number, title = now.title or "", state = rexcode.s(`panel_row.state.{state()}`) }) else ""
 				end,
 				on_click = open,
 				trail = ui.row {
@@ -66,11 +66,11 @@ return function(zeron: any, watch: any)
 							return ui.div {}
 						end
 						return Badge.Badge {
-							zeron.t(`panel_row.checks.{ci}`),
+							rexcode.t(`panel_row.checks.{ci}`),
 							icon = CHECK_ICON[ci] :: any,
-							color = `$zeron.checks.{ci}`,
+							color = `$rexcode.checks.{ci}`,
 							size = "md",
-							label = zeron.t(`panel_row.checks_said.{ci}`),
+							label = rexcode.t(`panel_row.checks_said.{ci}`),
 						}
 					end),
 					ui.presence(function(): string

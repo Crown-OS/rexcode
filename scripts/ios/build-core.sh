@@ -16,8 +16,8 @@ if [[ "$PROFILE" == "mobile-dist" ]]; then LUAU_ENV="LUAU_CXXFLAGS=-DNDEBUG"; fi
 OUT="$ROOT/target/ios-core/$PLATFORM"
 mkdir -p "$OUT/include"
 
-if [[ "${ZERON_SKIP_CORE:-}" == "1" && -f "$OUT/libzeron_mobile.a" ]]; then
-  echo "note: ZERON_SKIP_CORE=1 — reusing $OUT/libzeron_mobile.a"
+if [[ "${REXCODE_SKIP_CORE:-}" == "1" && -f "$OUT/librexcode_mobile.a" ]]; then
+  echo "note: REXCODE_SKIP_CORE=1 — reusing $OUT/librexcode_mobile.a"
   exit 0
 fi
 
@@ -38,21 +38,21 @@ run_cargo() {
 }
 
 cd "$ROOT"
-CORE_ENV="$LUAU_ENV" run_cargo build --locked -p zeron-mobile --lib --profile "$PROFILE" --target "$TARGET"
-run_cargo build --locked -p zeron-mobile --bin uniffi-bindgen --features bindgen --profile mobile
+CORE_ENV="$LUAU_ENV" run_cargo build --locked -p rexcode-mobile --lib --profile "$PROFILE" --target "$TARGET"
+run_cargo build --locked -p rexcode-mobile --bin uniffi-bindgen --features bindgen --profile mobile
 
-LIB="$ROOT/target/$TARGET/$PROFILE/libzeron_mobile.a"
+LIB="$ROOT/target/$TARGET/$PROFILE/librexcode_mobile.a"
 if [[ "$PROFILE" == "mobile-dist" ]] && LC_ALL=C grep -aqE 'VM[\\/]src[\\/]l[a-z]+\.cpp' "$LIB"; then
   echo "error: $LIB was built with Luau's asserts: build it with LUAU_CXXFLAGS=-DNDEBUG" >&2
   exit 1
 fi
-cp -p "$LIB" "$OUT/libzeron_mobile.a"
+cp -p "$LIB" "$OUT/librexcode_mobile.a"
 
 GEN="$OUT/gen"
 "$ROOT/target/mobile/uniffi-bindgen" generate --library "$LIB" --language swift --out-dir "$GEN" >/dev/null
-cp "$GEN/zeron_coreFFI.h" "$OUT/include/zeron_coreFFI.h"
-cp "$GEN/zeron_coreFFI.modulemap" "$OUT/include/module.modulemap"
+cp "$GEN/rexcode_coreFFI.h" "$OUT/include/rexcode_coreFFI.h"
+cp "$GEN/rexcode_coreFFI.modulemap" "$OUT/include/module.modulemap"
 refresh() { mkdir -p "$(dirname "$2")"; cmp -s "$1" "$2" || cp "$1" "$2"; }
-refresh "$GEN/zeron_core.swift" "$ROOT/apps/ios/Zeron/Core/Generated/zeron_core.swift"
-refresh "$GEN/zeron_coreFFI.h" "$ROOT/apps/ios/CoreFFI/zeron_coreFFI.h"
-refresh "$GEN/zeron_coreFFI.modulemap" "$ROOT/apps/ios/CoreFFI/module.modulemap"
+refresh "$GEN/rexcode_core.swift" "$ROOT/apps/ios/Rexcode/Core/Generated/rexcode_core.swift"
+refresh "$GEN/rexcode_coreFFI.h" "$ROOT/apps/ios/CoreFFI/rexcode_coreFFI.h"
+refresh "$GEN/rexcode_coreFFI.modulemap" "$ROOT/apps/ios/CoreFFI/module.modulemap"

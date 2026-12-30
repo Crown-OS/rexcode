@@ -144,7 +144,7 @@ describe("github installation grants", () => {
       const result = await grant(repo);
       expect(result).toMatchObject({ ok: false, error: "not_found", status: 404 });
       expect(!result.ok && result.message).toContain("github_app_not_installed");
-      expect(!result.ok && result.message).toContain("https://github.com/apps/zeron-test/installations/new");
+      expect(!result.ok && result.message).toContain("https://github.com/apps/rexcode-test/installations/new");
     }
     expect(upstream.calls.some((call) => call.url.includes("/access_tokens"))).toBe(false);
   });
@@ -209,7 +209,7 @@ describe("github installation grants", () => {
   it("status carries the App's install link", async () => {
     const { caller } = await setup();
     expect(value(await vault().status(caller)).githubInstallUrl).toBe(
-      "https://github.com/apps/zeron-test/installations/new"
+      "https://github.com/apps/rexcode-test/installations/new"
     );
   });
 
@@ -224,7 +224,7 @@ describe("github installation grants", () => {
       [`${API}/installation/repositories?per_page=100`]: () =>
         json({
           repositories: [
-            { full_name: "zeronsh/zeron", default_branch: "main", private: true, pushed_at: "2026-12-01T00:00:00Z" }
+            { full_name: "Crown-OS/rexcode", default_branch: "main", private: true, pushed_at: "2026-12-01T00:00:00Z" }
           ]
         })
     });
@@ -232,7 +232,7 @@ describe("github installation grants", () => {
     const info = value(await vault().adminGithubAppInfo());
     expect(info.configured).toBe(true);
     expect(info.installations.map((i) => i.target)).toEqual(["zeronsh"]);
-    expect(info.installations[0]?.repos.map((r) => r.fullName)).toEqual(["zeronsh/zeron"]);
+    expect(info.installations[0]?.repos.map((r) => r.fullName)).toEqual(["Crown-OS/rexcode"]);
     // Never minted an installation token for the external customer installation!
     expect(upstream.count(mintUrl(701))).toBe(0);
     expect(upstream.count(mintUrl(702))).toBe(1);
@@ -245,7 +245,7 @@ describe("github installation grants", () => {
     expect(upstream.count(mintUrl(701))).toBe(0);
 
     // First-party zeronsh repo succeeds
-    const allowed = value(await vault().adminGithubBotToken({ repo: "zeronsh/zeron" }));
+    const allowed = value(await vault().adminGithubBotToken({ repo: "Crown-OS/rexcode" }));
     expect(allowed.owner).toBe("zeronsh");
     expect(allowed.token).toBe("ghs_zeronsh_only_token");
   });

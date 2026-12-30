@@ -214,7 +214,7 @@ export const fetchGithubLogin = async (accessToken: string, fetchFn: FetchFn): P
     headers: {
       accept: "application/vnd.github+json",
       authorization: `Bearer ${accessToken}`,
-      "user-agent": "zeron-vault",
+      "user-agent": "rexcode-vault",
       "x-github-api-version": "2022-11-28"
     }
   });

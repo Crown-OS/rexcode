@@ -243,8 +243,8 @@ test("a folder its device refuses says why to the person, and adds nothing", fun
 	for path, why in {
 		["/srv/old"] = "No folder at /srv/old",
 		["/srv/notes.txt"] = "/srv/notes.txt isn't a folder",
-		["/mnt/photos"] = "Zeron can't open /mnt/photos. Allow it on devbox, then try again.",
-		["/mnt/archive/comet"] = "Zeron on devbox only adds folders inside Home. Update it there, then try again.",
+		["/mnt/photos"] = "Rexcode can't open /mnt/photos. Allow it on devbox, then try again.",
+		["/mnt/archive/comet"] = "Rexcode on devbox only adds folders inside Home. Update it there, then try again.",
 		["/srv/asleep"] = "Device is not connected",
 	} do
 		local app = open()

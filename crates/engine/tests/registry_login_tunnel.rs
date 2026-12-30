@@ -8,9 +8,9 @@ use tokio::{
     sync::{Mutex, mpsc},
 };
 use tokio_tungstenite::tungstenite::Message;
-use zeron_engine::{AgentAccounts, AgentAccountsConfig};
-use zeron_preview::{PreviewService, Scope, signaling};
-use zeron_proto::{AgentLoginStatus, HarnessId, RegistryAgent};
+use rexcode_engine::{AgentAccounts, AgentAccountsConfig};
+use rexcode_preview::{PreviewService, Scope, signaling};
+use rexcode_proto::{AgentLoginStatus, HarnessId, RegistryAgent};
 
 struct Token;
 #[async_trait::async_trait]
@@ -107,12 +107,12 @@ fn added() -> RegistryAgent {
             "program": fixture(), "args": [], "env": {}, "verified": true
         });
         std::fs::write(dir.path().join("fake-login/agent.json"), record.to_string()).unwrap();
-        unsafe { std::env::set_var("ZERON_AGENTS_DIR", dir.path()) };
+        unsafe { std::env::set_var("REXCODE_AGENTS_DIR", dir.path()) };
         dir
     });
     let _ = dir;
     let agent = RegistryAgent::new("fake-login").unwrap();
-    assert!(zeron_harness::acp_registry::installed(agent));
+    assert!(rexcode_harness::acp_registry::installed(agent));
     agent
 }
 

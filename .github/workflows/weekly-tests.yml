@@ -15,8 +15,8 @@ jobs:
       - uses: ./.github/actions/linux-ci
         with:
           rust-cache: core
-      - name: Every zeron-engine test binary
-        run: cargo nextest run --config-file scripts/ci/nextest.toml --locked --no-fail-fast -p zeron-engine --tests
+      - name: Every rexcode-engine test binary
+        run: cargo nextest run --config-file scripts/ci/nextest.toml --locked --no-fail-fast -p rexcode-engine --tests
 
   crates:
     runs-on: ubuntu-24.04
@@ -34,5 +34,5 @@ jobs:
       - name: Crates without a runner
         run: >-
           cargo nextest run --config-file scripts/ci/nextest.toml --locked --no-fail-fast
-          -p zeron-term -p zeron-syntax -p zeron-theme -p zeron-veil -p zeron-visual
-          -p zeron-visual-gpu -p zatex -p zeron-notify --lib --tests
+          -p rexcode-term -p rexcode-syntax -p rexcode-theme -p rexcode-veil -p rexcode-visual
+          -p rexcode-visual-gpu -p zatex -p rexcode-notify --lib --tests

@@ -1,30 +1,30 @@
 --!strict
 
-local zeron = require("./zeron")("github")
+local rexcode = require("./rexcode")("github")
 local Badge = require("./badge")
 local CardRow = require("./card_row")
-local pulls = require("./pulls")(zeron)
-local watch = require("./watch")(zeron, pulls)
-local Viewer = require("./viewer")(zeron, pulls)
-local Board = require("./board")(zeron, pulls, Viewer)
-require("./notices")(zeron, watch)
+local pulls = require("./pulls")(rexcode)
+local watch = require("./watch")(rexcode, pulls)
+local Viewer = require("./viewer")(rexcode, pulls)
+local Board = require("./board")(rexcode, pulls, Viewer)
+require("./notices")(rexcode, watch)
 
-zeron.place {
+rexcode.place {
 	at = ".session-title",
 	after = function(): Node
-		local id = zeron.need("session").id
-		local show_pr = zeron.live("sidebar_show_pr")
+		local id = rexcode.need("session").id
+		local show_pr = rexcode.live("sidebar_show_pr")
 		local pr = watch.pr(id)
-		local panel = zeron.context("panel")
+		local panel = rexcode.context("panel")
 		return ui.show(function(): boolean
 			return show_pr() ~= false and pr() ~= nil
 		end, Badge {
-			words = zeron,
+			words = rexcode,
 			pr = pr,
 			on_open = function()
 				local now = pr()
 				if now and panel then
-					zeron.open({ session = id })
+					rexcode.open({ session = id })
 					panel.open_tab {
 						kind = "github-pr",
 						title = if now.title and now.title ~= "" then now.title else `#{now.number}`,
@@ -37,38 +37,38 @@ zeron.place {
 	end,
 }
 
-zeron.place {
+rexcode.place {
 	at = ".session-card-end",
 	after = function(): Node
-		local pr = watch.pr(zeron.need("session").id)
+		local pr = watch.pr(rexcode.need("session").id)
 		return ui.show(function(): boolean
 			return pr() ~= nil
 		end, CardRow(pr))
 	end,
 }
 
-local GitSlot = require("./git_slot")(zeron, watch)
-zeron.place {
+local GitSlot = require("./git_slot")(rexcode, watch)
+rexcode.place {
 	at = "slot:git.branch",
 	after = GitSlot.build,
 }
 
-require("./git_history")(zeron, pulls)
+require("./git_history")(rexcode, pulls)
 
-zeron.place {
-	at = "slot:zeron.panel.details",
-	after = require("./panel_row")(zeron, watch),
+rexcode.place {
+	at = "slot:rexcode.panel.details",
+	after = require("./panel_row")(rexcode, watch),
 }
 
-zeron.tab("github-pr", function(tab: any): Node
+rexcode.tab("github-pr", function(tab: any): Node
 	return Viewer { tab = tab }
 end)
 
-zeron.page {
+rexcode.page {
 	id = "pulls",
-	title = zeron.t("page.pulls"),
+	title = rexcode.t("page.pulls"),
 	icon = "pull-request",
 	build = function(page: any): Node
-		return Board { page = page, panel = zeron.context("panel") }
+		return Board { page = page, panel = rexcode.context("panel") }
 	end,
 }

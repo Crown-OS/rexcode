@@ -216,7 +216,7 @@ export class VaultStub extends WorkerEntrypoint {
             target: "zeronsh",
             targetType: "Organization",
             repos: [
-              { fullName: "zeronsh/zeron", defaultBranch: "main", private: true, pushedAt: Date.now() }
+              { fullName: "Crown-OS/rexcode", defaultBranch: "main", private: true, pushedAt: Date.now() }
             ]
           },
           {
@@ -257,7 +257,7 @@ export class VaultStub extends WorkerEntrypoint {
         return {
           ok: false,
           error: "not_found",
-          message: `Zeron GitHub App is not installed on "${owner}"`,
+          message: `Rexcode GitHub App is not installed on "${owner}"`,
           status: 404
         };
       }
@@ -266,7 +266,7 @@ export class VaultStub extends WorkerEntrypoint {
           return {
             ok: false,
             error: "not_found",
-            message: `Zeron GitHub App is not installed on "${owner}"`,
+            message: `Rexcode GitHub App is not installed on "${owner}"`,
             status: 404
           };
         }
@@ -292,7 +292,7 @@ export class VaultStub extends WorkerEntrypoint {
       return {
         ok: false,
         error: "forbidden",
-        message: `Zeron Admin bot access is restricted to first-party Zeron organizations (blocked '${owner}').`,
+        message: `Rexcode Admin bot access is restricted to first-party Rexcode organizations (blocked '${owner}').`,
         status: 403
       };
     }
