@@ -1,172 +1,342 @@
 name: CI
 
+# Pull requests run what their changes can break. Pushes to main and releases
+# (release.yml calls this) run everything. `CI result` is the check to require.
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NEXTEST_PROFILE: ci
+  REXCODE_STRESS_ROUNDS: '14'
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
-  plan:
+  changes:
+    name: Changes and scripts
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: read
+    timeout-minutes: 10
     outputs:
-      suites: ${{ steps.plan.outputs.suites }}
-      reservation: ${{ steps.plan.outputs.reservation }}
-      tier: ${{ steps.plan.outputs.tier }}
-      keys: ${{ steps.plan.outputs.keys }}
-      skip: ${{ steps.plan.outputs.skip }}
-      flags: ${{ steps.plan.outputs.flags }}
-      pr: ${{ steps.plan.outputs.pr }}
+      core: ${{ steps.scope.outputs.core }}
+      desktop: ${{ steps.scope.outputs.desktop }}
+      mobile: ${{ steps.scope.outputs.mobile }}
+      edge: ${{ steps.scope.outputs.edge }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          sparse-checkout: |
-            scripts/ci
-            scripts/tests
-            .github
-            crates
-            apps/rexcode
-      - name: Planner and admission tests
-        run: python3 -m unittest discover -s scripts/tests -p 'test_ci_*.py'
-      - id: plan
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 -I scripts/ci/plan.py
+          fetch-depth: 2
+          persist-credentials: false
+      - name: What this change can break
+        id: scope
+        shell: bash
+        run: scripts/ci/changes.sh "$GITHUB_EVENT_NAME" | tee -a "$GITHUB_OUTPUT"
+      - name: Workflows are valid
+        run: scripts/ci/lint-workflows.sh
+      - name: Linux installers write a valid launcher entry
+        run: |
+          command -v desktop-file-validate || bash scripts/ci/apt-install.sh desktop-file-utils
+          scripts/test-linux-desktop-entry.sh
 
-  admit:
-    name: "admit [${{ needs.plan.outputs.reservation }}]${{ needs.plan.outputs.pr != '' && format(' #{0}', needs.plan.outputs.pr) || '' }}"
-    needs: plan
+  core-linux:
+    name: Core (Linux x64)
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 330
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: read
-      issues: read
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          sparse-checkout: scripts/ci
-      - env:
-          GITHUB_TOKEN: ${{ github.token }}
-          CI_RESERVATION: ${{ needs.plan.outputs.reservation }}
-          CI_BUDGET_TOTAL: ${{ vars.CI_BUDGET_TOTAL }}
-          CI_BUDGET_MACOS: ${{ vars.CI_BUDGET_MACOS }}
-          CI_BUDGET_WINDOWS: ${{ vars.CI_BUDGET_WINDOWS }}
-          CI_ADMISSION: ${{ vars.CI_ADMISSION }}
-          MAX_WAIT_MINUTES: 120
-        run: python3 -I scripts/ci/admit.py
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: core
+          apt: core
+      - name: Engine, harness, sync, updater, CLI and services
+        run: scripts/ci/test-core.sh -p rexcode --test background_engine --test cli
+      - name: The whole workspace compiles
+        if: ${{ !cancelled() }}
+        run: cargo check --locked --workspace --features rexcode-harness/native-fixture
 
-  linux-core:
-    needs: [plan, admit]
-    if: fromJSON(needs.plan.outputs.suites).core
-    uses: ./.github/workflows/ui-tests.yml
-    secrets: inherit
-    with:
-      core: true
-      pass-key: ${{ fromJSON(needs.plan.outputs.keys).core || '' }}
+  core-linux-arm:
+    name: Core (Linux ARM64)
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: core
+          apt: core
+      - name: Updater and command line
+        run: >-
+          cargo nextest run --config-file scripts/ci/nextest.toml --locked --no-fail-fast
+          -p rexcode-update -p rexcode-cli -p rexcode --lib --bins
+          --test update_transaction --test cli
 
-  cursor:
-    needs: [plan, admit]
-    if: fromJSON(needs.plan.outputs.suites).cursor
-    uses: ./.github/workflows/cursor-compatibility.yml
-    with:
-      rust-tests: false
-      pass-key: ${{ fromJSON(needs.plan.outputs.keys).cursor || '' }}
+  core-macos:
+    name: Core (macOS)
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: core
+      - name: Updater, preview, text, command line and engine plugins
+        run: >-
+          cargo nextest run --config-file scripts/ci/nextest.toml --locked --no-fail-fast
+          -p rexcode-update -p rexcode-preview -p rexcode-text -p rexcode -p rexcode-engine
+          --lib --bins --tests
+          -E 'package(rexcode-update) | package(rexcode-preview) | binary_id(rexcode-text::coretext) | binary_id(rexcode::cli) | binary_id(rexcode-engine::plugin_services) | (package(rexcode-engine) & kind(lib) & test(/plugins::/))'
 
-  edge:
-    needs: [plan, admit]
-    if: fromJSON(needs.plan.outputs.suites).edge
-    uses: ./.github/workflows/preview-tests.yml
-    with:
-      pass-key: ${{ fromJSON(needs.plan.outputs.keys).edge || '' }}
+  core-windows:
+    name: Core (Windows)
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: core
+          quick-release: 'true'
+      - name: Harness, command line, updater and engine
+        env:
+          RUST_BACKTRACE: '1'
+        run: >-
+          cargo nextest run --config-file scripts/ci/nextest.toml --release --locked --no-fail-fast
+          -p rexcode-harness -p rexcode -p rexcode-update -p rexcode-proto -p rexcode-engine -p rexcode-voice-media
+          --features rexcode-harness/native-fixture
+          --lib --bins
+          --test codex_availability --test windows_native --test opencode --test cursor_shim --test pi_rpc
+          --test background_engine --test noop_browser
+          --test worktree_on_run --test codex_catalog --test codex_login_resolution --test auth
+          -E "package(rexcode-harness) | package(rexcode) | package(rexcode-update) | (package(rexcode-voice-media) & kind(lib)) | (package(rexcode-proto) & test(device_paths)) | (package(rexcode-engine) & (kind(lib) | binary_id(rexcode-engine::codex_catalog) | binary_id(rexcode-engine::codex_login_resolution) | binary_id(rexcode-engine::auth) | (binary_id(rexcode-engine::worktree_on_run) & test(worktree_location_))))"
 
-  installer:
-    needs: [plan, admit]
-    if: fromJSON(needs.plan.outputs.suites).installer
-    uses: ./.github/workflows/linux-installer.yml
-    with:
-      pass-key: ${{ fromJSON(needs.plan.outputs.keys).installer || '' }}
+  desktop:
+    name: Desktop (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-24.04
+          - name: macOS
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      LUAU_CXXFLAGS: -DNDEBUG
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        if: runner.os == 'macOS'
+        with:
+          version: 0.16.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: runner.os == 'macOS'
+        with:
+          path: ~/Library/Caches/zgx-ghostty
+          key: zgx-ghostty-${{ hashFiles('apps/zgx/Cargo.lock') }}
+          restore-keys: zgx-ghostty-
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: desktop
+          apt: desktop
+          workspaces: apps/zgx -> target
+          nextest: 'false'
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/zgx-cli
+          key: zgx-cli-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/zgx/Cargo.toml', 'scripts/ci/fetch-zgx-cli.sh') }}
+      - name: The zgx command line
+        run: bash scripts/ci/fetch-zgx-cli.sh
+      - name: Unit tests
+        run: scripts/ci/test-zgx.sh rust
+      - name: Integration tests
+        if: ${{ !cancelled() }}
+        run: scripts/ci/test-zgx.sh tests
+      - name: Interface tests
+        if: ${{ !cancelled() }}
+        run: scripts/ci/test-zgx.sh ui ~/zgx-cli/bin/zgx
 
-  voice:
-    needs: [plan, admit]
-    if: fromJSON(needs.plan.outputs.suites).voice
-    uses: ./.github/workflows/voice-tests.yml
-    secrets: inherit
-    with:
-      pass-key: ${{ fromJSON(needs.plan.outputs.keys).voice || '' }}
-      skip: ${{ toJSON(fromJSON(needs.plan.outputs.skip).voice || fromJSON('[]')) }}
-
-  windows:
-    needs: [plan, admit]
-    if: fromJSON(needs.plan.outputs.suites).windows
-    uses: ./.github/workflows/windows.yml
-    secrets: inherit
-    with:
-      pass-key: ${{ fromJSON(needs.plan.outputs.keys).windows || '' }}
-      skip: ${{ toJSON(fromJSON(needs.plan.outputs.skip).windows || fromJSON('[]')) }}
-
-  macos:
-    needs: [plan, admit]
-    if: fromJSON(needs.plan.outputs.suites).macos
-    uses: ./.github/workflows/macos.yml
-    secrets: inherit
-    with:
-      native: true
-      ios: false
-      pass-key: ${{ fromJSON(needs.plan.outputs.keys).macos || '' }}
+  desktop-windows:
+    name: Desktop (Windows)
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      LUAU_CXXFLAGS: -DNDEBUG
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: desktop
+          workspaces: |
+            . -> target
+            apps/zgx -> target
+          nextest: 'false'
+          quick-release: 'true'
+      - name: The desktop app compiles
+        working-directory: apps/zgx
+        run: cargo check --locked --features beta --bin rexcode-zgx
+      - name: Package
+        shell: pwsh
+        run: |
+          cargo build --release --locked -p rexcode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/package-windows.ps1 -ReleasesUrl "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download"
+      - name: Install and uninstall
+        shell: pwsh
+        run: ./scripts/test-windows-installer.ps1
 
   ios:
-    needs: [plan, admit]
-    if: fromJSON(needs.plan.outputs.suites).ios
-    uses: ./.github/workflows/macos.yml
-    secrets: inherit
-    with:
-      native: false
-      ios: true
-      skip: ${{ toJSON(fromJSON(needs.plan.outputs.skip).ios || fromJSON('[]')) }}
-      pass-key: ${{ fromJSON(needs.plan.outputs.keys).ios || '' }}
+    name: iOS
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: ios
+          nextest: 'false'
+      - name: Mobile core tests
+        run: cargo test --locked -p rexcode-text -p rexcode-markdown -p rexcode-client -p rexcode-mobile
+      - name: Generated bindings are current
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --locked -p rexcode-mobile --lib
+          cargo build --locked -p rexcode-mobile --bin uniffi-bindgen --features bindgen
+          target/debug/uniffi-bindgen generate --library target/debug/librexcode_mobile.dylib \
+            --language swift --out-dir "$RUNNER_TEMP/gen" >/dev/null
+          diff -u apps/ios/Rexcode/Core/Generated/rexcode_core.swift "$RUNNER_TEMP/gen/rexcode_core.swift"
+          diff -u apps/ios/CoreFFI/rexcode_coreFFI.h "$RUNNER_TEMP/gen/rexcode_coreFFI.h"
+          diff -u apps/ios/CoreFFI/module.modulemap "$RUNNER_TEMP/gen/rexcode_coreFFI.modulemap"
+      - name: Pick a simulator
+        run: |
+          xcode=$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort -V | tail -1)
+          if [ -n "$xcode" ]; then
+            echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+            export DEVELOPER_DIR="$xcode/Contents/Developer"
+          fi
+          python3 - <<'PYTHON'
+          import json, os, subprocess
+          devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"]))["devices"]
+          def version(runtime):
+              return [int(part) for part in runtime.split("iOS-")[-1].split("-") if part.isdigit()]
+          iphones = [device for runtime, group in sorted(devices.items(), key=lambda item: version(item[0]), reverse=True)
+                     if "iOS" in runtime for device in group if device["name"].startswith("iPhone")]
+          if not iphones:
+              raise SystemExit("No iPhone simulator is installed")
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write("IOS_SIMULATOR_ID=" + iphones[0]["udid"] + "\n")
+          PYTHON
+      - name: The Rust core for the simulator
+        run: |
+          rustup target add aarch64-apple-ios-sim
+          IPHONEOS_DEPLOYMENT_TARGET=26.0 cargo build --locked -p rexcode-mobile --lib --target aarch64-apple-ios-sim
+          out=target/ios-core/iphonesimulator
+          mkdir -p "$out/include"
+          cp target/aarch64-apple-ios-sim/debug/librexcode_mobile.a "$out/"
+          cp apps/ios/CoreFFI/rexcode_coreFFI.h apps/ios/CoreFFI/module.modulemap "$out/include/"
+      - name: App tests
+        working-directory: apps/ios
+        env:
+          REXCODE_SKIP_CORE: 1
+        run: |
+          xcodebuild -project Rexcode.xcodeproj -scheme Rexcode \
+            -destination "platform=iOS Simulator,id=$IOS_SIMULATOR_ID" \
+            -resultBundlePath "$RUNNER_TEMP/ios-tests.xcresult" \
+            -only-testing:RexcodeTests CODE_SIGNING_ALLOWED=NO test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: ios-test-results
+          path: ${{ runner.temp }}/ios-tests.xcresult
+          if-no-files-found: ignore
 
+  # A release builds its own, signed (release.yml).
   android:
-    needs: [plan, admit]
-    if: fromJSON(needs.plan.outputs.suites).android
+    name: Android
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true' && !startsWith(github.ref, 'refs/tags/')
     uses: ./.github/workflows/android.yml
-    secrets:
-      ANDROID_KEYSTORE_BASE64: ${{ github.event_name == 'push' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ github.event_name == 'push' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
-      ANDROID_KEY_ALIAS: ${{ github.event_name == 'push' && secrets.ANDROID_KEY_ALIAS || '' }}
-      ANDROID_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.ANDROID_KEY_PASSWORD || '' }}
-      CLOUDFLARE_API_TOKEN: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_API_TOKEN || '' }}
-    with:
-      pass-key: ${{ fromJSON(needs.plan.outputs.keys).android || '' }}
 
-  zgx:
-    needs: [plan, admit]
-    if: fromJSON(needs.plan.outputs.suites).zgx
-    uses: ./.github/workflows/zgx-tests.yml
-    secrets: inherit
-    with:
-      pass-key: ${{ fromJSON(needs.plan.outputs.keys).zgx || '' }}
+  edge:
+    name: Edge services
+    needs: changes
+    if: needs.changes.outputs.edge == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            edge/package-lock.json
+            edge/vault/package-lock.json
+      - name: Coordinator
+        working-directory: edge
+        run: npm ci && npm run typecheck && npm test
+      - name: Credential vault
+        if: ${{ !cancelled() }}
+        working-directory: edge/vault
+        run: npm ci && npm run typecheck && npm test
+
+  cursor:
+    name: Cursor SDK
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    uses: ./.github/workflows/cursor-compatibility.yml
 
   result:
-    name: Full CI result
-    needs: [plan, admit, linux-core, cursor, edge, installer, voice, windows, macos, ios, android, zgx]
+    name: CI result
+    needs: [changes, core-linux, core-linux-arm, core-macos, core-windows, desktop, desktop-windows, ios, android, edge, cursor]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - env:
-          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+      - name: Every job that ran passed
+        env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
-          echo "$RESULTS" | python3 -c 'import json,sys; [print(k.ljust(13), v["result"]) for k, v in json.load(sys.stdin).items()]'
-          test "$FAILED" = false
+          jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' <<<"$RESULTS"
+          jq -e '.changes.result == "success" and all(.[]; .result == "success" or .result == "skipped")' <<<"$RESULTS" >/dev/null

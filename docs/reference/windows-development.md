@@ -98,7 +98,7 @@ setting skips transitions and softens activity indicators.
 
 ## Verification
 
-[Windows CI](../../.github/workflows/windows.yml) runs the Windows harness,
+[CI](../../.github/workflows/ci.yml) runs the Windows harness,
 CLI, updater, engine, and voice-media suites, builds the release `rexcode`
 binary, verifies portable ZIP and Inno Setup installer packaging
 (`scripts/package-windows.ps1` and `scripts/test-windows-installer.ps1`), and

@@ -1,4 +1,4 @@
-name: zgx build
+name: Desktop build
 
 on:
   workflow_call:
@@ -24,7 +24,7 @@ jobs:
     if: contains(inputs.platforms, 'macos')
     runs-on: macos-latest
     timeout-minutes: 120
-    environment: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/beta-v')) && 'apple-release' || '' }}
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'apple-release' || '' }}
     env:
       MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
       MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -46,7 +46,8 @@ jobs:
           restore-keys: zgx-ghostty-
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          key: zgx-beta
+          shared-key: release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
             . -> target
             apps/zgx -> target
@@ -150,7 +151,8 @@ jobs:
           fi
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          key: zgx-beta
+          shared-key: release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
             . -> target
             apps/zgx -> target
@@ -206,7 +208,8 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          key: zgx-beta
+          shared-key: release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
             . -> target
             apps/zgx -> target

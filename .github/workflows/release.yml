@@ -1,138 +1,123 @@
-name: release
+name: Release
 
+# Pushing a tag `v<the workspace's version>` tests and builds every platform,
+# then publishes the GitHub release that apps update themselves from. Run by
+# hand, it only builds: the packages are the run's artifacts.
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       platforms:
-        description: Which to build.
+        description: Which desktop platforms to build.
         type: string
         default: macos linux windows
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   version:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: version (the workspace's; a tag's must be it)
+        with:
+          fetch-depth: 0
+      - name: The version, and that this commit may be released
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          workspace="$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "${GITHUB_REF_NAME#v}" != "$workspace" ]; then
-            echo "tag $GITHUB_REF_NAME isn't the workspace's v$workspace"; exit 1
-          fi
+          workspace="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           echo "version=$workspace" >>"$GITHUB_OUTPUT"
+          [ "$GITHUB_EVENT_NAME" = push ] || exit 0
+          if [ "$GITHUB_REF_NAME" != "v$workspace" ]; then
+            echo "::error::the tag is $GITHUB_REF_NAME, but Cargo.toml says $workspace"; exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME isn't on main"; exit 1
+          fi
+          # Apps only take a higher version than their own.
+          latest="$(gh release view --json tagName --jq .tagName 2>/dev/null || true)"
+          if [ -n "$latest" ] && [ "$(printf '%s\n' "${latest#v}" "$workspace" | sort -V | tail -1)" != "$workspace" ]; then
+            echo "::error::$workspace isn't newer than the latest release, $latest"; exit 1
+          fi
 
-  cursor-compatibility:
-    uses: ./.github/workflows/cursor-compatibility.yml
+  test:
+    if: github.event_name == 'push'
+    needs: version
+    uses: ./.github/workflows/ci.yml
 
-  zgx:
+  desktop:
     needs: version
     uses: ./.github/workflows/zgx-build.yml
     secrets: inherit
     with:
       version: ${{ needs.version.outputs.version }}
       platforms: ${{ github.event_name == 'push' && 'macos linux windows' || inputs.platforms }}
-      windows-feed: https://rexcode.invalid/releases
+      windows-feed: https://github.com/${{ github.repository }}/releases/latest/download
+
+  android:
+    needs: version
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
 
   publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [version, cursor-compatibility, zgx]
-    runs-on: ubuntu-latest
-    environment: cloudflare
+    needs: [version, test, desktop, android]
+    # Spelled out, since CI skips its own Android build on a tag and a skipped
+    # job must not decide this.
+    if: >-
+      !cancelled() && github.event_name == 'push' &&
+      needs.version.result == 'success' && needs.test.result == 'success' &&
+      needs.desktop.result == 'success' && needs.android.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: b57dde68ee5964dccc025437b5478a5b
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
+          pattern: zgx-*
           path: dist
           merge-multiple: true
-      - name: version guard (tag == artifact version)
-        run: |
-          ver="${GITHUB_REF_NAME#v}"
-          ls dist/
-          for platform in linux-x86_64.tar.gz linux-aarch64.tar.gz \
-              macos-arm64.dmg macos-arm64-app.tar.gz \
-              windows-x86_64.zip windows-x86_64.exe windows-x86_64-setup.exe; do
-            test -f "dist/rexcode-$ver-$platform" \
-              || { echo "missing artifact for tag v$ver: $platform — check builds and Cargo.toml version"; exit 1; }
-          done
-          echo "VERSION=$ver" >> "$GITHUB_ENV"
-      - name: updater manifest
-        run: |
-          manifest=$(jq -n --arg version "$VERSION" '{version: $version, minimumMacOS: "13.0", files: {}}')
-          for f in dist/*; do
-            sha=$(sha256sum "$f" | cut -d' ' -f1)
-            manifest=$(jq --arg name "$(basename "$f")" --arg sha "$sha" \
-              '.files[$name] = {sha256: $sha}' <<<"$manifest")
-          done
-          printf '%s' "$manifest" > manifest.json
-      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.android.outputs.signed == 'true'
         with:
-          files: |
-            dist/*
-            manifest.json
-          generate_release_notes: true
-          overwrite_files: false
-      - name: upload to R2 (rexcode.invalid/releases/*)
-        if: env.CLOUDFLARE_API_TOKEN != ''
+          name: android-apk
+          path: android
+      - name: Android app
+        if: needs.android.outputs.signed == 'true'
+        run: mv android/*.apk "dist/rexcode-$VERSION-android-arm64.apk"
+      - name: Manifest and checksums
+        run: scripts/ci/release-files.sh "$VERSION" dist
+      - name: Where these files were built
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          npm install --no-save --prefix "$RUNNER_TEMP/wrangler" wrangler@4 >/dev/null
-          wrangler="$RUNNER_TEMP/wrangler/node_modules/.bin/wrangler"
-          put() {
-            for attempt in 1 2 3 4 5; do
-              "$wrangler" r2 object put "comet-native-releases/$1" --file "$2" --remote && return 0
-              echo "upload of $1 failed (attempt $attempt), retrying" >&2
-              sleep $((attempt * 10))
-            done
-            return 1
-          }
-          pids=()
-          for f in dist/*; do
-            put "$(basename "$f")" "$f" &
-            pids+=($!)
-          done
-          failed=0
-          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-          test "$failed" -eq 0
-          put manifest.json manifest.json
-          put "manifest-$VERSION.json" manifest.json
-          printf '%s' "$VERSION" > latest.txt
-          put latest.txt latest.txt
-          beta=""
-          if "$wrangler" r2 object get comet-native-releases/beta/manifest.json --file beta-current.json --remote; then
-            beta="$(jq -r '.version // empty' beta-current.json)"
-          fi
-          if [ -z "$beta" ]; then
-            echo "::error::couldn't read the beta channel's manifest, so this release isn't in the beta channel"
-            exit 1
-          elif python3 - "$VERSION" "$beta" <<'PY'
-          import re, sys
-          def key(v):
-              m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?", v.strip())
-              if not m:
-                  return None
-              major, minor, patch, beta = m.groups()
-              return (int(major), int(minor), int(patch), beta is None, int(beta or 0))
-          new, old = key(sys.argv[1]), key(sys.argv[2])
-          sys.exit(0 if new and (old is None or new > old) else 1)
-          PY
-          then
-            pids=()
-            for f in dist/*; do
-              put "beta/$(basename "$f")" "$f" &
-              pids+=($!)
-            done
-            failed=0
-            for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-            test "$failed" -eq 0
-            put "beta/manifest-$VERSION.json" manifest.json
-            put beta/manifest.json manifest.json
-          else
-            echo "the beta channel's $beta is newer than $VERSION: left as it is"
-          fi
+          # A draft until every file is up: apps read the latest release, and must
+          # never find one that's missing what its manifest names.
+          draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null || true)"
+          case "$draft" in
+            true) gh release delete "$GITHUB_REF_NAME" --yes ;;
+            false) echo "::error::$GITHUB_REF_NAME is already published"; exit 1 ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes \
+            --title "Rexcode $VERSION" --notes-file .github/release-notes.md
+          gh release upload "$GITHUB_REF_NAME" dist/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

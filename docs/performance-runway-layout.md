@@ -54,7 +54,7 @@ The new coverage checks:
 
 Existing regressions also cover same-layout completion shrinkage, remeasurement
 during glides, off-screen overflow retirement, session restoration, and stale
-hold cancellation. The UI suite now runs in `.github/workflows/ui-tests.yml` for
+hold cancellation. The UI suite now runs in `.github/workflows/ci.yml` for
 relevant pull requests and main updates.
 
 ## Native recordings and measurement scope

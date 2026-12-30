@@ -25,9 +25,15 @@ cargo build --manifest-path apps/zgx/Cargo.toml  # desktop app
 
 Rexcode keeps its data in `~/.rexcode` and its engine listens on port 28654, so it can sit next to a Zeron install.
 
+## Updates and releases
+
+An installed app checks this repository's latest GitHub release each time it opens and offers a newer version in a popup. **Settings → About & updates → Update automatically** downloads new versions in the background and installs them on quit.
+
+To publish a release, run `scripts/bump-version.sh <version>`, commit it to `main` and push a tag `v<version>`. `.github/workflows/release.yml` tests and builds every platform, then publishes the release with the `manifest.json` the app reads. [docs/reference/ci.md](docs/reference/ci.md) covers CI, releases and signing.
+
 ## Multi-device access
 
-Cloud sign-in, sync, hosted model lists and automatic updates are inactive: their addresses point at `rexcode.invalid`, a reserved name that never resolves. Direct connections over Tailscale and the local network are planned as the replacement.
+Cloud sign-in, sync and hosted model lists are inactive: their addresses point at `rexcode.invalid`, a reserved name that never resolves. Direct connections over Tailscale and the local network are planned as the replacement.
 
 ## Origin and license
 

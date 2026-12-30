@@ -106,7 +106,7 @@ Owner decisions, not code; see the privacy/legal section of
 
 ## Automated coverage
 
-`voice-tests.yml` includes the new media/coordinator crates and default
+`ci.yml` and `weekly-tests.yml` include the new media/coordinator crates and default
 fake-provider remote-engine tests. These require no live provider or microphone.
 The new V2 controls travel over the existing relay and remain ephemeral; no audio
 frames or volume-meter stream are added to sync or the command ledger.
