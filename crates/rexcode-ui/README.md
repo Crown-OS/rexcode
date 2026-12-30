@@ -228,7 +228,7 @@ selection and IME composition. Desktop shortcuts take precedence.
 
 Open **Dashboard → Workflows** to view your local projects, specialist roles,
 workflow templates, assigned issue inbox and pending proposals. Edit and validate
-a catalog's project, specialist and workflow definitions using the explicit
+a catalog's project, specialist, workflow and tracker subscription definitions using the explicit
 JSON editor. Import reviewed catalog definitions or fetch GitHub/Linear issues with the
 [team CLI](../rexcode-teams/README.md#reusable-engineering-workflows). Use
 **Reload catalog**, **Check due schedules**, or the explicit proposal/assignment
@@ -237,7 +237,10 @@ execute reviewed plans through the existing team runner's approval gate.
 The desktop uses the same catalog path as the CLI, or the
 `REXCODE_WORKFLOW_CATALOG` override. Recent linked team runs show status,
 task counts and recorded findings when the local run snapshot is available;
-use `REXCODE_TEAM_STATE_DIR` for a custom run state directory.
+use `REXCODE_TEAM_STATE_DIR` for a custom run state directory. Enabled
+tracker subscriptions show source, filters, cadence and last successful
+refresh. The desktop does not poll trackers on opening: use the opt-in
+`rexcode-team workflow refresh-due` command or configure a user timer.
 
 ## Run file
 

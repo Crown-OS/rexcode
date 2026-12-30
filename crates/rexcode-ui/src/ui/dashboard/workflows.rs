@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crownui::prelude::*;
 use rexcode_teams::workflow::{IssueSource, Trigger, WorkflowEvent, WorkflowTemplate};
-use rexcode_teams::workflow_store::Catalog;
+use rexcode_teams::workflow_store::{Catalog, TrackerSubscription};
 use rexcode_teams::{State, TaskStatus};
 
 use crate::ui::theme::{tone, typography::sized};
@@ -205,7 +205,7 @@ pub(super) fn view(app: App) -> impl View {
                 .text_color(tone(scheme, |p| p.muted))
                 .text_size(sized(12.0))
                 .leading(1.4),
-            text("Manage with rexcode-team workflow catalog show, inbox assign, tick and handoff. See the team CLI for arguments.")
+            text("Manage with rexcode-team workflow catalog show, inbox assign, tick, refresh-due and handoff. Use refresh-due manually or in your timer; viewing this page never fetches trackers.")
                 .text_color(tone(scheme, |p| p.muted))
                 .text_size(sized(12.0))
                 .leading(1.4),
@@ -253,6 +253,36 @@ fn event_label(event: &WorkflowEvent) -> String {
             )
         }
     }
+}
+
+fn subscription_detail(subscription: &TrackerSubscription, last_refresh: &str) -> String {
+    let statuses = if subscription.accepted_statuses.is_empty() {
+        "Any".into()
+    } else {
+        preview(&subscription.accepted_statuses.join(", "))
+    };
+    let labels = if subscription.required_labels.is_empty() {
+        "None".into()
+    } else {
+        preview(&subscription.required_labels.join(", "))
+    };
+    let team = subscription
+        .linear_team_key
+        .as_ref()
+        .map_or_else(String::new, |team| format!(" · team {}", preview(team)));
+    format!(
+        "{} · {}{}\nAssign to {} / {}\nEvery {} seconds · at most {} issues\nAccepted statuses: {} · Required labels: {}\n{}\nUse rexcode-team workflow refresh-due explicitly or with a timer. No network action from this page.",
+        subscription.source.name(),
+        preview(&subscription.source_project),
+        team,
+        subscription.project,
+        subscription.workflow,
+        subscription.interval_seconds,
+        subscription.limit,
+        statuses,
+        labels,
+        last_refresh,
+    )
 }
 
 fn overview(catalog: &Catalog) -> Overview {
@@ -310,6 +340,26 @@ fn overview(catalog: &Catalog) -> Overview {
             item.actions.push(Action::Manual(template.clone()));
         }
         cards.push(item);
+    }
+    for subscription in &catalog.subscriptions {
+        let refreshed = catalog.subscription_refreshes.get(&subscription.id);
+        let last_refresh = match refreshed {
+            Some(record) if &record.config == subscription => format!(
+                "Last successful refresh: Unix time {}",
+                record.last_refresh_unix_seconds
+            ),
+            Some(_) => "Configuration changed since last successful refresh".into(),
+            None => "Last successful refresh: unknown".into(),
+        };
+        cards.push(Card::new(
+            &subscription.id,
+            if subscription.enabled {
+                "Subscription enabled"
+            } else {
+                "Subscription disabled"
+            },
+            subscription_detail(subscription, &last_refresh),
+        ));
     }
     for entry in &catalog.inbox.items {
         let issue = &entry.issue;
@@ -386,10 +436,11 @@ fn overview(catalog: &Catalog) -> Overview {
     }
     Overview {
         status: format!(
-            "{} projects · {} specialists · {} templates · {} issues · {} pending · {} handed off",
+            "{} projects · {} specialists · {} templates · {} subscriptions · {} issues · {} pending · {} handed off",
             catalog.projects.len(),
             catalog.specialists.len(),
             catalog.templates.len(),
+            catalog.subscriptions.len(),
             catalog.inbox.items.len(),
             catalog
                 .proposals
@@ -443,6 +494,384 @@ fn load() -> Overview {
             definitions: None,
         },
     }
+}
+
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+static REQUEST_SERIAL: AtomicU64 = AtomicU64::new(0);
+
+struct Permit;
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        ACTIVE.store(false, Ordering::Release);
+    }
+}
+
+// The catalog may be locked by a CLI operation. Never block the desktop's
+// rendering thread and never allow a pile of pending UI operations.
+fn start(cx: &mut Cx, board: Board, action: Action) {
+    if board.busy.get(cx) {
+        return;
+    }
+    if ACTIVE.swap(true, Ordering::AcqRel) {
+        set(
+            cx,
+            board.status,
+            "Another workflow catalog request is still running.".into(),
+        );
+        return;
+    }
+    board.busy.set(cx, true);
+    set(cx, board.status, "Working with the local catalog…".into());
+    let permit = Permit;
+    let (sender, receiver) = mpsc::channel();
+    let _ = std::thread::Builder::new()
+        .name("workflow-catalog".into())
+        .spawn(move || {
+            let result = perform(action).map_err(|error| preview(&format!("{error:#}")));
+            drop(permit);
+            let _ = sender.send(result);
+        });
+    poll(cx, board, receiver);
+}
+
+fn poll(cx: &mut Cx, board: Board, receiver: Receiver<Result<Overview, String>>) {
+    cx.spawn(
+        async { tokio::time::sleep(Duration::from_millis(75)).await },
+        move |cx, ()| match receiver.try_recv() {
+            Ok(Ok(next)) => {
+                set(cx, board.status, next.status);
+                set(cx, board.cards, next.cards);
+                if let Some(text) = next.definitions {
+                    set(cx, board.draft, text.clone());
+                    set(cx, board.base, Some(text));
+                }
+                board.busy.set(cx, false);
+            }
+            Ok(Err(error)) => {
+                set(cx, board.status, error);
+                board.busy.set(cx, false);
+            }
+            Err(TryRecvError::Empty) => poll(cx, board, receiver),
+            Err(TryRecvError::Disconnected) => {
+                set(cx, board.status, "Workflow catalog request stopped.".into());
+                board.busy.set(cx, false);
+            }
+        },
+    );
+}
+
+fn perform(action: Action) -> anyhow::Result<Overview> {
+    if matches!(action, Action::Reload) {
+        return Ok(load());
+    }
+    let path = path().ok_or_else(|| anyhow::anyhow!("Set XDG_STATE_HOME or HOME first."))?;
+    if matches!(action, Action::LoadDefinitions) {
+        let catalog = Catalog::load(&path)?;
+        let mut result = overview_with_runs(&catalog);
+        result.definitions = Some(definitions(&catalog)?);
+        result.status =
+            "Definitions loaded. Edit the JSON, then explicitly validate and save.".into();
+        return Ok(result);
+    }
+    let saving = matches!(action, Action::SaveDefinitions { .. });
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?;
+    let message = Catalog::edit(&path, |catalog| match action {
+        Action::Reload | Action::LoadDefinitions => anyhow::bail!("read handled separately"),
+        Action::SaveDefinitions { base, draft } => {
+            replace_definitions(catalog, &base, &draft)?;
+            Ok(
+                "Definitions saved. Inbox, proposals and applicable subscription refresh history retained; no tasks were started."
+                    .to_owned(),
+            )
+        }
+        Action::Tick => {
+            let added = catalog.tick(now.as_secs())?;
+            Ok(format!(
+                "Created {added} scheduled proposals; no tasks were started."
+            ))
+        }
+        Action::Manual(template) => {
+            ensure_current(catalog, template.as_ref())?;
+            let serial = REQUEST_SERIAL.fetch_add(1, Ordering::Relaxed);
+            let request_id = format!(
+                "desktop-{}-{}-{serial}",
+                now.as_millis(),
+                std::process::id()
+            );
+            let added = catalog.propose(&template.id, WorkflowEvent::Manual { request_id })?;
+            Ok(if added {
+                "Manual proposal created; review and handoff separately.".to_owned()
+            } else {
+                "That proposal already exists.".to_owned()
+            })
+        }
+        Action::Assign {
+            source,
+            source_project,
+            issue,
+            template,
+        } => {
+            ensure_current(catalog, template.as_ref())?;
+            let added = catalog.assign_issue(
+                source,
+                &source_project,
+                &issue,
+                &template.project_id,
+                &template.id,
+            )?;
+            Ok(if added {
+                "Issue assigned and proposal created; no tasks were started.".to_owned()
+            } else {
+                "Issue assigned; proposal already exists.".to_owned()
+            })
+        }
+    })?;
+    let saved_catalog = Catalog::load(&path)?;
+    let mut current = overview_with_runs(&saved_catalog);
+    if saving {
+        current.definitions = Some(definitions(&saved_catalog)?);
+    }
+    current.status = format!("{message}\n{}", current.status);
+    Ok(current)
+}
+
+fn ensure_current(catalog: &Catalog, template: &WorkflowTemplate) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        catalog.templates.iter().any(|current| current == template),
+        "Workflow changed since the catalog was displayed; reload and review it first."
+    );
+    Ok(())
+}
+
+const MAX_DEFINITION_BYTES: usize = 2 * 1024 * 1024;
+
+/// Produce an editor snapshot containing trusted definitions only. Any
+/// proposal, tracker item or run link is excluded from this editable JSON.
+fn definitions(catalog: &Catalog) -> anyhow::Result<String> {
+    let snapshot = Catalog {
+        version: catalog.version,
+        projects: catalog.projects.clone(),
+        specialists: catalog.specialists.clone(),
+        templates: catalog.templates.clone(),
+        subscriptions: catalog.subscriptions.clone(),
+        ..Catalog::default()
+    };
+    let json = serde_json::to_string_pretty(&snapshot)?;
+    anyhow::ensure!(
+        json.len() <= MAX_DEFINITION_BYTES,
+        "Definitions exceed the 2 MiB desktop editor limit; use the CLI."
+    );
+    Ok(json)
+}
+
+fn replace_definitions(catalog: &mut Catalog, base: &str, draft: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        draft.len() <= MAX_DEFINITION_BYTES,
+        "Definitions exceed the 2 MiB desktop editor limit."
+    );
+    anyhow::ensure!(
+        definitions(catalog)? == base,
+        "Definitions changed outside the editor. Preserve your draft, then reload."
+    );
+    let incoming: Catalog = serde_json::from_str(draft)?;
+    incoming.validate()?;
+    anyhow::ensure!(
+        incoming.proposals.is_empty()
+            && incoming.inbox.items.is_empty()
+            && incoming.subscription_refreshes.is_empty()
+            && incoming.subscription_cursor.is_none(),
+        "Only projects, specialists, templates and subscription configs can be edited."
+    );
+    // Check the complete candidate, including preserved assignments and frozen
+    // plans, before replacing the existing catalog.
+    let mut candidate = catalog.clone();
+    candidate.projects = incoming.projects;
+    candidate.specialists = incoming.specialists;
+    candidate.templates = incoming.templates;
+    candidate.subscriptions = incoming.subscriptions;
+    let subscription_ids: std::collections::BTreeSet<_> = candidate
+        .subscriptions
+        .iter()
+        .map(|subscription| subscription.id.clone())
+        .collect();
+    candidate
+        .subscription_refreshes
+        .retain(|id, _| subscription_ids.contains(id));
+    candidate.validate()?;
+    *catalog = candidate;
+    Ok(())
+}
+
+fn editor(scheme: Signal<Look>, board: Board) -> impl View {
+    vstack((
+        text("Catalog definitions")
+            .font_semibold(),
+        text("Edit only projects, specialists, templates and tracker subscription configurations using the catalog JSON format. Saving validates the local catalog; it never starts a workflow. Leaving this page discards unsaved edits.")
+            .text_color(tone(scheme, |p| p.muted))
+            .text_size(sized(12.0))
+            .leading(1.4),
+        text_area(board.draft, "Load the local catalog to begin")
+            .label("Workflow catalog JSON")
+            .disabled(bind(move |rt| board.busy.get(rt) || board.base.with(rt, Option::is_none)))
+            .flex_1()
+            .min_h(0.0)
+            .w_full(),
+        text(bind(move |rt| {
+            let length = board.draft.with(rt, String::len);
+            let draft = board.draft.get(rt);
+            let changed = board.base.with(rt, |base| base.as_ref().is_some_and(|base| &draft != base));
+            format!("{length} / {MAX_DEFINITION_BYTES} bytes{}", if changed { " · Unsaved edits" } else { "" })
+        })).text_size(sized(12.0)),
+        hstack((
+            button("Validate and save")
+                .bg(tone(scheme, |p| p.raised))
+                .disabled(bind(move |rt| {
+                    if board.busy.get(rt) { return true; }
+                    let draft = board.draft.get(rt);
+                    board.base.with(rt, |base| base.as_ref().is_none_or(|base| &draft == base || draft.len() > MAX_DEFINITION_BYTES))
+                }))
+                .on_click(move |cx, _| {
+                    if let Some(base) = board.base.get(cx) {
+                        let draft = board.draft.get(cx);
+                        start(cx, board, Action::SaveDefinitions { base, draft });
+                    }
+                }),
+            button("Discard edits and reload")
+                .bg(tone(scheme, |p| p.raised))
+                .disabled(bind(move |rt| board.busy.get(rt)))
+                .on_click(move |cx, _| start(cx, board, Action::LoadDefinitions)),
+            button("Discard edits and close")
+                .bg(tone(scheme, |p| p.raised))
+                .disabled(bind(move |rt| board.busy.get(rt)))
+                .on_click(move |cx, _| {
+                    board.editing.set(cx, false);
+                    board.base.set(cx, None);
+                    board.draft.set(cx, String::new());
+                }),
+        )).gap(8.0),
+    ))
+    .items_stretch()
+    .gap(8.0)
+    .flex_1()
+    .min_h(0.0)
+}
+
+fn team_state_dir() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("REXCODE_TEAM_STATE_DIR") {
+        return Some(PathBuf::from(path));
+    }
+    std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+        .map(|base| base.join("rexcode/teams"))
+}
+
+/// The worker reads only the newest linked run snapshots, never starts a run
+/// or invokes the provider. Unknown, oversized or corrupt state stays unknown.
+fn overview_with_runs(catalog: &Catalog) -> Overview {
+    let mut display = overview(catalog);
+    let Some(dir) = team_state_dir() else {
+        return display;
+    };
+    let start = display.cards.len() - catalog.proposals.len();
+    for (index, queued) in catalog
+        .proposals
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, queued)| queued.team_run_id.is_some())
+        .take(16)
+    {
+        if let Some(id) = &queued.team_run_id {
+            let summary = read_run(&dir, id)
+                .map(|state| run_summary(&state))
+                .unwrap_or_else(|_| {
+                    "Run status unavailable in the selected local state directory.".to_owned()
+                });
+            display.cards[start + index]
+                .detail
+                .push_str(&format!("\n{summary}"));
+        }
+    }
+    display
+}
+
+fn read_run(dir: &Path, id: &str) -> anyhow::Result<State> {
+    const MAX_RUN_BYTES: u64 = 512 * 1024;
+    anyhow::ensure!(
+        id.starts_with("run-")
+            && id.len() <= 128
+            && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
+        "invalid run id"
+    );
+    let run_dir = dir.join(id);
+    anyhow::ensure!(
+        std::fs::symlink_metadata(&run_dir)?.is_dir(),
+        "not a regular run directory"
+    );
+    let path = run_dir.join("state.json");
+    anyhow::ensure!(
+        std::fs::symlink_metadata(&path)?.is_file(),
+        "not a regular run state file"
+    );
+    let file = std::fs::File::open(path)?;
+    anyhow::ensure!(file.metadata()?.is_file(), "not a regular state file");
+    let mut bytes = Vec::new();
+    file.take(MAX_RUN_BYTES + 1).read_to_end(&mut bytes)?;
+    anyhow::ensure!(
+        bytes.len() as u64 <= MAX_RUN_BYTES,
+        "run state exceeds desktop preview limit"
+    );
+    let state: State = serde_json::from_slice(&bytes)?;
+    anyhow::ensure!(
+        state.version == 1 && state.id == id,
+        "unexpected run identity or version"
+    );
+    state.plan.validate()?;
+    anyhow::ensure!(
+        state.tasks.len() == state.plan.tasks.len()
+            && state
+                .plan
+                .tasks
+                .iter()
+                .all(|task| state.tasks.contains_key(&task.id)),
+        "run task state does not match plan"
+    );
+    Ok(state)
+}
+
+fn run_summary(run: &State) -> String {
+    let tasks = run.tasks.len();
+    let done = run
+        .tasks
+        .values()
+        .filter(|task| task.status == TaskStatus::Done)
+        .count();
+    let running = run
+        .tasks
+        .values()
+        .filter(|task| task.status == TaskStatus::Running)
+        .count();
+    let failed = run
+        .tasks
+        .values()
+        .filter(|task| task.status == TaskStatus::Failed)
+        .count();
+    let reviews = std::iter::once(&run.plan_review)
+        .chain(run.tasks.values().filter_map(|task| task.review.as_ref()))
+        .chain(run.integration.as_ref().and_then(|i| i.review.as_ref()));
+    let (findings, unresolved) = reviews.fold((0_usize, 0_usize), |(n, pending), review| {
+        (
+            n.saturating_add(review.findings.len()),
+            pending + usize::from(!review.passes()),
+        )
+    });
+    format!(
+        "Local run state: {:?} · {done}/{tasks} tasks done · {running} running · {failed} failed · {findings} reported findings · {unresolved} reviews awaiting acceptance",
+        run.status
+    )
 }
 
 #[cfg(test)]
@@ -623,6 +1052,52 @@ mod tests {
     }
 
     #[test]
+    fn subscription_editor_preserves_refresh_history_and_projects_status() -> anyhow::Result<()> {
+        use rexcode_teams::workflow_store::SubscriptionRefresh;
+        // Use a valid issue-triggered workflow so the full catalog validator is exercised.
+        let catalog_json = serde_json::json!({
+            "version": 1,
+            "projects": [{"id":"demo","name":"Demo"}],
+            "specialists":[{"id":"qa","name":"QA","guidance":"Check fixtures."}],
+            "templates":[{"id":"audit","name":"Audit","project_id":"demo","trigger":{"kind":"issue","source":"github"},
+                          "steps":[{"id":"verify","specialist_id":"qa","files":["src/"],"prompt":"Check fixture.","checks":[["cargo","test"]]}],
+                          "max_writers":1,"timeout_seconds":60}],
+            "subscriptions":[{"id":"incoming","source":"github","source_project":"owner/demo","project":"demo","workflow":"audit",
+                              "enabled":true,"interval_seconds":3600,"limit":50,"accepted_statuses":["open"],"required_labels":["bug"]}]
+        });
+        let mut catalog: Catalog = serde_json::from_value(catalog_json)?;
+        let config = catalog.subscriptions[0].clone();
+        catalog.subscription_refreshes.insert(
+            config.id.clone(),
+            SubscriptionRefresh {
+                config: config.clone(),
+                last_refresh_unix_seconds: 100,
+            },
+        );
+        catalog.validate()?;
+        let base = definitions(&catalog)?;
+        let mut editable: Catalog = serde_json::from_str(&base)?;
+        assert!(editable.subscription_refreshes.is_empty());
+        editable.subscriptions[0].enabled = false;
+        replace_definitions(&mut catalog, &base, &definitions(&editable)?)?;
+        assert_eq!(catalog.subscription_refreshes["incoming"].config, config);
+        let projected = overview(&catalog);
+        let card = projected
+            .cards
+            .iter()
+            .find(|card| card.badge == "Subscription disabled")
+            .ok_or_else(|| anyhow::anyhow!("missing subscription"))?;
+        assert!(card.detail.contains("Configuration changed"));
+        assert!(card.detail.contains("bug"));
+        assert!(card.actions.is_empty());
+        let disabled_base = definitions(&catalog)?;
+        editable.subscriptions.clear();
+        replace_definitions(&mut catalog, &disabled_base, &definitions(&editable)?)?;
+        assert!(catalog.subscription_refreshes.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn editor_rejects_invalid_json_without_mutation() -> anyhow::Result<()> {
         let mut catalog = Catalog::default();
         let base = definitions(&catalog)?;
@@ -709,369 +1184,4 @@ mod tests {
             "Manual request example"
         );
     }
-}
-
-static ACTIVE: AtomicBool = AtomicBool::new(false);
-static REQUEST_SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Permit;
-
-impl Drop for Permit {
-    fn drop(&mut self) {
-        ACTIVE.store(false, Ordering::Release);
-    }
-}
-
-// The catalog may be locked by a CLI operation. Never block the desktop's
-// rendering thread and never allow a pile of pending UI operations.
-fn start(cx: &mut Cx, board: Board, action: Action) {
-    if board.busy.get(cx) {
-        return;
-    }
-    if ACTIVE.swap(true, Ordering::AcqRel) {
-        set(
-            cx,
-            board.status,
-            "Another workflow catalog request is still running.".into(),
-        );
-        return;
-    }
-    board.busy.set(cx, true);
-    set(cx, board.status, "Working with the local catalog…".into());
-    let permit = Permit;
-    let (sender, receiver) = mpsc::channel();
-    let _ = std::thread::Builder::new()
-        .name("workflow-catalog".into())
-        .spawn(move || {
-            let result = perform(action).map_err(|error| preview(&format!("{error:#}")));
-            drop(permit);
-            let _ = sender.send(result);
-        });
-    poll(cx, board, receiver);
-}
-
-fn poll(cx: &mut Cx, board: Board, receiver: Receiver<Result<Overview, String>>) {
-    cx.spawn(
-        async { tokio::time::sleep(Duration::from_millis(75)).await },
-        move |cx, ()| match receiver.try_recv() {
-            Ok(Ok(next)) => {
-                set(cx, board.status, next.status);
-                set(cx, board.cards, next.cards);
-                if let Some(text) = next.definitions {
-                    set(cx, board.draft, text.clone());
-                    set(cx, board.base, Some(text));
-                }
-                board.busy.set(cx, false);
-            }
-            Ok(Err(error)) => {
-                set(cx, board.status, error);
-                board.busy.set(cx, false);
-            }
-            Err(TryRecvError::Empty) => poll(cx, board, receiver),
-            Err(TryRecvError::Disconnected) => {
-                set(cx, board.status, "Workflow catalog request stopped.".into());
-                board.busy.set(cx, false);
-            }
-        },
-    );
-}
-
-fn perform(action: Action) -> anyhow::Result<Overview> {
-    if matches!(action, Action::Reload) {
-        return Ok(load());
-    }
-    let path = path().ok_or_else(|| anyhow::anyhow!("Set XDG_STATE_HOME or HOME first."))?;
-    if matches!(action, Action::LoadDefinitions) {
-        let catalog = Catalog::load(&path)?;
-        let mut result = overview_with_runs(&catalog);
-        result.definitions = Some(definitions(&catalog)?);
-        result.status =
-            "Definitions loaded. Edit the JSON, then explicitly validate and save.".into();
-        return Ok(result);
-    }
-    let saving = matches!(action, Action::SaveDefinitions { .. });
-    let now = SystemTime::now().duration_since(UNIX_EPOCH)?;
-    let message = Catalog::edit(&path, |catalog| match action {
-        Action::Reload | Action::LoadDefinitions => anyhow::bail!("read handled separately"),
-        Action::SaveDefinitions { base, draft } => {
-            replace_definitions(catalog, &base, &draft)?;
-            Ok(
-                "Definitions saved. Inbox and proposals retained; no tasks were started."
-                    .to_owned(),
-            )
-        }
-        Action::Tick => {
-            let added = catalog.tick(now.as_secs())?;
-            Ok(format!(
-                "Created {added} scheduled proposals; no tasks were started."
-            ))
-        }
-        Action::Manual(template) => {
-            ensure_current(catalog, template.as_ref())?;
-            let serial = REQUEST_SERIAL.fetch_add(1, Ordering::Relaxed);
-            let request_id = format!(
-                "desktop-{}-{}-{serial}",
-                now.as_millis(),
-                std::process::id()
-            );
-            let added = catalog.propose(&template.id, WorkflowEvent::Manual { request_id })?;
-            Ok(if added {
-                "Manual proposal created; review and handoff separately.".to_owned()
-            } else {
-                "That proposal already exists.".to_owned()
-            })
-        }
-        Action::Assign {
-            source,
-            source_project,
-            issue,
-            template,
-        } => {
-            ensure_current(catalog, template.as_ref())?;
-            let added = catalog.assign_issue(
-                source,
-                &source_project,
-                &issue,
-                &template.project_id,
-                &template.id,
-            )?;
-            Ok(if added {
-                "Issue assigned and proposal created; no tasks were started.".to_owned()
-            } else {
-                "Issue assigned; proposal already exists.".to_owned()
-            })
-        }
-    })?;
-    let saved_catalog = Catalog::load(&path)?;
-    let mut current = overview_with_runs(&saved_catalog);
-    if saving {
-        current.definitions = Some(definitions(&saved_catalog)?);
-    }
-    current.status = format!("{message}\n{}", current.status);
-    Ok(current)
-}
-
-fn ensure_current(catalog: &Catalog, template: &WorkflowTemplate) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        catalog.templates.iter().any(|current| current == template),
-        "Workflow changed since the catalog was displayed; reload and review it first."
-    );
-    Ok(())
-}
-
-const MAX_DEFINITION_BYTES: usize = 2 * 1024 * 1024;
-
-/// Produce an editor snapshot containing trusted definitions only. Any
-/// proposal, tracker item or run link is excluded from this editable JSON.
-fn definitions(catalog: &Catalog) -> anyhow::Result<String> {
-    let snapshot = Catalog {
-        version: catalog.version,
-        projects: catalog.projects.clone(),
-        specialists: catalog.specialists.clone(),
-        templates: catalog.templates.clone(),
-        ..Catalog::default()
-    };
-    let json = serde_json::to_string_pretty(&snapshot)?;
-    anyhow::ensure!(
-        json.len() <= MAX_DEFINITION_BYTES,
-        "Definitions exceed the 2 MiB desktop editor limit; use the CLI."
-    );
-    Ok(json)
-}
-
-fn replace_definitions(catalog: &mut Catalog, base: &str, draft: &str) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        draft.len() <= MAX_DEFINITION_BYTES,
-        "Definitions exceed the 2 MiB desktop editor limit."
-    );
-    anyhow::ensure!(
-        definitions(catalog)? == base,
-        "Definitions changed outside the editor. Preserve your draft, then reload."
-    );
-    let incoming: Catalog = serde_json::from_str(draft)?;
-    incoming.validate()?;
-    anyhow::ensure!(
-        incoming.proposals.is_empty() && incoming.inbox.items.is_empty(),
-        "Only projects, specialists and templates can be edited."
-    );
-    // Check the complete candidate, including preserved assignments and frozen
-    // plans, before replacing the existing catalog.
-    let mut candidate = catalog.clone();
-    candidate.projects = incoming.projects;
-    candidate.specialists = incoming.specialists;
-    candidate.templates = incoming.templates;
-    candidate.validate()?;
-    *catalog = candidate;
-    Ok(())
-}
-
-fn editor(scheme: Signal<Look>, board: Board) -> impl View {
-    vstack((
-        text("Catalog definitions")
-            .font_semibold(),
-        text("Edit only projects, specialists and templates using the catalog JSON format. Saving validates the local catalog; it never starts a workflow. Leaving this page discards unsaved edits.")
-            .text_color(tone(scheme, |p| p.muted))
-            .text_size(sized(12.0))
-            .leading(1.4),
-        text_area(board.draft, "Load the local catalog to begin")
-            .label("Workflow catalog JSON")
-            .disabled(bind(move |rt| board.busy.get(rt) || board.base.with(rt, Option::is_none)))
-            .flex_1()
-            .min_h(0.0)
-            .w_full(),
-        text(bind(move |rt| {
-            let length = board.draft.with(rt, String::len);
-            let draft = board.draft.get(rt);
-            let changed = board.base.with(rt, |base| base.as_ref().is_some_and(|base| &draft != base));
-            format!("{length} / {MAX_DEFINITION_BYTES} bytes{}", if changed { " · Unsaved edits" } else { "" })
-        })).text_size(sized(12.0)),
-        hstack((
-            button("Validate and save")
-                .bg(tone(scheme, |p| p.raised))
-                .disabled(bind(move |rt| {
-                    if board.busy.get(rt) { return true; }
-                    let draft = board.draft.get(rt);
-                    board.base.with(rt, |base| base.as_ref().is_none_or(|base| &draft == base || draft.len() > MAX_DEFINITION_BYTES))
-                }))
-                .on_click(move |cx, _| {
-                    if let Some(base) = board.base.get(cx) {
-                        let draft = board.draft.get(cx);
-                        start(cx, board, Action::SaveDefinitions { base, draft });
-                    }
-                }),
-            button("Discard edits and reload")
-                .bg(tone(scheme, |p| p.raised))
-                .disabled(bind(move |rt| board.busy.get(rt)))
-                .on_click(move |cx, _| start(cx, board, Action::LoadDefinitions)),
-            button("Discard edits and close")
-                .bg(tone(scheme, |p| p.raised))
-                .disabled(bind(move |rt| board.busy.get(rt)))
-                .on_click(move |cx, _| {
-                    board.editing.set(cx, false);
-                    board.base.set(cx, None);
-                    board.draft.set(cx, String::new());
-                }),
-        )).gap(8.0),
-    ))
-    .items_stretch()
-    .gap(8.0)
-    .flex_1()
-    .min_h(0.0)
-}
-
-fn team_state_dir() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("REXCODE_TEAM_STATE_DIR") {
-        return Some(PathBuf::from(path));
-    }
-    std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
-        .map(|base| base.join("rexcode/teams"))
-}
-
-/// The worker reads only the newest linked run snapshots, never starts a run
-/// or invokes the provider. Unknown, oversized or corrupt state stays unknown.
-fn overview_with_runs(catalog: &Catalog) -> Overview {
-    let mut display = overview(catalog);
-    let Some(dir) = team_state_dir() else {
-        return display;
-    };
-    let start = display.cards.len() - catalog.proposals.len();
-    for (index, queued) in catalog
-        .proposals
-        .iter()
-        .enumerate()
-        .rev()
-        .filter(|(_, queued)| queued.team_run_id.is_some())
-        .take(16)
-    {
-        if let Some(id) = &queued.team_run_id {
-            let summary = read_run(&dir, id)
-                .map(|state| run_summary(&state))
-                .unwrap_or_else(|_| {
-                    "Run status unavailable in the selected local state directory.".to_owned()
-                });
-            display.cards[start + index]
-                .detail
-                .push_str(&format!("\n{summary}"));
-        }
-    }
-    display
-}
-
-fn read_run(dir: &Path, id: &str) -> anyhow::Result<State> {
-    const MAX_RUN_BYTES: u64 = 512 * 1024;
-    anyhow::ensure!(
-        id.starts_with("run-")
-            && id.len() <= 128
-            && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
-        "invalid run id"
-    );
-    let run_dir = dir.join(id);
-    anyhow::ensure!(
-        std::fs::symlink_metadata(&run_dir)?.is_dir(),
-        "not a regular run directory"
-    );
-    let path = run_dir.join("state.json");
-    anyhow::ensure!(
-        std::fs::symlink_metadata(&path)?.is_file(),
-        "not a regular run state file"
-    );
-    let file = std::fs::File::open(path)?;
-    anyhow::ensure!(file.metadata()?.is_file(), "not a regular state file");
-    let mut bytes = Vec::new();
-    file.take(MAX_RUN_BYTES + 1).read_to_end(&mut bytes)?;
-    anyhow::ensure!(
-        bytes.len() as u64 <= MAX_RUN_BYTES,
-        "run state exceeds desktop preview limit"
-    );
-    let state: State = serde_json::from_slice(&bytes)?;
-    anyhow::ensure!(
-        state.version == 1 && state.id == id,
-        "unexpected run identity or version"
-    );
-    state.plan.validate()?;
-    anyhow::ensure!(
-        state.tasks.len() == state.plan.tasks.len()
-            && state
-                .plan
-                .tasks
-                .iter()
-                .all(|task| state.tasks.contains_key(&task.id)),
-        "run task state does not match plan"
-    );
-    Ok(state)
-}
-
-fn run_summary(run: &State) -> String {
-    let tasks = run.tasks.len();
-    let done = run
-        .tasks
-        .values()
-        .filter(|task| task.status == TaskStatus::Done)
-        .count();
-    let running = run
-        .tasks
-        .values()
-        .filter(|task| task.status == TaskStatus::Running)
-        .count();
-    let failed = run
-        .tasks
-        .values()
-        .filter(|task| task.status == TaskStatus::Failed)
-        .count();
-    let reviews = std::iter::once(&run.plan_review)
-        .chain(run.tasks.values().filter_map(|task| task.review.as_ref()))
-        .chain(run.integration.as_ref().and_then(|i| i.review.as_ref()));
-    let (findings, unresolved) = reviews.fold((0_usize, 0_usize), |(n, pending), review| {
-        (
-            n.saturating_add(review.findings.len()),
-            pending + usize::from(!review.passes()),
-        )
-    });
-    format!(
-        "Local run state: {:?} · {done}/{tasks} tasks done · {running} running · {failed} failed · {findings} reported findings · {unresolved} reviews awaiting acceptance",
-        run.status
-    )
 }

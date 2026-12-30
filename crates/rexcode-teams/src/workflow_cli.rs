@@ -8,11 +8,12 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, ensure};
 use rexcode_teams::workflow::{IssueSource, WorkflowEvent};
-use rexcode_teams::workflow_store::Catalog;
+use rexcode_teams::workflow_store::{Catalog, TrackerSubscription};
 use rexcode_teams::{RunStatus, Team};
 
 const USAGE: &str = "workflow catalog init | catalog show | catalog import FILE\n\
 workflow propose WORKFLOW REQUEST_ID | tick UNIX_SECONDS | tick-now | work-once\n\
+workflow refresh-due [UNIX_SECONDS]\n\
 workflow inbox import github|linear SOURCE_PROJECT FILE\n\
 workflow inbox fetch github REPO LIMIT\n\
 workflow inbox fetch linear SOURCE_PROJECT TEAM_KEY LIMIT [CURSOR]\n\
@@ -59,13 +60,23 @@ fn import_catalog(path: &Path, file: &str) -> Result<()> {
         .context("invalid catalog import JSON")?;
     incoming.validate()?;
     ensure!(
-        incoming.proposals.is_empty() && incoming.inbox.items.is_empty(),
-        "only reviewed projects, specialists and workflow templates may be imported"
+        incoming.proposals.is_empty()
+            && incoming.inbox.items.is_empty()
+            && incoming.subscription_refreshes.is_empty()
+            && incoming.subscription_cursor.is_none(),
+        "only reviewed projects, specialists, workflow templates and tracker subscriptions may be imported"
     );
     Catalog::edit(path, |catalog| {
         catalog.projects = incoming.projects;
         catalog.specialists = incoming.specialists;
         catalog.templates = incoming.templates;
+        catalog.subscriptions = incoming.subscriptions;
+        catalog.subscription_refreshes.retain(|id, _| {
+            catalog
+                .subscriptions
+                .iter()
+                .any(|subscription| &subscription.id == id)
+        });
         catalog.validate()
     })
 }
@@ -83,6 +94,98 @@ fn assign(
     workflow: &str,
 ) -> Result<bool> {
     catalog.assign_issue(source, source_project, external_id, project, workflow)
+}
+
+const MAX_REFRESHES: usize = 4;
+
+#[derive(Default)]
+struct RefreshSummary {
+    attempted: usize,
+    imported: usize,
+    proposed: usize,
+    failed: usize,
+}
+
+/// Fetch one bounded page, outside the catalog lock. The response contains
+/// imported metadata only; no automatic runtime work or tracker mutations.
+fn fetch_page(subscription: &TrackerSubscription) -> Result<(Vec<u8>, bool)> {
+    match subscription.source {
+        IssueSource::Github => {
+            let bytes = rexcode_teams::tracker_fetch::fetch_github(
+                &subscription.source_project,
+                subscription.limit,
+            )?;
+            // The GitHub list is always a partial snapshot.
+            Ok((bytes, true))
+        }
+        IssueSource::Linear => {
+            let team = subscription
+                .linear_team_key
+                .as_deref()
+                .context("Linear subscription has no team key")?;
+            let page = rexcode_teams::tracker_fetch::fetch_linear(team, subscription.limit, None)?;
+            Ok((page.bytes, page.next_cursor.is_some()))
+        }
+    }
+}
+
+fn refresh_due(
+    path: &Path,
+    now: u64,
+    mut fetch: impl FnMut(&TrackerSubscription) -> Result<(Vec<u8>, bool)>,
+) -> Result<RefreshSummary> {
+    // Advance the attempt cursor atomically even if every fetch fails.
+    // No success timestamp is written until a page is applied.
+    let (due_count, selected) = Catalog::edit(path, |catalog| {
+        let due_count = catalog.due_subscriptions(now)?.len();
+        let selected = catalog.claim_due_subscriptions(now, MAX_REFRESHES)?;
+        Ok((due_count, selected))
+    })?;
+    let mut summary = RefreshSummary::default();
+    if due_count > selected.len() {
+        println!(
+            "{} due subscriptions deferred to a later refresh",
+            due_count - selected.len()
+        );
+    }
+    for subscription in selected {
+        summary.attempted += 1;
+        let fetched = fetch(&subscription);
+        let result = fetched.and_then(|(bytes, partial)| {
+            // A user may have removed, paused or changed the subscription
+            // while I/O was in progress; apply validates the same config and
+            // cadence inside the serialized read-modify-write transaction.
+            let result = Catalog::edit(path, |catalog| {
+                catalog.apply_subscription_page(&subscription.id, &subscription, now, &bytes)
+            })?;
+            Ok((result, partial))
+        });
+        match result {
+            Ok((result, partial)) => {
+                summary.imported += result.imported;
+                summary.proposed += result.proposed;
+                println!(
+                    "Subscription {:?}: {} imported, {} proposed, {} skipped{}",
+                    subscription.id,
+                    result.imported,
+                    result.proposed,
+                    result.skipped,
+                    if partial { " (partial page)" } else { "" }
+                );
+            }
+            Err(error) => {
+                summary.failed += 1;
+                // Tracker responses, headers and other untrusted data are not
+                // printed. Fetch adapters provide ordinary contextual errors.
+                eprintln!(
+                    "Subscription {:?}: refresh not applied ({:?})",
+                    subscription.id,
+                    format!("{error:#}")
+                );
+            }
+        }
+    }
+    Ok(summary)
 }
 
 fn reviewed_plan(
@@ -186,6 +289,23 @@ pub(super) fn execute(
                     "proposal already exists"
                 }
             );
+        }
+        ["refresh-due"] | ["refresh-due", _] => {
+            let now = match words.get(1) {
+                Some(seconds) => seconds.parse::<u64>().context("invalid Unix timestamp")?,
+                None => std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .context("current time predates Unix epoch")?
+                    .as_secs(),
+            };
+            let summary = refresh_due(path, now, fetch_page)?;
+            println!(
+                "{} attempted, {} imported, {} proposed, {} failed; no runs started",
+                summary.attempted, summary.imported, summary.proposed, summary.failed
+            );
+            if summary.failed != 0 {
+                return Ok(ExitCode::FAILURE);
+            }
         }
         ["work-once"] => return work_once(team, &Catalog::load(path)?),
         ["tick-now"] => {
@@ -362,6 +482,78 @@ mod tests {
                  "max_writers":1,"timeout_seconds":60}
             ]
         }))?)
+    }
+
+    #[test]
+    fn refresh_due_uses_mock_and_rejects_changed_subscription() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("catalog.json");
+        let mut initial = catalog()?;
+        let subscription: TrackerSubscription = serde_json::from_value(serde_json::json!({
+            "id":"watch","source":"github","source_project":"org/repo","linear_team_key":null,
+            "project":"demo","workflow":"triage","enabled":true,"interval_seconds":3600,
+            "limit":10,"accepted_statuses":["OPEN"],"required_labels":[]
+        }))?;
+        initial.subscriptions.push(subscription);
+        initial.save(&path)?;
+        let page = br#"[{"number":7,"title":"Untrusted issue title","state":"OPEN","url":"https://example.org/7"}]"#;
+        let mut calls = 0;
+        let first = refresh_due(&path, 3600, |_| {
+            calls += 1;
+            Ok((page.to_vec(), true))
+        })?;
+        assert_eq!(first.attempted, 1);
+        assert_eq!(first.failed, 0);
+        assert_eq!(first.proposed, 1);
+        let duplicate = refresh_due(&path, 3601, |_| {
+            calls += 1;
+            Ok((page.to_vec(), true))
+        })?;
+        assert_eq!(duplicate.attempted, 0);
+        assert_eq!(calls, 1);
+        let stale = refresh_due(&path, 7200, |_| {
+            Catalog::edit(&path, |catalog| {
+                catalog.subscriptions[0].enabled = false;
+                Ok(())
+            })?;
+            Ok((page.to_vec(), true))
+        })?;
+        assert_eq!(stale.failed, 1);
+        let reloaded = Catalog::load(&path)?;
+        assert!(!reloaded.subscriptions[0].enabled);
+        assert_eq!(reloaded.proposals.len(), 1);
+        assert!(reloaded.proposals[0].team_run_id.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn refresh_batches_rotate_past_failed_subscriptions() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("catalog.json");
+        let mut initial = catalog()?;
+        for index in 0..6 {
+            let subscription: TrackerSubscription = serde_json::from_value(serde_json::json!({
+                "id":format!("watch-{index}"),"source":"github","source_project":format!("org/repo-{index}"),
+                "project":"demo","workflow":"triage","enabled":true,"interval_seconds":60,
+                "limit":10,"accepted_statuses":["OPEN"]
+            }))?;
+            initial.subscriptions.push(subscription);
+        }
+        initial.save(&path)?;
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..6 {
+            let summary = refresh_due(&path, 60, |subscription| {
+                seen.insert(subscription.id.clone());
+                anyhow::bail!("synthetic failure")
+            })?;
+            assert_eq!(summary.attempted, MAX_REFRESHES);
+            assert_eq!(summary.failed, MAX_REFRESHES);
+        }
+        let reloaded = Catalog::load(&path)?;
+        assert_eq!(seen.len(), 6);
+        assert!(reloaded.subscription_refreshes.is_empty());
+        assert!(reloaded.proposals.is_empty());
+        Ok(())
     }
 
     #[test]

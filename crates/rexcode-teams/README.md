@@ -100,6 +100,54 @@ credential is stored in the catalog. Network and credential setup are explicit,
 never triggered when the workflow dashboard opens. Failed/partial fetches leave
 the catalog unchanged.
 
+### Proactive tracker subscriptions
+
+A subscription is an explicit mapping from a GitHub repository or Linear
+workspace/team to a project and matching issue-triggered workflow. The example
+catalog ships with subscriptions **disabled**. Edit the definitions in the
+desktop or a reviewed JSON catalog to enable a mapping after replacing the
+example source with your own. A subscription includes:
+
+```json
+{
+  "id": "github-bugs",
+  "source": "github",
+  "source_project": "owner/repo",
+  "project": "example",
+  "workflow": "bug-fix",
+  "enabled": true,
+  "interval_seconds": 900,
+  "limit": 50,
+  "accepted_statuses": ["OPEN"],
+  "required_labels": ["bug"]
+}
+```
+
+For Linear also supply `linear_team_key` (e.g. `ENG`) and a
+workspace-qualified `source_project` (e.g. `workspace:ENG`), matching the
+Linear issue-triggered workflow. Status and label matching is
+ASCII-case-insensitive and all required labels must be present. An enabled
+mapping requires a nonempty accepted status list and a refresh interval of
+at least 60 seconds.
+
+```sh
+rexcode-team workflow refresh-due
+```
+
+Run this command explicitly, or configure a separate opt-in user timer to
+invoke it periodically. It fetches bounded first pages only for enabled due
+subscriptions, imports the issue snapshots, and creates local review proposals
+for issues matching the filters. It does not overwrite an issue's different
+existing assignment. The refresh is checked again against the exact current
+configuration before writing the catalog; failure or a changed/disabled
+subscription does not record success. A repeated refresh does not duplicate a
+proposal. Both tracker fetches require the authentication setup described above.
+No tracker mutations, agent execution, or approval occurs during refresh.
+The Workflows dashboard presents the configured subscriptions and the last
+successful refresh. First pages are bounded rather than complete tracker
+mirrors: use explicit snapshot import or fetch with a cursor for further
+history. Use the CLI to approve and execute a reviewed proposal.
+
 The assignment produces a reviewable proposal keyed by project, template,
 source and issue identity. External issue text stays separate from the
 generated instructions. Review the issue and create your own trusted context
@@ -168,7 +216,9 @@ WantedBy=timers.target
 Enable or disable this optional **proposal-only** timer yourself with
 `systemctl --user enable --now rexcode-workflows.timer` or
 `systemctl --user disable --now rexcode-workflows.timer`. It does not enable
-unattended worker execution or tracker polling.
+unattended worker execution or tracker polling. To poll configured trackers,
+enable a separate user timer for `workflow refresh-due` only after reviewing
+and enabling the subscriptions.
 
 If you want previously approved runs to be picked up without another
 manual command, explicitly run `rexcode-team workflow work-once` or
