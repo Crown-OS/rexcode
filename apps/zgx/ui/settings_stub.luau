@@ -368,6 +368,13 @@ local answers: { [string]: (arg: any) -> any } = {
 		end
 		return settled({ version = "0.2.140" })
 	end,
+	["about.automatic"] = function(on: any)
+		local next = about_next:peek()
+		if next ~= "ok" then
+			return settled(nil, next)
+		end
+		return settled(on == true)
+	end,
 	["fonts.list"] = function()
 		return settled({
 			{ family = "Fira Code", mono = true },

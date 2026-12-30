@@ -114,7 +114,7 @@ pub async fn update(edge_url: &str, check_only: bool) -> anyhow::Result<()> {
         InstallKind::Unmanaged => {
             bail!(
                 "this binary is not update-managed (source build or hand-copied).\n\
-                 Linux: curl -fsSL https://rexcode.invalid/install.sh | sh, or run install.sh from the release tarball\n\
+                 Linux: curl -fsSL https://github.com/Crown-OS/rexcode/releases/latest/download/install.sh | sh, or run install.sh from the release tarball\n\
                  macOS: download the new Rexcode.app dmg, or rebuild from source.\n\
                  Windows: install with the Rexcode setup .exe from {}, or rebuild from source.",
                 rexcode_update::LATEST_RELEASE_PAGE

@@ -1,7 +1,12 @@
 #!/bin/sh
 set -eu
 
-BASE="${REXCODE_BASE_URL:-https://rexcode.invalid}"
+PROJECT="https://github.com/Crown-OS/rexcode"
+if [ -n "${REXCODE_BASE_URL:-}" ]; then
+  FEED="$REXCODE_BASE_URL/releases"
+else
+  FEED="$PROJECT/releases/latest/download"
+fi
 
 os="$(uname -s)"
 arch="$(uname -m)"
@@ -9,7 +14,7 @@ case "$os" in
   Linux) plat=linux ;;
   Darwin)
     echo "rexcode install: on macOS, download the desktop app instead:" >&2
-    echo "  $BASE/releases/latest.txt → $BASE/releases/rexcode-<version>-macos-arm64.dmg" >&2
+    echo "  $PROJECT/releases/latest (rexcode-<version>-macos-arm64.dmg)" >&2
     exit 1
     ;;
   *)
@@ -26,7 +31,7 @@ case "$arch" in
     ;;
 esac
 
-ver="$(curl -fsSL "$BASE/releases/latest.txt" | tr -d '[:space:]')"
+ver="$(curl -fsSL "$FEED/latest.txt" | tr -d '[:space:]')"
 case "$ver" in
   "" | -* | .* | *[!A-Za-z0-9._+-]*)
     echo "rexcode install: could not resolve valid latest version '$ver'" >&2
@@ -159,7 +164,8 @@ fi
 
 tmp="$(mktemp -d)"
 echo "downloading rexcode $ver ($plat-$arch)…"
-curl -fSL --progress-bar "$BASE/releases/$file" -o "$tmp/$file"
+[ -n "${REXCODE_BASE_URL:-}" ] || FEED="$PROJECT/releases/download/v$ver"
+curl -fSL --progress-bar "$FEED/$file" -o "$tmp/$file"
 
 mkdir -p "$app_root" "$releases_root"
 exec 9>"$data_root/.install.lock"

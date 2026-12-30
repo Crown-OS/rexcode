@@ -7,6 +7,7 @@ local Menu = require("@ds/menu")
 local toast = require("@ds/toast")
 local status = require("@ds/status")
 local route = require("@app/screens/shell/route")
+local host = require("@app/screens/settings/host")
 
 local M = {}
 
@@ -351,6 +352,43 @@ local function act(r: any, close: () -> ())
 			failed(name, err)
 		end)
 	end
+end
+
+M.updating = ui.state("shell_update_updating", false)
+
+-- One press for this device's Rexcode: src/about.rs downloads it, installs it and restarts.
+function M.update_here(stopped: (why: string) -> ())
+	if M.updating:peek() then
+		return
+	end
+	asked_this_run = true
+	M.updating:set(true)
+	host.call("about.apply", { restart = true }):after(function() end, function(err: any)
+		asked_this_run = false
+		restarted_from:set(nil)
+		M.updating:set(false)
+		stopped(if type(err) == "table" then err.message else tostring(err))
+	end)
+end
+
+ui.effect(function()
+	local a: any = about:get()
+	if a and M.updating:get() and (a.flow == "ready" or a.flow == "installed") then
+		restarted_from:set(a.app_version)
+	end
+end)
+
+function M.later()
+	M.updating:set(false)
+	host.invoke("about.later")
+end
+
+function M.passed(version: string): boolean
+	return skipped:get()["here:rexcode"] == version
+end
+
+function M.chats_here(): number
+	return running_on("", true)
 end
 
 local function action_button(r: any, close: () -> ()): Node

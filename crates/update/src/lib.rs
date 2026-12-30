@@ -290,6 +290,9 @@ async fn fetch_latest_from(base: &str) -> anyhow::Result<Manifest> {
         }
         Err(err) => tracing::debug!(error = %err, "manifest.json fetch failed; trying latest.txt"),
     }
+    if let Some(repository) = base.strip_suffix(GITHUB_LATEST) {
+        return latest_github_release(&client, repository).await;
+    }
     let latest_url = format!("{base}/latest.txt");
     let response = fetch_release_metadata(&client, &latest_url)
         .await
@@ -310,6 +313,30 @@ async fn fetch_latest_from(base: &str) -> anyhow::Result<Manifest> {
         version,
         ..Manifest::default()
     })
+}
+
+/// A release made without a manifest still says its version: GitHub sends
+/// `releases/latest` on to that release's tag.
+async fn latest_github_release(client: &reqwest::Client, repository: &str) -> anyhow::Result<Manifest> {
+    let response = client
+        .get(format!("{repository}/releases/latest"))
+        .timeout(RELEASE_METADATA_TIMEOUT)
+        .send()
+        .await
+        .context("fetching the latest release")?;
+    anyhow::ensure!(
+        response.status().is_success(),
+        "fetching the latest release: HTTP {}",
+        response.status()
+    );
+    let version = tagged_version(response.url().path()).context("the repository has no release yet")?;
+    Ok(Manifest { version, ..Manifest::default() })
+}
+
+fn tagged_version(path: &str) -> Option<String> {
+    let (_, tag) = path.split_once("/releases/tag/")?;
+    let version = tag.strip_prefix('v').unwrap_or(tag);
+    parse_version(version).map(|_| version.to_owned())
 }
 
 #[derive(Debug)]
@@ -420,6 +447,13 @@ pub const RELEASES_PAGE: &str = "https://github.com/Crown-OS/rexcode/releases";
 
 pub const LATEST_RELEASE_PAGE: &str = "https://github.com/Crown-OS/rexcode/releases/latest";
 
+const GITHUB_FEED: &str = "https://github.com/Crown-OS/rexcode/releases/latest/download";
+const GITHUB_LATEST: &str = "/releases/latest/download";
+
+/// Whether the release feed has a beta channel. GitHub's `latest` release is
+/// always a stable one, so there is nothing for a beta channel to read.
+pub const BETA_RELEASES: bool = false;
+
 fn release_base(edge_url: &str) -> anyhow::Result<String> {
     if let Ok(url) = std::env::var("REXCODE_RELEASES_URL")
         && !url.trim().is_empty()
@@ -430,7 +464,31 @@ fn release_base(edge_url: &str) -> anyhow::Result<String> {
     if let Some(url) = windows::release_url()? {
         return Ok(url.trim_end_matches('/').to_owned());
     }
-    Ok(format!("{}/releases", edge_url.trim_end_matches('/')))
+    if serves_test_releases(edge_url) {
+        return Ok(format!("{}/releases", edge_url.trim_end_matches('/')));
+    }
+    Ok(GITHUB_FEED.to_owned())
+}
+
+/// Tests stand a feed up on this computer; every other build reads GitHub.
+fn serves_test_releases(edge_url: &str) -> bool {
+    cfg!(debug_assertions)
+        && reqwest::Url::parse(edge_url).is_ok_and(|url| matches!(url.host_str(), Some("127.0.0.1" | "localhost")))
+}
+
+/// Where a manifest's files are. GitHub's `latest` can move on to another
+/// release between reading the manifest and fetching a file it names, so the
+/// files come from that version's own release.
+fn files_base(edge_url: &str, manifest: &Manifest) -> anyhow::Result<String> {
+    let feed = manifest.channel.base(&release_base(edge_url)?);
+    Ok(pinned_to(&feed, &manifest.version))
+}
+
+fn pinned_to(feed: &str, version: &str) -> String {
+    match feed.strip_suffix(GITHUB_LATEST) {
+        Some(repository) => format!("{repository}/releases/download/v{}", version.trim()),
+        None => feed.to_owned(),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -618,7 +676,7 @@ pub struct UpdateAbility {
     pub manual_command: Option<String>,
 }
 
-const LINUX_INSTALL_COMMAND: &str = "curl -fsSL https://rexcode.invalid/install.sh | sh";
+const LINUX_INSTALL_COMMAND: &str = "curl -fsSL https://github.com/Crown-OS/rexcode/releases/latest/download/install.sh | sh";
 
 impl UpdateAbility {
     fn refused(
@@ -1998,7 +2056,7 @@ pub async fn download_release_file(
     file: &str,
     dest: &Path,
 ) -> anyhow::Result<()> {
-    download_release_file_from(&manifest.channel.base(&release_base(edge_url)?), manifest, file, dest).await
+    download_release_file_from(&files_base(edge_url, manifest)?, manifest, file, dest).await
 }
 
 pub(crate) async fn download_release_file_from(
@@ -2010,6 +2068,11 @@ pub(crate) async fn download_release_file_from(
     let url = format!("{base}/{file}");
     let expected = manifest.files.get(file).and_then(|m| m.sha256.as_deref());
     if expected.is_none() {
+        anyhow::ensure!(
+            !base.starts_with("https://github.com/"),
+            "Rexcode {} was released without {file}, so it can't be installed from here.",
+            manifest.version
+        );
         tracing::warn!(
             file,
             "no checksum in release metadata; skipping verification"
@@ -2889,10 +2952,14 @@ fn auto_update_enabled() -> bool {
         .unwrap_or(false)
 }
 
-pub fn desktop_auto_update_enabled() -> bool {
-    std::env::var("REXCODE_AUTO_UPDATE")
-        .map(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no"))
-        .unwrap_or(true)
+/// What the environment decides about the app updating by itself, over the
+/// person's own setting.
+pub fn desktop_auto_update_override() -> Option<bool> {
+    let value = std::env::var("REXCODE_AUTO_UPDATE").ok()?;
+    match value.trim().to_ascii_lowercase().as_str() {
+        "" => None,
+        value => Some(!matches!(value, "0" | "false" | "no")),
+    }
 }
 
 pub type QuiescentCheck = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -3663,7 +3730,7 @@ pub async fn prepare_install(
 }
 
 async fn artifact_size(edge_url: &str, manifest: &Manifest, file: &str) -> Option<u64> {
-    let base = manifest.channel.base(&release_base(edge_url).ok()?);
+    let base = files_base(edge_url, manifest).ok()?;
     let url = format!("{base}/{file}");
     let response = http_client().ok()?.head(&url).send().await.ok()?;
     response.status().is_success().then(|| response.content_length())?
@@ -4290,6 +4357,41 @@ mod tests {
         .unwrap_err();
         assert!(error.is_timeout());
         server.abort();
+    }
+
+    #[test]
+    fn releases_come_from_github_whatever_the_edge_is() {
+        assert_eq!(release_base("https://edge.rexcode.invalid").unwrap(), GITHUB_FEED);
+        assert_eq!(release_base("https://edge.example.com/").unwrap(), GITHUB_FEED);
+        assert_eq!(release_base("http://127.0.0.1:9/").unwrap(), "http://127.0.0.1:9/releases");
+    }
+
+    #[test]
+    fn a_release_s_files_come_from_that_release() {
+        let manifest = Manifest { version: "0.4.0".into(), ..Manifest::default() };
+        assert_eq!(
+            files_base("https://edge.rexcode.invalid", &manifest).unwrap(),
+            "https://github.com/Crown-OS/rexcode/releases/download/v0.4.0"
+        );
+        assert_eq!(pinned_to("https://example.com/releases", "0.4.0"), "https://example.com/releases");
+    }
+
+    #[test]
+    fn a_release_s_tag_says_its_version() {
+        assert_eq!(tagged_version("/Crown-OS/rexcode/releases/tag/v0.4.0").as_deref(), Some("0.4.0"));
+        assert_eq!(tagged_version("/Crown-OS/rexcode/releases/tag/0.4.0").as_deref(), Some("0.4.0"));
+        assert_eq!(tagged_version("/Crown-OS/rexcode/releases/tag/nightly"), None);
+        assert_eq!(tagged_version("/Crown-OS/rexcode/releases"), None);
+    }
+
+    #[tokio::test]
+    async fn a_github_file_without_a_checksum_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = Manifest { version: "0.4.0".into(), ..Manifest::default() };
+        let refused = download_release_file("https://edge.rexcode.invalid", &manifest, "rexcode.tar.gz", &dir.path().join("x"))
+            .await
+            .unwrap_err();
+        assert!(refused.to_string().contains("released without"), "{refused}");
     }
 
     #[test]

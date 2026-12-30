@@ -573,6 +573,9 @@ return function(): Node
 		boundary.screen(boundary.named("shell.boundary.screen.update_watch"), "@app/screens/engine/update", function(update): Node
 			return update.Watch()
 		end, { pass = true }),
+		boundary.screen(boundary.named("shell.boundary.screen.update_prompt"), "@app/screens/shell/update_prompt", function(prompt): Node
+			return prompt.Prompt()
+		end, { pass = true }),
 		ui.div {
 			absolute = true,
 			left = 0,

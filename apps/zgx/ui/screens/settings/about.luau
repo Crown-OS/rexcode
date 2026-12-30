@@ -10,7 +10,7 @@ local M = {}
 M.ID = "about"
 M.TITLE = "About & updates"
 
-M.RELEASES = "https://github.com/zeronsh/comet/releases"
+M.RELEASES = "https://github.com/Crown-OS/rexcode/releases"
 M.WEBSITE = "https://rexcode.invalid"
 
 search.index(M.ID, ui.t("settings.about.title"), ui.t("settings.about.terms"), {
@@ -28,10 +28,10 @@ search.index(M.ID, ui.t("settings.about.title"), ui.t("settings.about.terms"), {
 		terms = ui.t("settings.about.release_notes.terms"),
 	},
 	{
-		key = "beta",
-		title = ui.t("settings.about.beta.label"),
+		key = "automatic",
+		title = ui.t("settings.about.automatic.label"),
 		section = ui.t("settings.about.updates_section"),
-		terms = ui.t("settings.about.beta.terms"),
+		terms = ui.t("settings.about.automatic.terms"),
 	},
 	{ key = "website", title = ui.t("settings.about.website.label"), section = ui.t("settings.about.links_section"), terms = ui.t("settings.about.website.terms") },
 	{ key = "copy_version", title = ui.t("settings.about.copy_version.label"), terms = ui.t("settings.about.copy_version.terms") },
@@ -47,6 +47,8 @@ export type About = {
 	checked_at: number?,
 	error: string?,
 	self_updating: boolean?,
+	automatic: boolean?,
+	automatic_fixed: boolean?,
 	channels: boolean?,
 	channel: string?,
 	channel_note: string?,
@@ -115,12 +117,25 @@ function M.update()
 		return
 	end
 	M.doing:set("updating")
-	host.call("about.apply"):after(function(answer: any)
+	host.call("about.apply", { restart = true }):after(function(answer: any)
 		updated_to:set(answer and answer.version or "")
 		M.doing:set("updated")
 	end, function(err: any)
 		local word = err.message
-		M.doing:set(if word == "held" then "" elseif word == "unmanaged" or word == "current" or word == "offline" then word else "failed")
+		M.doing:set(if word == "held" or word == "later" then "" elseif word == "unmanaged" or word == "current" or word == "offline" then word else "failed")
+	end)
+end
+
+local automatic = ui.state("about_automatic", false)
+ui.effect(function()
+	automatic:set(M.now:get().automatic == true)
+end)
+function M.set_automatic(on: boolean)
+	host.call("about.automatic", on):after(function() end, function(err: any)
+		automatic:set(M.now:peek().automatic == true)
+		if err.message ~= "fixed" then
+			ds.toast.show { title = ui.t("settings.engine.couldnt_save"):get(), tone = "danger" }
+		end
 	end)
 end
 
@@ -146,9 +161,9 @@ function M.describe(a: About, doing: string): Update
 		if doing == "checking" then
 			return { title = s("checking"), line = s("checking_line") }
 		elseif a.flow == "downloading" then
-			return { title = s("downloading", { version = a.flow_version or "" }), line = s("downloading_line") }
+			return { title = s("downloading", { version = a.flow_version or "" }), line = s(if doing == "updating" then "downloading_restart_line" else "downloading_line") }
 		elseif a.flow == "ready" then
-			return { title = s("ready", { version = a.flow_version or "" }), line = s("ready_line"), action = s("restart"), accent = true }
+			return { title = s("ready", { version = a.flow_version or "" }), line = s(if a.automatic then "ready_line" else "ready_manual_line"), action = s("restart"), accent = true }
 		elseif a.flow == "failed" then
 			return {
 				title = s("download_failed", { version = a.flow_version or "" }),
@@ -164,7 +179,7 @@ function M.describe(a: About, doing: string): Update
 			return { title = s("couldnt_update"), line = s("failed_line"), action = retry }
 		elseif a.available and a.latest then
 			local title = if a.switch then s("available_stable", { version = a.latest }) else s("available", { version = a.latest })
-			return { title = title, line = s("you_have", { version = mine }), action = s("update"), accent = true }
+			return { title = title, line = s("you_have_restart", { version = mine }), action = s("update"), accent = true }
 		elseif a.error and not checked then
 			return { title = s("couldnt_check"), line = s("unreachable_line"), action = retry }
 		end
@@ -326,6 +341,19 @@ function M.view(): Node
 								on_click = M.check,
 							}),
 						},
+					}),
+					ui.show(function(): boolean
+						return M.now:get().self_updating == true
+					end, ui.column {
+						w_full = true,
+						ds.Settings.Rule(),
+						row("automatic", {
+							label = ui.t("settings.about.automatic.label"),
+							description = function(): string
+								return ui.t(if M.now:get().automatic_fixed then "settings.about.automatic.fixed" else "settings.about.automatic.description"):get()
+							end,
+							control = ds.Switch { value = automatic, label = ui.t("settings.about.automatic.label"), on_change = M.set_automatic },
+						}),
 					}),
 					ui.show(function(): boolean
 						return M.now:get().channels == true

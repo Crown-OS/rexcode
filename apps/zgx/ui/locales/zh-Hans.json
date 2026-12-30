@@ -1915,14 +1915,17 @@
         "check": "检查更新",
         "available": "Rexcode {version} 可用",
         "you_have": "当前版本为 {version}。",
+        "you_have_restart": "当前版本为 {version}。更新会重新启动 Rexcode。",
         "update_engine": "更新引擎",
         "unreachable_line": "引擎无法连接到版本更新源。",
         "up_to_date": "Rexcode 已是最新版本",
         "newest_checked": "{version} 是最新版本 · 检查于{ago}",
         "downloading": "正在下载 Rexcode {version}…",
         "downloading_line": "可以继续工作。",
+        "downloading_restart_line": "可以继续工作。完成后 Rexcode 会自动重新启动。",
         "ready": "Rexcode {version} 已准备好",
         "ready_line": "重新启动即可完成。如果不重新启动，退出 Rexcode 时会自动安装。",
+        "ready_manual_line": "重新启动即可完成。",
         "restart": "重新启动以更新",
         "download_failed": "无法下载 Rexcode {version}",
         "held": "暂时无法安装 Rexcode {version}",
@@ -1944,7 +1947,13 @@
         "off": "抢先试用下一版 Rexcode。需要 macOS {version} 或更高版本。",
         "off_any": "抢先试用下一版 Rexcode。"
       },
-      "updates_self_description": "Rexcode 会自动更新：新版本在后台下载，重新启动时安装。",
+      "automatic": {
+        "label": "自动更新",
+        "terms": "自动 更新 后台 下载 安装 auto update automatic",
+        "description": "新版本在后台下载，并在你退出 Rexcode 时安装。",
+        "fixed": "由此电脑上的 REXCODE_AUTO_UPDATE 设定。"
+      },
+      "updates_self_description": "Rexcode 每次打开时都会在 GitHub 上检查新版本，打开期间每小时检查一次。",
       "version_info": {
         "label": "版本信息",
         "description": "用于问题报告的上述版本和构建信息。",
@@ -2820,6 +2829,7 @@
         "title_bar": "标题栏",
         "settings": "设置",
         "update_watch": "更新监视器",
+        "update_prompt": "更新弹窗",
         "search": "搜索",
         "new_project": "新建项目"
       }
@@ -3019,6 +3029,18 @@
       "skipped_body": "有更新的版本时会再次显示",
       "undo": "撤销",
       "skip_hint": "有新版本之前不再显示"
+    },
+    "update_prompt": {
+      "title": "有可用更新",
+      "found": "Rexcode {version} 已发布。当前版本为 {current}。",
+      "restarts": "Rexcode 会下载更新，然后重新启动以完成。",
+      "restarts_chats": "{n, plural, other {Rexcode 会下载更新，然后重新启动以完成。这会停止 # 个运行中的聊天，之后会继续。}}",
+      "by_hand": "此副本无法自行更新，请从发布页面获取新版本。",
+      "downloading": "正在下载 Rexcode {version}。完成后 Rexcode 会自动重新启动。",
+      "failed": "无法安装 Rexcode {version}。",
+      "whats_new": "更新内容",
+      "open_page": "打开发布页面",
+      "later": "稍后"
     },
     "activity": {
       "wake": "唤醒",

@@ -130,7 +130,7 @@ pub fn data_dir() -> Option<&'static Path> {
 
 pub fn selected() -> Channel {
     let install = crate::detect_install();
-    if !install.follows_channels() {
+    if !crate::BETA_RELEASES || !install.follows_channels() {
         return Channel::Stable;
     }
     let app_version = match &install {

@@ -1,6 +1,6 @@
 use std::{
-    cell::RefCell,
-    path::PathBuf,
+    cell::{Cell, RefCell},
+    path::{Path, PathBuf},
     rc::Rc,
     sync::OnceLock,
 };
@@ -10,7 +10,7 @@ use rexcode_update::{Channel, InstallKind, UpdateBlocker, UpdateStatus, Updater}
 use zgx_desktop::{WindowContext, WindowFactory};
 use zgx_script::{ScriptHost, Shared, Value};
 
-use crate::engine::{self, rpc::Watch};
+use crate::{engine::{self, rpc::Watch}, settings};
 
 pub const APP_VERSION: &str = env!("REXCODE_APP_VERSION");
 
@@ -23,6 +23,12 @@ struct About {
     watch: RefCell<Option<Watch>>,
     desktop: RefCell<Option<Rc<Desktop>>>,
     windows: RefCell<Option<WindowFactory>>,
+    /// The version this run's popup is asking about, until it's answered.
+    prompt: RefCell<Option<String>>,
+    /// Whether this run's first check has come back: only that one asks, so a
+    /// release found hours later never lands on top of what someone's typing.
+    looked: Cell<bool>,
+    launch_checked: Cell<bool>,
 }
 
 const ENGINE_STOP_PATIENCE: std::time::Duration = std::time::Duration::from_secs(8);
@@ -63,7 +69,9 @@ enum Flow {
 struct Desktop {
     install: InstallKind,
     blocker: Option<UpdateBlocker>,
-    automatic: bool,
+    automatic: Cell<bool>,
+    /// Update was pressed: install and restart as soon as it's downloaded.
+    restart: Cell<bool>,
     edge: String,
     data_dir: PathBuf,
     checker: Updater,
@@ -103,7 +111,8 @@ impl Desktop {
         Some(Rc::new(Self {
             install,
             blocker,
-            automatic: rexcode_update::desktop_auto_update_enabled(),
+            automatic: Cell::new(updates_itself(&data_dir)),
+            restart: Cell::new(false),
             edge,
             data_dir,
             checker,
@@ -131,10 +140,13 @@ impl Desktop {
     }
 
     fn status_heard(self: &Rc<Self>, status: UpdateStatus) {
-        let succeeded = status.error.is_none();
+        let succeeded = status.error.is_none() && status.checked_at.is_some();
         *self.status.borrow_mut() = Some(status);
-        if succeeded && self.automatic {
-            self.download_if_needed();
+        if succeeded {
+            if self.automatic.get() {
+                self.download_if_needed();
+            }
+            ABOUT.with(|a| a.look_once());
         }
         publish();
     }
@@ -201,7 +213,7 @@ impl Desktop {
     }
 
     fn install_on_quit(&self) {
-        if !self.automatic {
+        if !self.automatic.get() {
             return;
         }
         let Flow::Ready { version, staged } = self.flow.borrow().clone() else { return };
@@ -219,7 +231,9 @@ impl Desktop {
         let status = status.as_ref();
         let channel = rexcode_update::channel::read(&self.data_dir).channel;
         fields.push(("self_updating", Value::Bool(self.self_updating())));
-        fields.push(("channels", Value::Bool(self.install.follows_channels())));
+        fields.push(("automatic", Value::Bool(self.automatic.get())));
+        fields.push(("automatic_fixed", Value::Bool(rexcode_update::desktop_auto_update_override().is_some())));
+        fields.push(("channels", Value::Bool(rexcode_update::BETA_RELEASES && self.install.follows_channels())));
         fields.push(("channel", Value::from(channel.as_str())));
         if matches!(self.install, InstallKind::MacApp { .. }) {
             fields.push(("beta_minimum", Value::from(rexcode_update::channel::BETA_MINIMUM_MACOS)));
@@ -249,6 +263,26 @@ impl Desktop {
             fields.push(("flow_error", Value::from(e.as_str())));
         }
     }
+}
+
+/// Whether new versions download by themselves and install on quit: off until
+/// someone turns it on, and the environment's word over theirs.
+fn updates_itself(data_dir: &Path) -> bool {
+    rexcode_update::desktop_auto_update_override().unwrap_or_else(|| automatic_on_record(data_dir))
+}
+
+fn automatic_on_record(data_dir: &Path) -> bool {
+    settings::read_settings_at(&data_dir.join(settings::UI_SETTINGS))
+        .ok()
+        .flatten()
+        .and_then(|prefs| prefs[settings::AUTOMATIC_UPDATES].as_bool())
+        .unwrap_or(false)
+}
+
+fn record_automatic(data_dir: &Path, on: bool) -> Result<(), ()> {
+    let mut changes = serde_json::Map::new();
+    changes.insert(settings::AUTOMATIC_UPDATES.into(), Json::Bool(on));
+    settings::write_settings_at(&data_dir.join(settings::UI_SETTINGS), changes)
 }
 
 pub fn install_on_quit() {
@@ -285,19 +319,15 @@ pub fn install(cx: &mut WindowContext, host: &ScriptHost) {
                 desktop.status_heard(status);
                 return Ok(Value::record([("latest", Value::from(latest.as_str())), ("available", Value::Bool(available))]));
             }
-            let manifest = on_tokio(async { rexcode_update::fetch_latest_on(rexcode_cli::DEFAULT_EDGE_URL, Channel::Stable).await })
-                .await
-                .ok_or("failed")?
-                .map_err(|err| feed_outcome(&format!("{err:#}")))?;
-            *a.checked.borrow_mut() = Some((manifest.version.clone(), now_ms()));
-            a.publish();
+            let latest = a.ask_feed().await?;
             let available = a.available();
-            Ok(Value::record([("latest", Value::from(manifest.version.as_str())), ("available", Value::Bool(available))]))
+            Ok(Value::record([("latest", Value::from(latest.as_str())), ("available", Value::Bool(available))]))
         }
     });
     let a = about.clone();
-    host.async_action("about.apply", move |_| {
+    host.async_action("about.apply", move |args| {
         let a = a.clone();
+        let restart = args.field("restart").is_some_and(Value::truthy);
         async move {
             let desktop = a.desktop.borrow().clone();
             if let Some(desktop) = desktop {
@@ -312,6 +342,22 @@ pub fn install(cx: &mut WindowContext, host: &ScriptHost) {
                         windows.quit();
                     }
                     return Ok(Value::record([("version", Value::from(version.as_str()))]));
+                }
+                if restart && !matches!(*desktop.flow.borrow(), Flow::Ready { .. }) {
+                    if desktop.available().is_none() {
+                        return Err("current".to_string());
+                    }
+                    desktop.restart.set(true);
+                    desktop.start_download();
+                    while matches!(*desktop.flow.borrow(), Flow::Downloading { .. }) {
+                        zgx::timer::sleep(std::time::Duration::from_millis(100)).await;
+                    }
+                    if !desktop.restart.replace(false) {
+                        return Err("later".to_string());
+                    }
+                    if !matches!(*desktop.flow.borrow(), Flow::Ready { .. }) {
+                        return Err("failed".to_string());
+                    }
                 }
                 if matches!(*desktop.flow.borrow(), Flow::Ready { .. }) {
                     let version = desktop.install_for_restart().map_err(|message| {
@@ -351,6 +397,32 @@ pub fn install(cx: &mut WindowContext, host: &ScriptHost) {
                 Ok(answer) => Ok(Value::record([("version", Value::from(answer["version"].as_str().unwrap_or("")))])),
                 Err(error) => Err(apply_outcome(&error).to_string()),
             }
+        }
+    });
+    let a = about.clone();
+    host.action("about.later", move |_| {
+        a.prompt.borrow_mut().take();
+        if let Some(desktop) = a.desktop.borrow().as_ref() {
+            desktop.restart.set(false);
+        }
+        a.publish();
+    });
+    let a = about.clone();
+    host.async_action("about.automatic", move |on| {
+        let a = a.clone();
+        async move {
+            let desktop = a.desktop.borrow().clone().ok_or("unmanaged")?;
+            if rexcode_update::desktop_auto_update_override().is_some() {
+                return Err("fixed".to_string());
+            }
+            let on = on.truthy();
+            record_automatic(&desktop.data_dir, on).map_err(|()| "failed")?;
+            desktop.automatic.set(on);
+            if on {
+                desktop.download_if_needed();
+            }
+            a.publish();
+            Ok(Value::Bool(on))
         }
     });
     let a = about.clone();
@@ -402,6 +474,9 @@ fn start(about: &Rc<About>) {
                 }
                 *about.status.borrow_mut() = item;
                 about.publish();
+                if about.engine_version().is_some() {
+                    about.check_at_launch();
+                }
             }
         });
         *about.watch.borrow_mut() = Some(watch);
@@ -430,6 +505,40 @@ fn moved_on_to(status: &Json, app_version: &str) -> Option<String> {
 }
 
 impl About {
+    async fn ask_feed(&self) -> Result<String, String> {
+        let manifest = on_tokio(async { rexcode_update::fetch_latest_on(rexcode_cli::DEFAULT_EDGE_URL, Channel::Stable).await })
+            .await
+            .ok_or("failed")?
+            .map_err(|err| feed_outcome(&format!("{err:#}")))?;
+        *self.checked.borrow_mut() = Some((manifest.version.clone(), now_ms()));
+        self.publish();
+        Ok(manifest.version)
+    }
+
+    /// A build that can't replace itself has no checker of its own, and its
+    /// engine may have been running for hours: ask once for this run.
+    fn check_at_launch(self: &Rc<Self>) {
+        if self.desktop.borrow().is_some() || self.launch_checked.replace(true) {
+            return;
+        }
+        let me = self.clone();
+        engine::get().spawn(async move {
+            if me.ask_feed().await.is_ok() {
+                me.look_once();
+                me.publish();
+            }
+        });
+    }
+
+    fn look_once(&self) {
+        if self.looked.replace(true) {
+            return;
+        }
+        if self.available() && moved_on_to(&self.status.borrow(), APP_VERSION).is_none() {
+            *self.prompt.borrow_mut() = self.latest();
+        }
+    }
+
     fn engine_version(&self) -> Option<String> {
         self.status.borrow()["currentVersion"].as_str().map(Into::into)
     }
@@ -501,6 +610,9 @@ impl About {
         }
         if let Some(l) = self.latest() {
             fields.push(("latest", Value::from(l.as_str())));
+        }
+        if let Some(version) = self.prompt.borrow().as_deref() {
+            fields.push(("prompt", Value::from(version)));
         }
         if let Some(at) = checked_at {
             fields.push(("checked_at", Value::from(at as f64)));
@@ -575,6 +687,39 @@ mod tests {
         *about.checked.borrow_mut() = Some(("0.2.131".into(), 10));
         assert_eq!(about.latest().as_deref(), Some("0.2.131"));
         assert!(about.available());
+    }
+
+    #[test]
+    fn only_the_first_check_of_a_run_asks() {
+        let about = About::default();
+        *about.status.borrow_mut() = json!({ "currentVersion": "0.2.130" });
+        *about.checked.borrow_mut() = Some(("0.2.131".into(), 10));
+        assert!(about.value().field("prompt").is_none(), "nothing has been looked at yet");
+        about.look_once();
+        assert_eq!(about.prompt.borrow().as_deref(), Some("0.2.131"));
+        about.prompt.borrow_mut().take();
+        *about.checked.borrow_mut() = Some(("0.2.132".into(), 20));
+        about.look_once();
+        assert!(about.prompt.borrow().is_none(), "answered for this run");
+
+        let current = About::default();
+        *current.status.borrow_mut() = json!({ "currentVersion": "0.2.131" });
+        *current.checked.borrow_mut() = Some(("0.2.131".into(), 10));
+        current.look_once();
+        assert!(current.prompt.borrow().is_none(), "nothing newer, nothing to ask");
+    }
+
+    #[test]
+    fn updating_by_itself_is_off_until_turned_on_and_leaves_other_settings_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!automatic_on_record(dir.path()));
+        std::fs::write(dir.path().join(settings::UI_SETTINGS), r#"{"notificationsEnabled":false}"#).unwrap();
+        record_automatic(dir.path(), true).unwrap();
+        assert!(automatic_on_record(dir.path()));
+        let prefs = settings::read_settings_at(&dir.path().join(settings::UI_SETTINGS)).unwrap().unwrap();
+        assert_eq!(prefs["notificationsEnabled"], json!(false));
+        record_automatic(dir.path(), false).unwrap();
+        assert!(!automatic_on_record(dir.path()));
     }
 
     #[test]

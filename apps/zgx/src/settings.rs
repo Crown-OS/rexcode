@@ -357,16 +357,18 @@ async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static
 const BANNERS: &str = "notificationsEnabled";
 const BACKGROUND_ONLY: &str = "notificationsBackgroundOnly";
 const AGENT_UPDATES: &str = "agentUpdateNotifications";
+pub(crate) const AUTOMATIC_UPDATES: &str = "automaticUpdates";
+pub(crate) const UI_SETTINGS: &str = "ui-settings.json";
 
 static SOUND_DONE: &[u8] = include_bytes!("../sounds/done.wav");
 static SOUND_REQUEST: &[u8] = include_bytes!("../sounds/request.wav");
 static SOUND_ATTENTION: &[u8] = include_bytes!("../sounds/attention.wav");
 
 fn ui_settings_path() -> Option<std::path::PathBuf> {
-    engine::get().ipc_endpoint().map(|(_, dir)| dir.join("ui-settings.json"))
+    engine::get().ipc_endpoint().map(|(_, dir)| dir.join(UI_SETTINGS))
 }
 
-fn read_settings_at(path: &std::path::Path) -> Result<Option<Json>, ()> {
+pub(crate) fn read_settings_at(path: &std::path::Path) -> Result<Option<Json>, ()> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -382,7 +384,7 @@ fn write_ui_settings(changes: serde_json::Map<String, Json>) -> Result<(), ()> {
     write_settings_at(&ui_settings_path().ok_or(())?, changes)
 }
 
-fn write_settings_at(path: &std::path::Path, changes: serde_json::Map<String, Json>) -> Result<(), ()> {
+pub(crate) fn write_settings_at(path: &std::path::Path, changes: serde_json::Map<String, Json>) -> Result<(), ()> {
     let mut prefs = read_settings_at(path)?.unwrap_or_else(|| json!({}));
     let object = prefs.as_object_mut().ok_or(())?;
     for (key, value) in changes {

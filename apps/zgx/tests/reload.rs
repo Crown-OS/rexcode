@@ -5,6 +5,7 @@ use zgx_script::{ScriptHost, Value, testing::TestApp};
 
 const CALLS: &[&str] = &[
     "about.apply",
+    "about.automatic",
     "about.check",
     "account.delete",
     "account.photo_file",

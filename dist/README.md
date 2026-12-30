@@ -72,7 +72,7 @@ $env:LUAU_CXXFLAGS = '-DNDEBUG'
 cargo build --release --locked -p rexcode --bin rexcode
 $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
 ./scripts/package-windows.ps1 `
-  -ReleasesUrl https://rexcode.invalid/releases `
+  -ReleasesUrl https://github.com/Crown-OS/rexcode/releases/latest/download `
   -ZgxVersion $version `
   -ZgxEngine "$PWD\target\release\rexcode.exe"
 ```
