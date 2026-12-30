@@ -130,7 +130,9 @@ return function(props: Props): Node
 				h = H - PAD * 2,
 				rounded = ui.raw(control.nest(TRACK_RADIUS, PAD), "the track's corner less the thumb's inset: concentric"),
 				bg = "$rexcode.segmented.thumb",
-				w = motion.spring(ui.computed(function(): number
+				w = if props.fill then function(): number
+					return width(index:get() + 1)
+				end else motion.spring(ui.computed(function(): number
 					return width(index:get() + 1)
 				end), SPRING),
 				x = motion.spring(ui.computed(function(): number

@@ -90,9 +90,12 @@ fn rexcode_s_shortcuts_survive_plugins_coming_and_going() {
     let total_steps: usize = std::env::var("REXCODE_STRESS_ROUNDS")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(150);
+        .unwrap_or(150)
+        .max(7);
     for step in 0..total_steps {
-        let what = match steps.below(7) {
+        // Exercise every operation even in the short CI run.
+        let operation = if step < 7 { step } else { steps.below(7) };
+        let what = match operation {
             0 => {
                 let id = all[steps.below(all.len())];
                 match on.iter().position(|o| *o == id) {

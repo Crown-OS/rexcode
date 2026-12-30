@@ -245,7 +245,7 @@ local ScrollStep = ui.component(function(props: ScrollStepProps): Node
 		end
 		placed = true
 		for _, a in runs :: { any } do
-			a:seek(0.01)
+			a:seek(0)
 		end
 		settled:set(was.settled == true)
 	end
@@ -277,7 +277,7 @@ local ScrollStep = ui.component(function(props: ScrollStepProps): Node
 			runs = { big, small }
 			ui.after(60, function()
 				for _, a in { big, small } do
-					a:seek(0.01)
+					a:seek(0)
 				end
 				ui.after(0, function()
 					settled:set(true)
