@@ -193,13 +193,6 @@ def main():
 
     (ROOT / "apps/android/app/src/main/res/drawable/ic_launcher_foreground.xml").write_text(android_foreground())
 
-    site = ROOT / "apps/landing/public"
-    (site / "favicon.svg").write_text(adaptive_favicon())
-    (site / "assets/icons/zeron-mark-solid-ivory.svg").write_text(logo_svg(IVORY))
-    rsvg(logo_svg(INK), 128).save(site / "assets/zeron-favicon-light.png")
-    rsvg(logo_svg(IVORY), 128).save(site / "assets/zeron-favicon-dark.png")
-    dark_icon.resize((180, 180), Image.LANCZOS).save(site / "assets/zeron-app-icon.png")
-
     (ROOT / "assets/icons/zeron-logo.svg").write_text(logo_svg("currentColor"))
     (ROOT / "apps/zgx/ui/assets/icons/ui/zeron-logo.svg").write_text(logo_svg("currentColor"))
     (ROOT / "apps/ios/Zeron/Assets.xcassets/zeron-logo.imageset/zeron-logo.svg").write_text(logo_svg("#000000"))

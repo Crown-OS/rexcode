@@ -1,8 +1,6 @@
 name: Weekly coverage
 
 on:
-  schedule:
-    - cron: '41 5 * * 1'
   workflow_dispatch:
 
 permissions:

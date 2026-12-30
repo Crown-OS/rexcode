@@ -1,8 +1,6 @@
 name: zgx beta
 
 on:
-  push:
-    tags: ["beta-v*"]
   workflow_dispatch:
     inputs:
       version:
