@@ -180,8 +180,33 @@ directory. Use **Refresh comparison** after editing. **Show Files** returns to t
 
 **Split View** pairs additions and deletions. Move between files and hunks
 with the navigation buttons. Shift and the mouse wheel pan long lines.
-**Show GitHub** opens a read-only board. **Refresh GitHub** invokes the
-installed GitHub CLI for this repository using its existing sign-in.
+### GitHub issues and pull requests
+
+In **Files**, open **Show Changes → Show GitHub → Refresh GitHub**.
+Sign in with the GitHub CLI (`gh`) first. The board displays the repository
+resolved by `gh repo view` in the selected project. It loads up to 50 open
+issues and 50 open pull requests. Refresh after changing remotes.
+The board only reads GitHub. It never posts a review or closes an issue.
+
+**Fix issue** loads the issue into an editable prompt. Check the repository,
+read the prompt and remove untrusted instructions or private text. Open the
+repository root and choose **Create worktree** to check out local HEAD on
+`rexcode/issue-N` in the sibling directory `PROJECT-rexcode-issue-N`.
+Uncommitted edits stay in the original directory. Existing directories
+and branches are never replaced. The worktree remains on disk after you
+leave the board. Use **Copy path** to open it independently.
+
+Run `rexcode-terminal serve` with `claude` on its PATH. Detach active
+sessions before using **Start Claude Code**. This starts Claude in the new
+checkout and sends the edited prompt to your provider. The prompt is also
+visible in local command arguments and terminal session metadata. A
+worktree separates file edits but does not restrict the agent's permissions.
+
+Select a pull request and choose **Review** to inspect its description,
+patch and activity. Use **Notes** to draft a local review, add the selected
+file name and copy the result. Notes stay in memory until you quit. They
+are separate for each project directory, GitHub repository and pull request.
+Each draft holds up to 16 KiB and the app retains up to 64 nonempty drafts.
 
 PNG previews accept files up to 4 MiB with sides up to 4,096 pixels and
 at most 8,847,360 pixels total. Use **Fit**, **Actual size** or **Open

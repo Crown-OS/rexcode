@@ -1,13 +1,15 @@
-//! A read-only review of one pull request: Overview, Files and Activity.
+//! A read-only review of one pull request: Overview, Files, Activity and local notes.
 //!
 //! It is loaded on opening and on Refresh, off the UI thread. A load lives in
 //! the scope of the `keyed` view that made it, so closing the review or loading
 //! again drops an older result. All tabs stay mounted, so that each keeps its
 //! place.
 //!
-//! Keys: 1, 2 and 3 or Left and Right change tabs. Up, Down, Page Up, Page
+//! Keys: 1 through 4 or Left and Right change tabs. Up, Down, Page Up, Page
 //! Down, Home and End scroll. In Files, J and K change files and N and P change
 //! hunks. R refreshes and Escape goes back.
+
+mod notes;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -31,12 +33,14 @@ enum Tab {
     Overview,
     Files,
     Activity,
+    Notes,
 }
 
-const TABS: [(Tab, &str); 3] = [
+const TABS: [(Tab, &str); 4] = [
     (Tab::Overview, "Overview"),
     (Tab::Files, "Files"),
     (Tab::Activity, "Activity"),
+    (Tab::Notes, "Notes"),
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,11 +110,6 @@ pub(super) fn view(
             button("Back to list")
                 .bg(tone(scheme, |p| p.raised))
                 .on_click(move |cx, _| back(cx)),
-            {
-                let [a, b, c] = TABS.map(|(tab, label)| tab_button(scheme, state, tab, label));
-                hstack((a, b, c))
-            }
-            .gap(4.0),
             button("Refresh review")
                 .bg(tone(scheme, |p| p.raised))
                 .disabled(bind(move |rt| state.busy.get(rt)))
@@ -136,21 +135,30 @@ pub(super) fn view(
         .font_semibold()
         .truncate();
 
+        let [a, b, c, d] = TABS.map(|(tab, label)| tab_button(scheme, state, tab, label));
         let body = vstack((
             header,
             title,
+            hstack((a, b, c, d)).gap(4.0),
             note(scheme, state.note),
-            pane(
-                state,
-                Tab::Overview,
-                blocks(scheme, state.overview, state.overview_scroll),
-            ),
-            pane(state, Tab::Files, files_tab(scheme, state)),
-            pane(
-                state,
-                Tab::Activity,
-                blocks(scheme, state.activity, state.activity_scroll),
-            ),
+            vstack((
+                pane(
+                    state,
+                    Tab::Overview,
+                    blocks(scheme, state.overview, state.overview_scroll),
+                ),
+                pane(state, Tab::Files, files_tab(scheme, state)),
+                pane(
+                    state,
+                    Tab::Activity,
+                    blocks(scheme, state.activity, state.activity_scroll),
+                ),
+                pane(state, Tab::Notes, notes::view(scheme, state, &target)),
+            ))
+            .flex_1()
+            .min_h(0.)
+            .min_w(0.)
+            .items_stretch(),
             loader(state, target.clone()),
         ))
         .items_stretch()
@@ -186,7 +194,8 @@ pub(super) fn view(
 fn pane(state: State, tab: Tab, content: impl View) -> impl View {
     vstack(content)
         .items_stretch()
-        .flex_1()
+        .absolute()
+        .inset(0.)
         .min_w(0.0)
         .min_h(0.0)
         .overflow_hidden()
@@ -544,7 +553,7 @@ fn key(cx: &mut Cx, state: State, key: Key) -> bool {
     let tab = state.tab.with_untracked(cx, |tab| *tab);
     let at = TABS.iter().position(|(t, _)| *t == tab).unwrap_or_default();
     let scroll = match tab {
-        Tab::Overview => state.overview_scroll,
+        Tab::Overview | Tab::Notes => state.overview_scroll,
         Tab::Files => state.diff_scroll,
         Tab::Activity => state.activity_scroll,
     };
@@ -552,7 +561,7 @@ fn key(cx: &mut Cx, state: State, key: Key) -> bool {
     let page = scroll.size().with_untracked(cx, |size| size.height);
     let to = |cx: &mut Cx, y: f32| scroll.scroll_to_offset(cx, Vector::new(offset.x, y));
     match key {
-        Key::Character(number @ '1'..='3') => {
+        Key::Character(number @ '1'..='4') => {
             let at = number as usize - '1' as usize;
             state.tab.set(cx, TABS[at].0);
         }
@@ -565,6 +574,7 @@ fn key(cx: &mut Cx, state: State, key: Key) -> bool {
             state.tab.set(cx, TABS[(at + 1) % TABS.len()].0);
         }
         Key::Character('r') => refresh(cx, state),
+        _ if tab == Tab::Notes => return false,
         Key::Named(NamedKey::ArrowUp) => to(cx, offset.y - ROW_HEIGHT),
         Key::Named(NamedKey::ArrowDown) => to(cx, offset.y + ROW_HEIGHT),
         Key::Named(NamedKey::PageUp) => to(cx, offset.y - page),
@@ -706,6 +716,15 @@ mod tests {
             Ok(())
         }
 
+        fn click(&mut self, name: &str) -> Result<(), String> {
+            let id = self
+                .find(Role::Button, name)
+                .ok_or_else(|| format!("no button {name}"))?;
+            self.ui
+                .perform(id, &UiAction::Click)
+                .map_err(|e| format!("{e:?}"))
+        }
+
         fn press(&mut self, key: &str) -> Result<(), String> {
             let id = self
                 .find(Role::Group, "Pull request review")
@@ -732,6 +751,36 @@ mod tests {
         assert!(!review.shows("+new line"));
         review.press("ArrowRight")?;
         review.wait_for("kim commented")?;
+        review.press("4")?;
+        let editor = review
+            .find(Role::TextField, "Local review notes")
+            .ok_or("no notes")?;
+        review
+            .ui
+            .perform(
+                editor,
+                &UiAction::TypeText {
+                    text: "Review file".into(),
+                },
+            )
+            .map_err(|e| format!("{e:?}"))?;
+        review.click("Add file name")?;
+        review.click("Copy notes")?;
+        let requests = review.ui.take_clipboard_requests();
+        assert!(
+            matches!(requests.as_slice(), [::view::ClipboardRequest::Copy(body)] if body == "Review file\nnew file.md: "),
+            "{requests:?}"
+        );
+        review.click("Clear notes")?;
+        review.click("Confirm clear")?;
+        assert!(review.shows("Clear notes"));
+        assert!(
+            !review
+                .ui
+                .semantic_tree()
+                .to_string()
+                .contains("Review file")
+        );
         assert!(!review.closed.get());
         review.press("Escape")?;
         assert!(review.closed.get());
@@ -741,7 +790,11 @@ mod tests {
     #[test]
     fn says_why_a_load_failed() -> Result<(), String> {
         let mut review = Mounted::new(fake("echo 'gh auth login' >&2; exit 4"));
-        review.wait_for("gh is not signed in")
+        review.wait_for("gh is not signed in")?;
+        review.press("4")?;
+        assert!(review.shows("Load the pull request"));
+        assert!(review.find(Role::TextField, "Local review notes").is_none());
+        Ok(())
     }
 
     #[test]
