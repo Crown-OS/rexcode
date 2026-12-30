@@ -11,4 +11,5 @@ curl --proto '=https' --tlsv1.2 -fsSL --retry 5 -o "$tmp/actionlint.tar.gz" \
   "https://github.com/rhysd/actionlint/releases/download/v$version/actionlint_${version}_linux_amd64.tar.gz"
 echo "$sha256  $tmp/actionlint.tar.gz" | sha256sum -c -
 tar -xzf "$tmp/actionlint.tar.gz" -C "$tmp" actionlint
-"$tmp/actionlint" -color
+# Problems only: style suggestions differ between shellcheck versions.
+SHELLCHECK_OPTS=--severity=warning "$tmp/actionlint" -color
