@@ -1,6 +1,7 @@
 //! Tasks of the current run, and the turn activity of the chats.
 
 pub(super) mod activity;
+mod workflows;
 
 use crownui::prelude::*;
 
@@ -14,11 +15,11 @@ pub(super) fn view(app: App) -> impl View {
     component(move |cx| {
         let ui = app.ui;
         // Each visit to the dashboard starts on the tasks.
-        let show_activity = cx.signal(false);
-        let tab = move |name: &'static str, activity: bool| {
+        let selected_tab = cx.signal(0_u8);
+        let tab = move |name: &'static str, index: u8| {
             button(name)
                 .bg(bind(move |rt| {
-                    let chosen = show_activity.get(rt) == activity;
+                    let chosen = selected_tab.get(rt) == index;
                     let palette = palette(ui.scheme.get(rt));
                     if chosen {
                         palette.raised
@@ -26,20 +27,22 @@ pub(super) fn view(app: App) -> impl View {
                         palette.window
                     }
                 }))
-                .on_click(move |cx, _| show_activity.set(cx, activity))
+                .on_click(move |cx, _| selected_tab.set(cx, index))
         };
         vstack((
-            hstack((tab("Show tasks", false), tab("Show activity", true)))
-                .gap(8.0)
-                .shrink(0.0),
+            hstack((
+                tab("Show tasks", 0),
+                tab("Show activity", 1),
+                tab("Workflows", 2),
+            ))
+            .gap(8.0)
+            .shrink(0.0),
             keyed(
-                move |rt| show_activity.get(rt),
-                move |_, shown| {
-                    if shown {
-                        activity::view(app.clone()).boxed()
-                    } else {
-                        tasks(app.clone()).boxed()
-                    }
+                move |rt| selected_tab.get(rt),
+                move |_, shown| match shown {
+                    1 => activity::view(app.clone()).boxed(),
+                    2 => workflows::view(app.clone()).boxed(),
+                    _ => tasks(app.clone()).boxed(),
                 },
             )
             .flex_col()

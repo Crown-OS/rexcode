@@ -224,6 +224,21 @@ divider to resize it. Closing the panel leaves the session running.
 The desktop displays plain text. It omits terminal colors, mouse reporting,
 selection and IME composition. Desktop shortcuts take precedence.
 
+## Engineering workflows
+
+Open **Dashboard → Workflows** to view your local projects, specialist roles,
+workflow templates, assigned issue inbox and pending proposals. Edit and validate
+a catalog's project, specialist and workflow definitions using the explicit
+JSON editor. Import reviewed catalog definitions or fetch GitHub/Linear issues with the
+[team CLI](../rexcode-teams/README.md#reusable-engineering-workflows). Use
+**Reload catalog**, **Check due schedules**, or the explicit proposal/assignment
+buttons to update the local catalog. These actions only create proposals;
+execute reviewed plans through the existing team runner's approval gate.
+The desktop uses the same catalog path as the CLI, or the
+`REXCODE_WORKFLOW_CATALOG` override. Recent linked team runs show status,
+task counts and recorded findings when the local run snapshot is available;
+use `REXCODE_TEAM_STATE_DIR` for a custom run state directory.
+
 ## Run file
 
 Set `REXCODE_RUN_PATH` to the state.json of a rexcode-team run.
