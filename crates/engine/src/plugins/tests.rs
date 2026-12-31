@@ -20,6 +20,14 @@ fn fixture() -> Fixture {
     }
 }
 
+fn initialize_plugin_root(dir: &Path) -> String {
+    let state = serde_json::json!({ "root_id": crate::new_id() }).to_string();
+    if let Err(error) = std::fs::write(dir.join(super::status::STATE_FILE), &state) {
+        panic!("Could not initialize {}: {error}", dir.display());
+    }
+    state
+}
+
 async fn call(
     plugins: &Plugins,
     method: &str,
@@ -5658,7 +5666,7 @@ async fn plugins_round22_journal_scrub_root_swap_probe_resign_and_reinstall_roll
     let root_a_saved = f2.data.join("plugins-root-a-saved");
     let root_b = f2.data.join("plugins-root-b");
     std::fs::create_dir_all(&root_b).unwrap();
-    std::fs::write(root_b.join(super::status::STATE_FILE), "{}").unwrap();
+    let root_b_state = initialize_plugin_root(&root_b);
     write_plugin(
         &root_b,
         "root-a-own",
@@ -5675,7 +5683,7 @@ async fn plugins_round22_journal_scrub_root_swap_probe_resign_and_reinstall_roll
     );
     assert_eq!(
         std::fs::read_to_string(f2.plugins.plugins_dir().join(super::status::STATE_FILE)).unwrap(),
-        "{}",
+        root_b_state,
         "Root A's dirty state must NEVER be flushed into Root B"
     );
     assert_eq!(item(&f2.plugins, "root-a-own").await["own"], false);
@@ -6125,6 +6133,7 @@ async fn plugins_round23_root_swap_key_rotation_pinned_sign_rollback_and_deferre
     //    and then restoring root A MUST retain and flush root A's acknowledged
     //    `builtin_off: ["git"]`!
     let f6 = fixture();
+    initialize_plugin_root(f6.plugins.plugins_dir());
     let shipped6 = f6.data.join("shipped-f6");
     std::fs::create_dir_all(&shipped6).unwrap();
     write_plugin(
@@ -7898,6 +7907,7 @@ async fn plugins_entry_with_context_stays_bound_to_published_snapshot_root_and_e
     //    snapshot publication).
     let root_b_dir = f.data.join("plugins-root-b");
     std::fs::create_dir_all(&root_b_dir).unwrap();
+    initialize_plugin_root(&root_b_dir);
     write_plugin(
         &root_b_dir,
         "demo",
