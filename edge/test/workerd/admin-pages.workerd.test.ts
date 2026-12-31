@@ -401,7 +401,7 @@ describe("Rexcode Pages (MCP + Admin API + isolated pages.rexcode.invalid)", () 
     });
     const assetId = String(upload.result?.structuredContent?.id ?? "");
     const assetUrl = String(upload.result?.structuredContent?.url ?? "");
-    expect(assetUrl).toMatch(/^https:\/\/pages\.rexcode\.sh\/a\/as_[a-f0-9]+$/);
+    expect(assetUrl).toMatch(/^https:\/\/pages\.rexcode\.invalid\/a\/as_[a-f0-9]+$/);
 
     // Unlinked asset returns 404 (no-store) on public host and 401 unauthenticated on admin host
     const unlinkedPublic = await callPublic(assetUrl, { method: "GET" }, customEnv);
@@ -424,7 +424,7 @@ describe("Rexcode Pages (MCP + Admin API + isolated pages.rexcode.invalid)", () 
     );
     expect(privMediaRaw.status).toBe(200);
     const privMediaHtml = await privMediaRaw.text();
-    const previewMatch = /https:\/\/admin\.rexcode\.sh\/api\/pages\/assets\/as_[a-f0-9]+\?token=[^"'\s>]+/.exec(privMediaHtml);
+    const previewMatch = /https:\/\/admin\.rexcode\.invalid\/api\/pages\/assets\/as_[a-f0-9]+\?token=[^"'\s>]+/.exec(privMediaHtml);
     expect(previewMatch?.[0]).toBeTruthy();
     const previewAssetRes = await callAdmin(previewMatch![0], undefined, customEnv);
     expect(previewAssetRes.status).toBe(200);
@@ -910,7 +910,7 @@ describe("Rexcode Pages (MCP + Admin API + isolated pages.rexcode.invalid)", () 
       dataBase64: btoa('<svg xmlns="http://www.w3.org/2000/svg"><text>draft-only</text></svg>')
     });
     const stagedAssetUrl = String(stagedUpload.result?.structuredContent?.url ?? "");
-    expect(stagedAssetUrl).toMatch(/^https:\/\/pages\.rexcode\.sh\/a\/as_[a-f0-9]+$/);
+    expect(stagedAssetUrl).toMatch(/^https:\/\/pages\.rexcode\.invalid\/a\/as_[a-f0-9]+$/);
     // Must stay 404 on public host before being published in a version!
     expect((await callPublic(stagedAssetUrl, { method: "GET" }, customEnv)).status).toBe(404);
 
@@ -1912,7 +1912,7 @@ describe("Rexcode Pages (MCP + Admin API + isolated pages.rexcode.invalid)", () 
       <style>body { font-variant-numeric: tabular-nums; }</style>
     </head><body>
       <h1>Why did latency spike?</h1>
-      <p>Summary \u2014 see https://admin.rexcode.invalid/pages/other for context. ${longProse}</p>
+      <p>Summary \u2014 see https://admin.rexcode.sh/pages/other for context. ${longProse}</p>
     </body></html>`;
     const noisyRes = await mcpCall(customEnv, "publish_page", {
       slug: "noisy-page",

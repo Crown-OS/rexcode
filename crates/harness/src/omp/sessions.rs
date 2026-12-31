@@ -113,27 +113,27 @@ mod tests {
     const TITLE: &str = "{\"type\":\"title\",\"v\":1,\"title\":\"x\",\"pad\":\"   \"}\n";
 
     #[test]
-    fn resolves_title_prefixed_files_by_index_and_by_search() {
-        let dir = tempfile::tempdir().unwrap();
+    fn resolves_title_prefixed_files_by_index_and_by_search() -> Result<(), HarnessError> {
+        let dir = tempfile::tempdir()?;
         let agent = dir.path().join("agent");
         let project = agent.join("sessions/-github-app");
-        std::fs::create_dir_all(&project).unwrap();
-        std::fs::write(agent.join("sessions/.project-move.lock"), "").unwrap();
+        std::fs::create_dir_all(&project)?;
+        std::fs::write(agent.join("sessions/.project-move.lock"), "")?;
         let file = project.join("2026-10-16T00-00-00-000Z_abc.jsonl");
         std::fs::write(
             &file,
             format!("{TITLE}{{\"type\":\"session\",\"version\":3,\"id\":\"abc\"}}\n"),
-        )
-        .unwrap();
+        )?;
         let store = Store::new(Some(dir.path().join("index")), Some(agent));
-        let expected = file.canonicalize().unwrap();
-        assert_eq!(store.resolve("abc").unwrap(), expected);
-        store.remember("abc", &file).unwrap();
+        let resolved = store.resolve("abc")?;
+        assert_eq!(resolved.canonicalize()?, file.canonicalize()?);
+        store.remember("abc", &file)?;
         assert_eq!(
-            store.resume_args("abc", dir.path()).unwrap(),
-            vec!["--resume".to_string(), expected.display().to_string()]
+            store.resume_args("abc", dir.path())?,
+            vec!["--resume".to_string(), resolved.display().to_string()]
         );
         assert!(store.resolve("other").is_err());
+        Ok(())
     }
 
     #[test]

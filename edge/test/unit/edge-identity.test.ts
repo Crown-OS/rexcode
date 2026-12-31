@@ -7,7 +7,7 @@ describe("reserved usernames (R17)", () => {
   it("reserves brands, staff and lookalikes", () => {
     for (const name of [
       "github", "anthropic", "openai", "google", "apple", "microsoft", "wing", "winglee", "wingleeio", "admin", "support",
-      "security", "rexcode", "zer0n", "rexcodehq", "the-rexcode", "zer_on", "g1thub", "githubbot", "openai-dev", "anthropic-ai",
+      "security", "rexcode", "rexc0de", "rexcodehq", "the-rexcode", "rex_code", "g1thub", "githubbot", "openai-dev", "anthropic-ai",
       "google-dev", "apple1", "adm1n", "admin-bob", "bob-admin", "support-2", "acme-support", "official", "acme-official",
       "claude", "claude-bot", "cloudflare", "rnicrosoft", "staff", "verified", "username", "user-name", "noreply"
     ]) {
@@ -36,8 +36,8 @@ describe("names in emails (R24)", () => {
     expect(orgNameProblem("Pаypal")).toBe("mixed_scripts");
     expect(orgNameProblem("Rexcode")).toBe("impersonation");
     expect(orgNameProblem("REXCODE billing")).toBe("impersonation");
-    expect(orgNameProblem("Zer0n")).toBe("impersonation");
-    expect(orgNameProblem("Ζеrοn")).toBeDefined();
+    expect(orgNameProblem("Rexc0de")).toBe("impersonation");
+    expect(orgNameProblem("Rеxcοde")).toBeDefined();
     expect(orgNameProblem("Git Hub Inc")).toBe("impersonation");
     expect(orgNameProblem("Apple")).toBe("impersonation");
     expect(orgNameProblem("Acme\tCorp")).toBe("characters");

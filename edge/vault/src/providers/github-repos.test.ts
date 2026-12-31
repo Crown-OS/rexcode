@@ -59,7 +59,7 @@ describe("github repo listing helpers", () => {
       "octo/Rexcode",
       "octo/alpha"
     ]);
-    expect(filterRepos(repos, "  ZER ").map((r) => r.fullName)).toEqual(["rexcode-org/desktop", "octo/Rexcode"]);
+    expect(filterRepos(repos, "  REX ").map((r) => r.fullName)).toEqual(["rexcode-org/desktop", "octo/Rexcode"]);
     expect(filterRepos(repos, "nothing")).toEqual([]);
   });
 });

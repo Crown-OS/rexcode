@@ -105,7 +105,7 @@ fn scenes_and_shaders_render_on_the_gpu_thread() {
         app.wait_until(|app| app.find(error).is_some());
         assert!(has(&mut app, error), "the shader without a GPU: no notice\n{}", app.tree());
         assert!(!has(&mut app, "#visual-scene >> .visual-error"), "the scene without a GPU\n{}", app.tree());
-        assert!(has(&mut app, "#visual-scene >> img \"Materials\""), "the scene without a GPU: not drawn\n{}", app.tree());
+        assert!(has(&mut app, "#visual-scene >> role:img \"Materials\""), "the scene without a GPU: not drawn\n{}", app.tree());
         return;
     }
     let drawn = |id: &str| crate::visuals::surfaces(id);
@@ -492,11 +492,8 @@ fn a_visual_scrolled_away_does_not_animate() {
     let draws = |app: &mut TestApp| {
         app.frames(5);
         let before = app.calls();
-        let end = std::time::Instant::now() + std::time::Duration::from_millis(500);
-        while std::time::Instant::now() < end {
-            app.frames(1);
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        // TestApp advances its animation clock by 1/60 second per frame.
+        app.frames(30);
         app.calls() - before
     };
     let _first = draws(&mut app);

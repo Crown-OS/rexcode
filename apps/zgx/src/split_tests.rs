@@ -1311,6 +1311,41 @@ fn drag_sidebar<T>(app: &mut TestApp, by: f32, mut watch: impl FnMut(&mut TestAp
 
 const DRAG_ROOM: f32 = 2000.;
 
+fn settle_scroll(app: &mut TestApp) {
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(16));
+        app.frame();
+    }
+}
+
+fn scroll_to_reading_place(app: &mut TestApp, list: &str) -> String {
+    app.scroll(list, -2500.);
+    settle_scroll(app);
+    let view = app.bounds(list);
+    let Ok(node) = app.target(list) else {
+        panic!("Missing transcript {list}");
+    };
+    let opts = zgx_script::driver::TreeOptions { depth: None, budget: usize::MAX, all: false };
+    let (lines, hidden) = zgx_script::driver::tree_lines(&app.ui, &app.handle, Some(node), &opts);
+    let tree = zgx_script::driver::tree_lines_text(&lines, hidden);
+    let Some((y, id)) = tree.lines().filter_map(|line| {
+        let id = line.split_whitespace().next()?;
+        let (_, rest) = line.split_once("text \"")?;
+        let (words, at) = rest.split_once("\" ")?;
+        let y: f32 = at.split_whitespace().next()?.split(',').nth(1)?.parse().ok()?;
+        (y >= view.y && y < view.y + view.height && words.len() > 12).then_some((y, id))
+    }).min_by(|a, b| a.0.total_cmp(&b.0)) else {
+        panic!("No paragraph in view in {list}");
+    };
+    // Font metrics vary by platform. Put the paragraph just inside the top edge
+    // so it is the first visible block the transcript anchors during the drag.
+    app.scroll(list, y - view.y - 4.);
+    settle_scroll(app);
+    let top = app.bounds(id).y - view.y;
+    assert!((top - 4.).abs() <= 2., "paragraph at {top} from the top of {list}");
+    id.to_owned()
+}
+
 #[test]
 fn a_dragged_edge_reflows_the_page_live_keeping_the_reading_place() {
     for panes in [1usize, 4] {
@@ -1329,27 +1364,7 @@ fn a_dragged_edge_reflows_the_page_live_keeping_the_reading_place() {
         app.frames(30);
         let scope = if panes > 1 { "#split-pane-a1" } else { "#chat-session" };
         let list = format!("{scope} >> #transcript");
-        app.scroll(&list, -2500.);
-        for _ in 0..30 {
-            std::thread::sleep(std::time::Duration::from_millis(16));
-            app.frame();
-        }
-        let view = app.bounds(&list);
-        let node = app.target(&list).unwrap();
-        let opts = zgx_script::driver::TreeOptions { depth: None, budget: usize::MAX, all: false };
-        let (lines, hidden) = zgx_script::driver::tree_lines(&app.ui, &app.handle, Some(node), &opts);
-        let reading = zgx_script::driver::tree_lines_text(&lines, hidden)
-            .lines()
-            .filter_map(|l| {
-                let id = l.split_whitespace().next()?.to_owned();
-                let (_, rest) = l.split_once("text \"")?;
-                let (words, at) = rest.split_once("\" ")?;
-                let y: f32 = at.split_whitespace().next()?.split(',').nth(1)?.parse().ok()?;
-                (y >= view.y && words.len() > 12).then_some((y, id))
-            })
-            .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap())
-            .map(|(_, id)| id)
-            .expect("text in view");
+        let reading = scroll_to_reading_place(&mut app, &list);
         let before = app.bounds(&reading);
         let widths = drag_sidebar(&mut app, 120., |app| app.bounds(&list).width.round() as i64);
         let distinct: std::collections::BTreeSet<i64> = widths.iter().copied().collect();
@@ -1378,27 +1393,7 @@ fn what_is_being_read_stands_still_at_every_frame_of_a_drag() {
         app.frames(30);
         let scope = if panes > 1 { "#split-pane-a1" } else { "#chat-session" };
         let list = format!("{scope} >> #transcript");
-        app.scroll(&list, -2500.);
-        for _ in 0..30 {
-            std::thread::sleep(std::time::Duration::from_millis(16));
-            app.frame();
-        }
-        let view = app.bounds(&list);
-        let node = app.target(&list).unwrap();
-        let opts = zgx_script::driver::TreeOptions { depth: None, budget: usize::MAX, all: false };
-        let (lines, hidden) = zgx_script::driver::tree_lines(&app.ui, &app.handle, Some(node), &opts);
-        let reading = zgx_script::driver::tree_lines_text(&lines, hidden)
-            .lines()
-            .filter_map(|l| {
-                let id = l.split_whitespace().next()?.to_owned();
-                let (_, rest) = l.split_once("text \"")?;
-                let (words, at) = rest.split_once("\" ")?;
-                let y: f32 = at.split_whitespace().next()?.split(',').nth(1)?.parse().ok()?;
-                (y >= view.y && words.len() > 12).then_some((y, id))
-            })
-            .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap())
-            .map(|(_, id)| id)
-            .expect("text in view");
+        let reading = scroll_to_reading_place(&mut app, &list);
         let before = app.bounds(&reading);
         let seen = drag_sidebar(&mut app, 240., |app| {
             let b = app.bounds(&reading);

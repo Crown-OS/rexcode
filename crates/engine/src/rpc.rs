@@ -7172,14 +7172,14 @@ mod tests {
     }
 
     #[test]
-    fn a_person_adds_any_folder_there_is() {
-        let root = tempfile::tempdir().unwrap();
-        let root = root.path().canonicalize().unwrap();
+    fn a_person_adds_any_folder_there_is() -> std::io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let root = crate::repos::canonical_folder(root.path())?;
         let home = root.join("home");
         let outside = root.join("elsewhere");
-        std::fs::create_dir_all(&home).unwrap();
-        std::fs::create_dir_all(&outside).unwrap();
-        std::fs::write(outside.join("notes.txt"), "").unwrap();
+        std::fs::create_dir_all(&home)?;
+        std::fs::create_dir_all(&outside)?;
+        std::fs::write(outside.join("notes.txt"), "")?;
         let anywhere = |raw: String| resolve_project_folder(&raw, &home, true);
         assert_eq!(anywhere("~".into()), Ok(home.clone()));
         assert_eq!(anywhere(format!("{}/", home.display())), Ok(home.clone()));
@@ -7200,6 +7200,7 @@ mod tests {
             std::os::unix::fs::symlink(&outside, &link).unwrap();
             assert_eq!(anywhere("~/way-out/".into()), Ok(link), "as they spell it");
         }
+        Ok(())
     }
 
     #[test]

@@ -1573,6 +1573,7 @@ local NEAR = kept("markdown_window_near") :: { get: (string) -> boolean?, set: (
 local EMPTY_BLOCKS: { MarkdownBlock } = {}
 local OVERSCAN = 800
 local CHUNK = 4
+local INITIAL_CHUNKS = 3
 
 local function estimate(b: any): number
 	local function chars(runs: any): number
@@ -1778,7 +1779,8 @@ return function(props: Props): Node
 			return after() == 0
 		end
 		local was_near = NEAR.get(k)
-		local near = ui.use_state(if was_near ~= nil then was_near else after() < 1)
+		-- Measure short replies before they leave the viewport. Keep long replies lazy.
+		local near = ui.use_state(if was_near ~= nil then was_near else last() or at + after() <= INITIAL_CHUNKS)
 		local function guess(): number
 			local h = 0
 			for _, b in run:peek() do

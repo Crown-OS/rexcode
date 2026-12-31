@@ -5,6 +5,7 @@ local ReplyPicture = require("@self/reply_picture")
 local Markdown = require("@self/markdown")
 local FadeText = require("@self/fade_text")
 local locale = require("@self/locale")
+local motion = require("@self/motion")
 
 export type Attachment = { kind: "image" | "file" | "chat", name: string, src: string?, meta: string?, icon: string?, chat: string?, mark: string?, appshot: { app: string, title: string?, bundle: string? }? }
 export type Now = { attachments: { Attachment }?, here: boolean? }
@@ -270,13 +271,13 @@ return ui.component(function(props: Props): Node
 			ui.column {
 				w_full = true,
 				overflow = "hidden",
-				max_h = function(): number
-					return if folded() then folded_h else 1e6
-				end,
-				layout = "height",
-				layout_clip = true,
-				layout_duration = 260,
-				layout_ease = "outQuart",
+				max_h = motion.tween(ui.computed(function(): number
+					if not is_open() then
+						return folded_h
+					end
+					local full = body.height or 0
+					return if full > 0 then math.max(full, folded_h) else 1e6
+				end), { duration = 260, ease = "outQuart" }),
 				fade = function()
 					return { 0, if folded() and long:get() then line * FADE_LINES else 0 }
 				end,

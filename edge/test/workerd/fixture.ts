@@ -216,7 +216,7 @@ export class VaultStub extends WorkerEntrypoint {
             target: "zeronsh",
             targetType: "Organization",
             repos: [
-              { fullName: "Crown-OS/rexcode", defaultBranch: "main", private: true, pushedAt: Date.now() }
+              { fullName: "zeronsh/zeron", defaultBranch: "main", private: true, pushedAt: Date.now() }
             ]
           },
           {

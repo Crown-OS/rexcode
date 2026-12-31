@@ -637,16 +637,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_a_person_adds_a_folder_outside_the_home() {
+    async fn only_a_person_adds_a_folder_outside_the_home() -> std::io::Result<()> {
         let (_temp, core) = core().await;
         chat(&core, "main", "Main", "danger-full-access", "full-access").await;
         let rpc = core.rpc_service();
-        let outside = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir()?;
         let home = crate::repos::session_home_dir().unwrap();
         let add = |caller: Caller, params: Value| with_caller(caller, rpc.handle(methods::ADD_PROJECT, params));
         let mut beyond = vec![(home.as_path(), "home folder itself")];
         // Windows keeps its temp dir in the home.
-        if !outside.path().starts_with(&home) {
+        if !outside.path().canonicalize()?.starts_with(home.canonicalize()?) {
             beyond.push((outside.path(), "outside that device's home"));
         }
         for (path, why) in beyond {
@@ -682,12 +682,14 @@ mod tests {
         let own = json!({"path": outside.path(), "anywhere": true, "targetDeviceId": core.device_id});
         let added = add(Caller::Local, own).await.map(reply).unwrap();
         assert_eq!(added["created"], true);
-        assert_eq!(added["space"]["path"], outside.path().to_str().unwrap());
+        let added_path = added["space"]["path"].as_str().ok_or_else(|| std::io::Error::other("missing project path"))?;
+        assert_eq!(std::fs::canonicalize(added_path)?, outside.path().canonicalize()?);
         assert_eq!(added["space"]["createdByChatId"], Value::Null);
         let peer = Caller::Peer { device: Some("laptop".into()) };
         let again = add(peer, json!({"path": outside.path(), "anywhere": true})).await.map(reply).unwrap();
         assert_eq!((&again["created"], &again["space"]["id"]), (&json!(false), &added["space"]["id"]));
         core.sessions.shutdown().await;
+        Ok(())
     }
 
     #[tokio::test]

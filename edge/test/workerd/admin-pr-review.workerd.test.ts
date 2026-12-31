@@ -401,7 +401,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         method: "PATCH",
         headers: authHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({
-          syncedRepos: ["Crown-OS/rexcode", "external-customer/private-app"]
+          syncedRepos: ["zeronsh/zeron", "external-customer/private-app"]
         })
       },
       customEnv
@@ -417,7 +417,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         method: "PATCH",
         headers: authHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({
-          syncedRepos: ["Crown-OS/rexcode", "zeronsh/docs"],
+          syncedRepos: ["zeronsh/zeron", "zeronsh/docs"],
           defaultModel: "gpt-6.2-astra",
           defaultReasoningEffort: "xhigh",
           enableBoatVm: true,
@@ -430,7 +430,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const patched = (await patchSettings.json()) as {
       settings: { syncedRepos: string[]; defaultModel: string; defaultReasoningEffort: string; customInstructions: string };
     };
-    expect(patched.settings.syncedRepos).toEqual(["Crown-OS/rexcode", "zeronsh/docs"]);
+    expect(patched.settings.syncedRepos).toEqual(["zeronsh/zeron", "zeronsh/docs"]);
     expect(patched.settings.defaultModel).toBe("gpt-6.2-astra");
     expect(patched.settings.defaultReasoningEffort).toBe("xhigh");
     expect(patched.settings.customInstructions).toContain("constant-time");
@@ -444,7 +444,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const botRepos = (await botReposRes.json()) as { configured: boolean; slug: string; repos: { fullName: string }[] };
     expect(botRepos.configured).toBe(true);
     expect(botRepos.slug).toBe("zeronsh");
-    expect(botRepos.repos.some((r) => r.fullName === "Crown-OS/rexcode")).toBe(true);
+    expect(botRepos.repos.some((r) => r.fullName === "zeronsh/zeron")).toBe(true);
     expect(botRepos.repos.some((r) => r.fullName.startsWith("external-customer/"))).toBe(false);
 
     const connRes = await callAdmin(
@@ -556,14 +556,14 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
-        body: JSON.stringify({ repos: ["Crown-OS/rexcode"], state: "all" })
+        body: JSON.stringify({ repos: ["zeronsh/zeron"], state: "all" })
       },
       customEnv
     );
     expect(syncRes.status).toBe(200);
     const syncBody = (await syncRes.json()) as { syncedCount: number; syncedRepos: string[] };
     expect(syncBody.syncedCount).toBe(2);
-    expect(syncBody.syncedRepos).toContain("Crown-OS/rexcode");
+    expect(syncBody.syncedRepos).toContain("zeronsh/zeron");
 
     // 2. List PRs & fetch detail
     const listRes = await callAdmin(
@@ -581,7 +581,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     expect(listBody.metrics.open).toBe(1);
 
     const detailRes = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42?files=true",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42?files=true",
       { headers: authHeaders() },
       customEnv
     );
@@ -598,7 +598,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // 3. Post issue comment + inline diff comment as the connected admin GitHub user
     const commentRes = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/comments",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/comments",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -612,7 +612,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     expect(commentBody.comment.authorLogin).toBe("alice-gh");
 
     const inlineRes = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/comments",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/comments",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -632,7 +632,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // 4. Trigger PrReviewer Durable Object review with Boat.dev VM enabled
     const triggerRes = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -666,7 +666,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     for (let i = 0; i < 60; i++) {
       const pollRes = await callAdmin(
-        `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews/${reviewId}`,
+        `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews/${reviewId}`,
         { headers: authHeaders() },
         customEnv
       );
@@ -706,7 +706,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // 5. Publish the AI review to GitHub as REQUEST_CHANGES
     const pubRes = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/github-review",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/github-review",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -790,7 +790,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
-        body: JSON.stringify({ repos: ["Crown-OS/rexcode"], state: "open" })
+        body: JSON.stringify({ repos: ["zeronsh/zeron"], state: "open" })
       },
       customEnv
     );
@@ -800,7 +800,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await fetch("https://api.github.com/__reset", { method: "POST" });
 
     const fastDetailRes = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42?files=0",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42?files=0",
       { headers: authHeaders() },
       customEnv
     );
@@ -820,7 +820,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // Lazy-load diff files via ?onlyFiles=1
     const lazyFilesRes = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42?onlyFiles=1",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42?onlyFiles=1",
       { headers: authHeaders() },
       customEnv
     );
@@ -829,7 +829,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     expect(lazyFiles.files.length).toBe(2);
 
     const triggerRes = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -869,7 +869,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     for (let i = 0; i < 60; i++) {
       const pollRes = await callAdmin(
-        `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews/${reviewId}`,
+        `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews/${reviewId}`,
         { headers: authHeaders() },
         customEnv
       );
@@ -1028,7 +1028,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
-        body: JSON.stringify({ repos: ["Crown-OS/rexcode"], state: "open" })
+        body: JSON.stringify({ repos: ["zeronsh/zeron"], state: "open" })
       },
       customEnv
     );
@@ -1038,7 +1038,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         `INSERT INTO admin_pr_reviews
            (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
             use_boat_vm, boat_vm_status, steps_json, triggered_by_user_id, triggered_by_email, created_at, started_at)
-         VALUES (?, 'Crown-OS/rexcode', 42, 'head2222', 'base1111', ?, 'specialists', 'full', 'gpt-6.2-sol', 'chatgpt',
+         VALUES (?, 'zeronsh/zeron', 42, 'head2222', 'base1111', ?, 'specialists', 'full', 'gpt-6.2-sol', 'chatgpt',
                  0, 'unused', ?, 'u1', 'alice@rexcode.invalid', ?, ?)`
       )
         .bind(
@@ -1056,7 +1056,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       await runInDurableObject(stub, async (_instance, state) => {
         const persisted = {
           reviewId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head2222",
           baseSha: "base1111",
@@ -1143,7 +1143,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     // 3. Stale queued review with NO Durable Object state healed on poll
     await seedStuckReviewInD1("rev_missing_do", "queued", now - 60_000);
     const pollMissingRes = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews/rev_missing_do",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews/rev_missing_do",
       { headers: authHeaders() },
       customEnv,
       now
@@ -1159,7 +1159,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
   it("falls back from REQUEST_CHANGES + inline comments + stale commit_id to COMMENT on GitHub HTTP 422", async () => {
     const { submitGitHubPullReview } = await import("../../src/admin-github");
 
-    const res = await submitGitHubPullReview("ghs_bot_write_token", "Crown-OS/rexcode", 42, {
+    const res = await submitGitHubPullReview("ghs_bot_write_token", "zeronsh/zeron", 42, {
       commitId: "stale_sha_1234",
       body: "force-422-fallback formatted review summary",
       event: "REQUEST_CHANGES",
@@ -1177,7 +1177,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       calls: { method: string; path: string; body?: { event?: string; commit_id?: string; comments?: unknown[] } }[];
     };
     const reviewPosts = ghState.calls.filter(
-      (c) => c.method === "POST" && c.path === "/repos/Crown-OS/rexcode/pulls/42/reviews"
+      (c) => c.method === "POST" && c.path === "/repos/zeronsh/zeron/pulls/42/reviews"
     );
     expect(reviewPosts).toHaveLength(3);
     expect(reviewPosts[0]?.body?.comments?.length).toBe(1);
@@ -1197,7 +1197,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
-        body: JSON.stringify({ repos: ["Crown-OS/rexcode"], state: "open" })
+        body: JSON.stringify({ repos: ["zeronsh/zeron"], state: "open" })
       },
       customEnv
     );
@@ -1208,7 +1208,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       `INSERT INTO admin_pr_reviews
          (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
           use_boat_vm, boat_vm_status, steps_json, triggered_by_user_id, triggered_by_email, created_at, started_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, 'head2222', 'base1111', 'running', 'posting', 'full', 'gpt-6.2-sol', 'chatgpt',
+       VALUES (?, 'zeronsh/zeron', 42, 'head2222', 'base1111', 'running', 'posting', 'full', 'gpt-6.2-sol', 'chatgpt',
                0, 'unused', '[]', 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
       .bind(resumeId, now - 60_000, now - 60_000)
@@ -1218,7 +1218,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await runInDurableObject(resumeStub, async (_instance, state) => {
       const persistedState = {
         reviewId: resumeId,
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         headSha: "head222222222222222222222222222222222222",
         baseSha: "base111111111111111111111111111111111111",
@@ -1263,7 +1263,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       };
       const payload = {
         reviewId: resumeId,
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         mode: "full",
         model: "gpt-6.2-sol",
@@ -1345,7 +1345,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // Polling GET /status on a cold isolate must NOT kill the checkpointed review — it pulls the alarm forward!
     const statusRes = await callAdmin(
-      `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews/${resumeId}`,
+      `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews/${resumeId}`,
       { headers: authHeaders() },
       customEnv
     );
@@ -1365,7 +1365,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     } | null = null;
     for (let i = 0; i < 30; i++) {
       const r = await callAdmin(
-        `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews/${resumeId}`,
+        `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews/${resumeId}`,
         { headers: authHeaders() },
         customEnv
       );
@@ -1400,7 +1400,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       `INSERT INTO admin_pr_reviews
          (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
           use_boat_vm, boat_sandbox_id, boat_vm_status, steps_json, triggered_by_user_id, triggered_by_email, created_at, started_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, 'head2222', 'base1111', 'running', 'specialists', 'full', 'gpt-6.2-sol', 'chatgpt',
+       VALUES (?, 'zeronsh/zeron', 42, 'head2222', 'base1111', 'running', 'specialists', 'full', 'gpt-6.2-sol', 'chatgpt',
                1, ?, 'running', '[]', 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
       .bind(capId, orphanVmId, now - 60_000, now - 60_000)
@@ -1418,7 +1418,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         );
       upsert("current", {
         reviewId: capId,
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         headSha: "head222222222222222222222222222222222222",
         baseSha: "base111111111111111111111111111111111111",
@@ -1463,7 +1463,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       });
       upsert("payload", {
         reviewId: capId,
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         mode: "full",
         model: "gpt-6.2-sol",
@@ -1540,7 +1540,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const personalNames = (reposBody.personalRepos ?? []).map((r) => r.fullName);
     expect(personalNames).toContain("alice-gh/personal-app");
     expect(personalNames).toContain("alice-gh/no-bot-app");
-    expect(personalNames).not.toContain("Crown-OS/rexcode");
+    expect(personalNames).not.toContain("zeronsh/zeron");
     expect(personalNames.some((n) => n.startsWith("external-customer/"))).toBe(false);
 
     // 3. Even with GitHub connected, attempting to add an unowned external repo returns 403 repo_not_owned
@@ -1550,7 +1550,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         method: "PATCH",
         headers: authHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({
-          syncedRepos: ["Crown-OS/rexcode", "external-customer/private-app"]
+          syncedRepos: ["zeronsh/zeron", "external-customer/private-app"]
         })
       },
       customEnv
@@ -1567,7 +1567,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         method: "PATCH",
         headers: authHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({
-          syncedRepos: ["Crown-OS/rexcode", "alice-gh/personal-app", "alice-gh/no-bot-app"]
+          syncedRepos: ["zeronsh/zeron", "alice-gh/personal-app", "alice-gh/no-bot-app"]
         })
       },
       customEnv
@@ -1575,7 +1575,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     expect(addOwnedRes.status).toBe(200);
     const addOwnedBody = (await addOwnedRes.json()) as { settings: { syncedRepos: string[] } };
     expect(addOwnedBody.settings.syncedRepos).toEqual([
-      "Crown-OS/rexcode",
+      "zeronsh/zeron",
       "alice-gh/personal-app",
       "alice-gh/no-bot-app"
     ]);
@@ -1639,7 +1639,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
-        body: JSON.stringify({ repos: ["Crown-OS/rexcode"], state: "open" })
+        body: JSON.stringify({ repos: ["zeronsh/zeron"], state: "open" })
       },
       customEnv
     );
@@ -1648,7 +1648,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // Trigger review whose upstream HTTP 200 SSE emits response.failed (usage_limit_reached)
     const triggerRes = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -1674,7 +1674,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     } | null = null;
     for (let i = 0; i < 40; i++) {
       const pollRes = await callAdmin(
-        `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews/${triggered.id}`,
+        `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews/${triggered.id}`,
         { headers: authHeaders() },
         customEnv
       );
@@ -1695,7 +1695,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       calls: { method: string; path: string }[];
     };
     const postedReviews = ghState.calls.filter(
-      (c) => c.method === "POST" && c.path === "/repos/Crown-OS/rexcode/pulls/42/reviews"
+      (c) => c.method === "POST" && c.path === "/repos/zeronsh/zeron/pulls/42/reviews"
     );
     expect(postedReviews).toHaveLength(0);
   });
@@ -1771,7 +1771,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         method: "PATCH",
         headers: authHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({
-          syncedRepos: ["Crown-OS/rexcode", "alice-work/side-project"]
+          syncedRepos: ["zeronsh/zeron", "alice-work/side-project"]
         })
       },
       customEnv
@@ -1794,7 +1794,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
-        body: JSON.stringify({ repos: ["Crown-OS/rexcode", "alice-work/side-project"], state: "open" })
+        body: JSON.stringify({ repos: ["zeronsh/zeron", "alice-work/side-project"], state: "open" })
       },
       customEnv
     );
@@ -1809,7 +1809,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // 5. Posting a PR comment with explicit githubLogin: "alice-work" posts as @alice-work
     const commentRes = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/comments",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/comments",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -1877,7 +1877,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
           open_p0_count, open_p1_count, open_p2_count, created_at, updated_at, synced_at)
          VALUES (?, ?, ?, '', ?, 0, ?, ?, 'feat', 'sha1', 'main', 'base', ?, ?, 3, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
-        "Crown-OS/rexcode",
+        "zeronsh/zeron",
         101,
         "Add streaming parser",
         "merged",
@@ -1903,7 +1903,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
           open_p0_count, open_p1_count, open_p2_count, created_at, updated_at, synced_at)
          VALUES (?, ?, ?, '', ?, 0, ?, ?, 'fix', 'sha2', 'main', 'base', ?, ?, 2, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
-        "Crown-OS/rexcode",
+        "zeronsh/zeron",
         102,
         "Fix reconnect race",
         "merged",
@@ -1949,7 +1949,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
           open_p0_count, open_p1_count, open_p2_count, created_at, updated_at, synced_at)
          VALUES (?, ?, ?, '', ?, 0, ?, ?, 'feat', 'sha4', 'main', 'base', ?, ?, 4, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
-        "Crown-OS/rexcode",
+        "zeronsh/zeron",
         104,
         "Refactor auth middleware",
         "closed",
@@ -1975,7 +1975,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
           open_p0_count, open_p1_count, open_p2_count, created_at, updated_at, synced_at)
          VALUES (?, ?, ?, '', ?, 0, ?, ?, 'deps', 'sha5', 'main', 'base', ?, ?, 1, '[]', ?, NULL, NULL, NULL, 0, 0, 0, ?, ?, ?)`
       ).bind(
-        "Crown-OS/rexcode",
+        "zeronsh/zeron",
         105,
         "Bump vite from 6.0.0 to 6.0.1",
         "merged",
@@ -1995,7 +1995,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
           triggered_by_user_id, triggered_by_email, created_at, completed_at)
          VALUES (?, ?, ?, 'sha1', 'base', 'completed', 'completed', 'full', 'gpt-6.2-sol', 'chatgpt',
                  5.0, 'A+', '[]', 10000, 1000, 11000, 0.08, 'u1', 'alice@rexcode.invalid', ?, ?)`
-      ).bind("rev-a1", "Crown-OS/rexcode", 101, now - 2 * day, now - 2 * day),
+      ).bind("rev-a1", "zeronsh/zeron", 101, now - 2 * day, now - 2 * day),
       env.ERRORS_DB.prepare(
         `INSERT INTO admin_pr_reviews
          (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
@@ -2005,7 +2005,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
                  4.2, 'A-', ?, 15000, 2000, 17000, 0.12, 'u1', 'alice@rexcode.invalid', ?, ?)`
       ).bind(
         "rev-a2",
-        "Crown-OS/rexcode",
+        "zeronsh/zeron",
         102,
         JSON.stringify([
           {
@@ -2027,7 +2027,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
           triggered_by_user_id, triggered_by_email, created_at, completed_at)
          VALUES (?, ?, ?, 'sha4', 'base', 'completed', 'completed', 'full', 'gpt-6.2-sol', 'chatgpt',
                  2.5, 'C', '[]', 20000, 3000, 23000, 0.25, 'u1', 'alice@rexcode.invalid', ?, ?)`
-      ).bind("rev-b1", "Crown-OS/rexcode", 104, now - 3 * day, now - 3 * day)
+      ).bind("rev-b1", "zeronsh/zeron", 104, now - 3 * day, now - 3 * day)
     ]);
 
     // 1. Default GET /api/contributors excludes bots and ranks by merged PRs
@@ -2059,7 +2059,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     expect(listBody.summary.totalContributors).toBe(2);
     expect(listBody.summary.mergedPrs).toBe(2);
     expect(listBody.summary.totalPrs).toBe(4);
-    expect(listBody.repos).toEqual(["zeronsh/edge", "Crown-OS/rexcode"]);
+    expect(listBody.repos).toEqual(["zeronsh/edge", "zeronsh/zeron"]);
 
     const alice = listBody.items[0]!;
     expect(alice.totalPrs).toBe(3);
@@ -2334,14 +2334,14 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
-        body: JSON.stringify({ repos: ["Crown-OS/rexcode"], state: "open" })
+        body: JSON.stringify({ repos: ["zeronsh/zeron"], state: "open" })
       },
       customEnv
     );
 
     await fetch("https://api.github.com/__reset", { method: "POST" });
     const triggerRes = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -2357,7 +2357,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       null;
     for (let i = 0; i < 60; i++) {
       const revRes = await callAdmin(
-        `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews/${reviewId}`,
+        `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews/${reviewId}`,
         { headers: authHeaders() },
         customEnv
       );
@@ -2504,7 +2504,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     );
 
     const triggerDeep = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/76/reviews",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/76/reviews",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -2527,7 +2527,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     } | null = null;
     for (let i = 0; i < 60; i++) {
       const r = await callAdmin(
-        `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/76/reviews/${deepStart.id}`,
+        `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/76/reviews/${deepStart.id}`,
         { headers: authHeaders() },
         customEnv
       );
@@ -2553,7 +2553,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // 5. If specialists are explicitly disabled on PR #76, 0 primary findings MUST be capped to B+ (never false A+)
     const triggerNoSpec = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/76/reviews",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/76/reviews",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -2573,7 +2573,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     let noSpecDone: typeof deepDone = null;
     for (let i = 0; i < 60; i++) {
       const r = await callAdmin(
-        `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/76/reviews/${noSpecStart.id}`,
+        `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/76/reviews/${noSpecStart.id}`,
         { headers: authHeaders() },
         customEnv
       );
@@ -2593,7 +2593,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const ghState = (await ghStateRes.json()) as {
       calls: { method: string; path: string; body?: { body?: string } }[];
     };
-    const postedReviews = ghState.calls.filter((c) => c.method === "POST" && c.path === "/repos/Crown-OS/rexcode/pulls/76/reviews");
+    const postedReviews = ghState.calls.filter((c) => c.method === "POST" && c.path === "/repos/zeronsh/zeron/pulls/76/reviews");
     expect(postedReviews.some((c) => c.body?.body?.includes("Grade capped (A+ → B+)"))).toBe(true);
     expect(postedReviews.some((c) => c.body?.body?.includes("Specialists: **none**"))).toBe(true);
   });
@@ -2649,7 +2649,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // 3. Anti-hallucination test: run PR #74 with useBoatVm=false -> model tries to claim "verified", harness downgrades to "unverified"
     const noVmTrigger = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/74/reviews",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/74/reviews",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -2666,7 +2666,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     } | null = null;
     for (let i = 0; i < 60; i++) {
       const r = await callAdmin(
-        `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/74/reviews/${noVmStart.id}`,
+        `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/74/reviews/${noVmStart.id}`,
         { headers: authHeaders() },
         customEnv
       );
@@ -2681,7 +2681,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // 4. Full Boat VM benchmark run on PR #74 @ 385cc92c: performance specialist actually runs python3 tools/bench.py in Boat VM
     const vmTrigger = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/74/reviews",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/74/reviews",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -2710,7 +2710,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     } | null = null;
     for (let i = 0; i < 60; i++) {
       const r = await callAdmin(
-        `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/74/reviews/${vmStart.id}`,
+        `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/74/reviews/${vmStart.id}`,
         { headers: authHeaders() },
         customEnv
       );
@@ -2737,7 +2737,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // Triggering review without force=true carries immediately with HTTP 200 and $0.00 LLM cost!
     const carryTrigger = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/74/reviews",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/74/reviews",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -2778,7 +2778,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     });
 
     const mcpCarryRefused = await mcpCall(customEnv, "carry_pr_review", {
-      repo: "Crown-OS/rexcode",
+      repo: "zeronsh/zeron",
       prNumber: 74,
       autoPostReviews: false
     });
@@ -2809,7 +2809,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     ).toBeNull();
 
     // [f_6] computePrRebaseSignature fails closed if commits tip SHA disagrees with expectedHeadSha
-    const mismatchedSig = await computePrRebaseSignature("gh_tok", "Crown-OS/rexcode", 42, undefined, {
+    const mismatchedSig = await computePrRebaseSignature("gh_tok", "zeronsh/zeron", 42, undefined, {
       expectedHeadSha: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
     });
     expect(mismatchedSig.diffPatchId).toBeNull();
@@ -2875,7 +2875,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await fetch("https://api.github.com/__shift_pr42_once", { method: "POST" });
 
     const shiftTrigger = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -2898,7 +2898,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     } | null = null;
     for (let i = 0; i < 60; i++) {
       const r = await callAdmin(
-        `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews/${shiftStart.id}`,
+        `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews/${shiftStart.id}`,
         { headers: authHeaders() },
         customEnv
       );
@@ -2976,7 +2976,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     });
 
     const triggerRes = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -3002,7 +3002,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     } | null = null;
     for (let i = 0; i < 60; i++) {
       const r = await callAdmin(
-        `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews/${started.id}`,
+        `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews/${started.id}`,
         { headers: authHeaders() },
         customEnv
       );
@@ -3060,7 +3060,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const now = Date.now();
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, triggered_by_user_id, triggered_by_email, started_at, created_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'running', 'analyzing', 'quick', 'gpt-6.2-sol', 'openai_api', 1, 'u1', 'alice@rexcode.invalid', ?, ?)`
+       VALUES (?, 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'running', 'analyzing', 'quick', 'gpt-6.2-sol', 'openai_api', 1, 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
       .bind(reviewId, now, now)
       .run();
@@ -3085,7 +3085,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       };
       const runtimeState = {
         reviewId,
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         headSha: "head222222222222222222222222222222222222",
         baseSha: "base111111111111111111111111111111111111",
@@ -3162,7 +3162,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const d1RetryId = "rev_d1_retry_test";
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, triggered_by_user_id, triggered_by_email, started_at, created_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'running', 'analyzing', 'quick', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
+       VALUES (?, 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'running', 'analyzing', 'quick', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
       .bind(d1RetryId, now, now)
       .run();
@@ -3176,7 +3176,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: d1RetryId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head222222222222222222222222222222222222",
           baseSha: "base111111111111111111111111111111111111",
@@ -3233,7 +3233,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const cancelRaceId = "rev_cancel_race_test";
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, triggered_by_user_id, triggered_by_email, started_at, created_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, '', '', 'running', 'scoping', 'quick', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
+       VALUES (?, 'zeronsh/zeron', 42, '', '', 'running', 'scoping', 'quick', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
       .bind(cancelRaceId, now, now)
       .run();
@@ -3249,7 +3249,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "payload",
         {
           reviewId: cancelRaceId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           mode: "quick",
           model: "gpt-6.2-sol",
@@ -3282,7 +3282,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: cancelRaceId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "",
           baseSha: "",
@@ -3343,7 +3343,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const claimRaceId = "rev_claim_race_test";
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, triggered_by_user_id, triggered_by_email, started_at, created_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, '', '', 'running', 'scoping', 'quick', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
+       VALUES (?, 'zeronsh/zeron', 42, '', '', 'running', 'scoping', 'quick', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
       .bind(claimRaceId, now, now)
       .run();
@@ -3360,7 +3360,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "payload",
         {
           reviewId: claimRaceId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           mode: "quick",
           model: "gpt-6.2-sol",
@@ -3393,7 +3393,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: claimRaceId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "",
           baseSha: "",
@@ -3458,7 +3458,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // [f_2] listPullRequestFilesChecked MUST fail closed when page 2 errors (never returning page-1 prefix)
     await fetch("https://api.github.com/__fail_pr42_page2", { method: "POST" });
-    const partialRes = await listPullRequestFilesChecked("gh_tok", "Crown-OS/rexcode", 42, 10, 150);
+    const partialRes = await listPullRequestFilesChecked("gh_tok", "zeronsh/zeron", 42, 10, 150);
     expect(partialRes.ok).toBe(false);
     if (!partialRes.ok) {
       expect(partialRes.error).toContain("page 2");
@@ -3466,7 +3466,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await fetch("https://api.github.com/__reset", { method: "POST" });
 
     // [f_2] listPullRequestFilesChecked also fails closed when expectedCount mismatches returned length
-    const mismatchRes = await listPullRequestFilesChecked("gh_tok", "Crown-OS/rexcode", 42, 10, 99);
+    const mismatchRes = await listPullRequestFilesChecked("gh_tok", "zeronsh/zeron", 42, 10, 99);
     expect(mismatchRes.ok).toBe(false);
     if (!mismatchRes.ok) {
       expect(mismatchRes.error).toContain("Incomplete");
@@ -3516,7 +3516,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv
     );
     const rev74Trigger = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/74/reviews",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/74/reviews",
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
@@ -3528,7 +3528,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const { review: rev74Start } = (await rev74Trigger.json()) as { review: { id: string } };
     for (let i = 0; i < 60; i++) {
       const r = await callAdmin(
-        `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/74/reviews/${rev74Start.id}`,
+        `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/74/reviews/${rev74Start.id}`,
         { headers: authHeaders() },
         customEnv
       );
@@ -3542,7 +3542,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       body: JSON.stringify({ mode: "rebased_mode_changed" })
     });
     const modeCarry = await mcpCall(customEnv, "carry_pr_review", {
-      repo: "Crown-OS/rexcode",
+      repo: "zeronsh/zeron",
       prNumber: 74,
       autoPostReviews: false
     });
@@ -3556,7 +3556,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pull_requests
          (repo, pr_number, title, state, draft, author_login, head_ref, head_sha, base_ref, base_sha, additions, deletions, changed_files, html_url, latest_review_id, latest_score, latest_grade, open_p0_count, open_p1_count, open_p2_count, created_at, updated_at, synced_at)
-       VALUES ('Crown-OS/rexcode', 42, 'PR 42', 'open', 0, 'alice', 'feat/x', 'head_B', 'main', 'base1', 10, 2, 2, 'https://github.com/zeronsh/zeron/pull/42', 'rev_newer_B', 3, 'C+', 0, 1, 0, ?, ?, ?)
+       VALUES ('zeronsh/zeron', 42, 'PR 42', 'open', 0, 'alice', 'feat/x', 'head_B', 'main', 'base1', 10, 2, 2, 'https://github.com/zeronsh/zeron/pull/42', 'rev_newer_B', 3, 'C+', 0, 1, 0, ?, ?, ?)
        ON CONFLICT(repo, pr_number) DO UPDATE SET head_sha = 'head_B', latest_review_id = 'rev_newer_B', latest_score = 3, latest_grade = 'C+', open_p1_count = 1`
     )
       .bind(now, now, now)
@@ -3564,11 +3564,11 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await env.ERRORS_DB.batch([
       env.ERRORS_DB.prepare(
         `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, score, grade, triggered_by_user_id, triggered_by_email, started_at, completed_at, created_at)
-         VALUES ('rev_newer_B', 'Crown-OS/rexcode', 42, 'head_B', 'base1', 'completed', 'completed', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 3, 'C+', 'u1', 'alice@rexcode.invalid', ?, ?, ?)`
+         VALUES ('rev_newer_B', 'zeronsh/zeron', 42, 'head_B', 'base1', 'completed', 'completed', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 3, 'C+', 'u1', 'alice@rexcode.invalid', ?, ?, ?)`
       ).bind(now, now + 5000, now),
       env.ERRORS_DB.prepare(
         `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, triggered_by_user_id, triggered_by_email, started_at, created_at)
-         VALUES ('rev_stale_A', 'Crown-OS/rexcode', 42, 'head_A', 'base1', 'running', 'posting', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
+         VALUES ('rev_stale_A', 'zeronsh/zeron', 42, 'head_A', 'base1', 'running', 'posting', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
       ).bind(now - 10_000, now - 10_000)
     ]);
 
@@ -3579,7 +3579,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: "rev_stale_A",
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head_A",
           baseSha: "base1",
@@ -3650,7 +3650,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     expect(staleRevRow?.grade).toBe("A+");
 
     const prLedgerAfter = await env.ERRORS_DB.prepare(
-      "SELECT latest_review_id, latest_grade, open_p1_count, total_review_tokens FROM admin_pull_requests WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42"
+      "SELECT latest_review_id, latest_grade, open_p1_count, total_review_tokens FROM admin_pull_requests WHERE repo = 'zeronsh/zeron' AND pr_number = 42"
     ).first<{ latest_review_id: string; latest_grade: string; open_p1_count: number; total_review_tokens: number }>();
     // Latest summary stays pinned to rev_newer_B (C+, 1 P1), while usage rollup includes rev_stale_A!
     expect(prLedgerAfter?.latest_review_id).toBe("rev_newer_B");
@@ -3662,7 +3662,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await fetch("https://api.github.com/__reset", { method: "POST" });
     // Pre-seed an already-posted GitHub review carrying our marker (simulates crash right after GitHub accepted POST)
     const reconcileId = "rev_reconcile_post_1";
-    await fetch("https://api.github.com/repos/Crown-OS/rexcode/pulls/42/reviews", {
+    await fetch("https://api.github.com/repos/zeronsh/zeron/pulls/42/reviews", {
       method: "POST",
       headers: { authorization: "Bearer ghs_test_bot", "content-type": "application/json" },
       body: JSON.stringify({
@@ -3673,7 +3673,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     });
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, triggered_by_user_id, triggered_by_email, started_at, created_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'running', 'posting', 'quick', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
+       VALUES (?, 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'running', 'posting', 'quick', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
       .bind(reconcileId, now, now)
       .run();
@@ -3687,7 +3687,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "payload",
         {
           reviewId: reconcileId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           mode: "quick",
           model: "gpt-6.2-sol",
@@ -3746,7 +3746,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: reconcileId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head222222222222222222222222222222222222",
           baseSha: "base111111111111111111111111111111111111",
@@ -3803,14 +3803,14 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     };
     // Only the 1 pre-seeded POST exists — zero duplicate POST from resumed posting stage!
     expect(
-      ghAfterRec.calls.filter((c) => c.method === "POST" && c.path === "/repos/Crown-OS/rexcode/pulls/42/reviews")
+      ghAfterRec.calls.filter((c) => c.method === "POST" && c.path === "/repos/zeronsh/zeron/pulls/42/reviews")
     ).toHaveLength(1);
 
     // [f_14] Cancel while awaiting write token prevents GitHub POST completely
     const cancelPostId = "rev_cancel_before_post_1";
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, triggered_by_user_id, triggered_by_email, started_at, created_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'running', 'posting', 'quick', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
+       VALUES (?, 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'running', 'posting', 'quick', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
       .bind(cancelPostId, now, now)
       .run();
@@ -3825,7 +3825,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "payload",
         {
           reviewId: cancelPostId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           mode: "quick",
           model: "gpt-6.2-sol",
@@ -3883,7 +3883,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: cancelPostId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head222222222222222222222222222222222222",
           baseSha: "base111111111111111111111111111111111111",
@@ -3943,7 +3943,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     };
     // Still only the 1 pre-seeded POST from the reconciliation test — ZERO POST dispatched after cancel!
     expect(
-      ghAfterCancelPost.calls.filter((c) => c.method === "POST" && c.path === "/repos/Crown-OS/rexcode/pulls/42/reviews")
+      ghAfterCancelPost.calls.filter((c) => c.method === "POST" && c.path === "/repos/zeronsh/zeron/pulls/42/reviews")
     ).toHaveLength(1);
 
     // [f_3] Verify search_code tool returns pinned PR head/base source lines and NEVER default-branch search fragments!
@@ -3962,7 +3962,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       // Use Boat egress queue to inspect tool output sent back to the model when it invokes search_code
       const stateObj = {
         reviewId: searchPinId,
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         headSha: "head222222222222222222222222222222222222",
         baseSha: "base111111111111111111111111111111111111",
@@ -4053,7 +4053,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       const runner = doObj.createStageAgentRunner(
         {
           reviewId: searchPinId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           mode: "deep",
           model: "gpt-6.2-sol",
@@ -4124,7 +4124,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       {
         method: "PATCH",
         headers: authHeaders({ "content-type": "application/json" }),
-        body: JSON.stringify({ syncedRepos: ["Crown-OS/rexcode", "alice-gh/no-bot-app"] })
+        body: JSON.stringify({ syncedRepos: ["zeronsh/zeron", "alice-gh/no-bot-app"] })
       },
       customEnv
     );
@@ -4157,8 +4157,8 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     ];
     for (const bad of badPaths) {
       expect(sanitizeRepoRelativePath(bad, { allowEmpty: false })).toBeNull();
-      expect(await fetchRepoFileContent("ghs_bot_read", "Crown-OS/rexcode", bad, "head222222222222222222222222222222222222")).toBeUndefined();
-      expect(await listRepoDirectory("ghs_bot_read", "Crown-OS/rexcode", bad, "head222222222222222222222222222222222222")).toBeUndefined();
+      expect(await fetchRepoFileContent("ghs_bot_read", "zeronsh/zeron", bad, "head222222222222222222222222222222222222")).toBeUndefined();
+      expect(await listRepoDirectory("ghs_bot_read", "zeronsh/zeron", bad, "head222222222222222222222222222222222222")).toBeUndefined();
     }
     const ghAfterBadPaths = (await (await fetch("https://api.github.com/__state")).json()) as {
       calls: { method: string; path: string }[];
@@ -4168,7 +4168,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     // Valid repo-relative path at pinned SHA succeeds cleanly
     const goodContent = await fetchRepoFileContent(
       "ghs_bot_read",
-      "Crown-OS/rexcode",
+      "zeronsh/zeron",
       "edge/src/auth.ts",
       "head222222222222222222222222222222222222"
     );
@@ -4181,7 +4181,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       {
         method: "PATCH",
         headers: authHeaders({ "content-type": "application/json" }),
-        body: JSON.stringify({ autoPostReviews: true, syncedRepos: ["Crown-OS/rexcode"] })
+        body: JSON.stringify({ autoPostReviews: true, syncedRepos: ["zeronsh/zeron"] })
       },
       customEnv
     );
@@ -4193,7 +4193,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const actorA = { via: "token" as const, userId: "admin-token", email: "alice@rexcode.invalid", name: "Alice" };
     const actorB = { via: "token" as const, userId: "usr_admin_2", email: "bob@rexcode.invalid", name: "Bob" };
     const [resA, resB] = await Promise.all([
-      saveAdminSettings(customEnv, { syncedRepos: ["Crown-OS/rexcode", "alice-gh/no-bot-app"] }, actorA),
+      saveAdminSettings(customEnv, { syncedRepos: ["zeronsh/zeron", "alice-gh/no-bot-app"] }, actorA),
       saveAdminSettings(customEnv, { autoPostReviews: false }, actorB)
     ]);
     expect(resA.syncedRepos).toContain("alice-gh/no-bot-app");
@@ -4207,7 +4207,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     let dispatchCount = 0;
     let canceledMidFlight = false;
     await expect(
-      submitGitHubPullReview("ghs_bot_write_token", "Crown-OS/rexcode", 42, {
+      submitGitHubPullReview("ghs_bot_write_token", "zeronsh/zeron", 42, {
         commitId: "head222222222222222222222222222222222222",
         body: "force-422-fallback cancel check",
         event: "REQUEST_CHANGES",
@@ -4225,7 +4225,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       calls: { method: string; path: string }[];
     };
     expect(
-      ghAfterCancel422.calls.filter((c) => c.method === "POST" && c.path === "/repos/Crown-OS/rexcode/pulls/42/reviews")
+      ghAfterCancel422.calls.filter((c) => c.method === "POST" && c.path === "/repos/zeronsh/zeron/pulls/42/reviews")
     ).toHaveLength(1);
 
     // [f_4] Capped GitHub review history scan returns incomplete: true instead of falsely proving absence,
@@ -4238,7 +4238,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     });
     const cappedRes = await findGitHubPullReviewByMarker(
       "ghs_bot_write_token",
-      "Crown-OS/rexcode",
+      "zeronsh/zeron",
       42,
       "<!-- rexcode-review-id:rev_beyond_page_10 -->"
     );
@@ -4251,7 +4251,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const cappedReviewId = "rev_capped_scan_nodup";
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, triggered_by_user_id, triggered_by_email, started_at, created_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'running', 'posting', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
+       VALUES (?, 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'running', 'posting', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
       .bind(cappedReviewId, now, now)
       .run();
@@ -4265,7 +4265,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "payload",
         {
           reviewId: cappedReviewId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           mode: "deep",
           model: "gpt-6.2-sol",
@@ -4319,7 +4319,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: cappedReviewId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head222222222222222222222222222222222222",
           baseSha: "base111111111111111111111111111111111111",
@@ -4375,7 +4375,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       calls: { method: string; path: string }[];
     };
     expect(
-      ghAfterCapped.calls.filter((c) => c.method === "POST" && c.path === "/repos/Crown-OS/rexcode/pulls/42/reviews")
+      ghAfterCapped.calls.filter((c) => c.method === "POST" && c.path === "/repos/zeronsh/zeron/pulls/42/reviews")
     ).toHaveLength(0);
 
     // [f_12] Skip GitHub auto-post when PR revision moved between scoping and posting (while still
@@ -4384,7 +4384,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const movedReviewId = "rev_moved_skip_post";
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, triggered_by_user_id, triggered_by_email, started_at, created_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, 'stale_head_before_fix_000000000000000000', 'base111111111111111111111111111111111111', 'running', 'posting', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
+       VALUES (?, 'zeronsh/zeron', 42, 'stale_head_before_fix_000000000000000000', 'base111111111111111111111111111111111111', 'running', 'posting', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
       .bind(movedReviewId, now, now)
       .run();
@@ -4398,7 +4398,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "payload",
         {
           reviewId: movedReviewId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           mode: "deep",
           model: "gpt-6.2-sol",
@@ -4465,7 +4465,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: movedReviewId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "stale_head_before_fix_000000000000000000",
           baseSha: "base111111111111111111111111111111111111",
@@ -4521,7 +4521,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       calls: { method: string; path: string }[];
     };
     expect(
-      ghAfterMoved.calls.filter((c) => c.method === "POST" && c.path === "/repos/Crown-OS/rexcode/pulls/42/reviews")
+      ghAfterMoved.calls.filter((c) => c.method === "POST" && c.path === "/repos/zeronsh/zeron/pulls/42/reviews")
     ).toHaveLength(0);
 
     // [f_2] Terminal D1 promotion MUST match BOTH head_sha AND base_sha:
@@ -4530,7 +4530,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pull_requests
          (repo, pr_number, title, state, draft, author_login, head_ref, head_sha, base_ref, base_sha, additions, deletions, changed_files, html_url, latest_review_id, latest_score, latest_grade, open_p0_count, open_p1_count, open_p2_count, created_at, updated_at, synced_at)
-       VALUES ('Crown-OS/rexcode', 42, 'PR 42', 'open', 0, 'alice', 'feat/x', 'head_same_H', 'main', 'base_new_Y', 10, 2, 2, 'https://github.com/zeronsh/zeron/pull/42', 'rev_base_Y', 3, 'C+', 0, 1, 0, ?, ?, ?)
+       VALUES ('zeronsh/zeron', 42, 'PR 42', 'open', 0, 'alice', 'feat/x', 'head_same_H', 'main', 'base_new_Y', 10, 2, 2, 'https://github.com/zeronsh/zeron/pull/42', 'rev_base_Y', 3, 'C+', 0, 1, 0, ?, ?, ?)
        ON CONFLICT(repo, pr_number) DO UPDATE SET head_sha = 'head_same_H', base_sha = 'base_new_Y', latest_review_id = 'rev_base_Y', latest_score = 3, latest_grade = 'C+', open_p1_count = 1`
     )
       .bind(now, now, now)
@@ -4538,11 +4538,11 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await env.ERRORS_DB.batch([
       env.ERRORS_DB.prepare(
         `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, score, grade, triggered_by_user_id, triggered_by_email, started_at, completed_at, created_at)
-         VALUES ('rev_base_Y', 'Crown-OS/rexcode', 42, 'head_same_H', 'base_new_Y', 'completed', 'completed', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 3, 'C+', 'u1', 'alice@rexcode.invalid', ?, ?, ?)`
+         VALUES ('rev_base_Y', 'zeronsh/zeron', 42, 'head_same_H', 'base_new_Y', 'completed', 'completed', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 3, 'C+', 'u1', 'alice@rexcode.invalid', ?, ?, ?)`
       ).bind(now, now + 1000, now),
       env.ERRORS_DB.prepare(
         `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, triggered_by_user_id, triggered_by_email, started_at, created_at)
-         VALUES ('rev_base_X_late', 'Crown-OS/rexcode', 42, 'head_same_H', 'base_old_X', 'running', 'posting', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
+         VALUES ('rev_base_X_late', 'zeronsh/zeron', 42, 'head_same_H', 'base_old_X', 'running', 'posting', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
       ).bind(now - 5000, now - 5000)
     ]);
     const baseStub = customEnv.PR_REVIEWERS!.get(customEnv.PR_REVIEWERS!.idFromName("rev/rev_base_X_late"));
@@ -4552,7 +4552,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: "rev_base_X_late",
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head_same_H",
           baseSha: "base_old_X",
@@ -4617,7 +4617,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const alarmRan = await runDurableObjectAlarm(baseStub);
     expect(alarmRan).toBe(true);
     const prAfterOldBase = await env.ERRORS_DB.prepare(
-      "SELECT latest_review_id, latest_grade, open_p1_count FROM admin_pull_requests WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42"
+      "SELECT latest_review_id, latest_grade, open_p1_count FROM admin_pull_requests WHERE repo = 'zeronsh/zeron' AND pr_number = 42"
     ).first<{ latest_review_id: string; latest_grade: string; open_p1_count: number }>();
     expect(prAfterOldBase?.latest_review_id).toBe("rev_base_Y");
     expect(prAfterOldBase?.latest_grade).toBe("C+");
@@ -4634,7 +4634,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const retryCapId = "rev_d1_past_cap_recovery";
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, triggered_by_user_id, triggered_by_email, started_at, created_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, 'head_same_H', 'base_new_Y', 'running', 'posting', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
+       VALUES (?, 'zeronsh/zeron', 42, 'head_same_H', 'base_new_Y', 'running', 'posting', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
       .bind(retryCapId, now, now)
       .run();
@@ -4648,7 +4648,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: retryCapId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head_same_H",
           baseSha: "base_new_Y",
@@ -4753,7 +4753,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const { computeCompareRebaseSignature } = await import("../../src/pr-review-rebase");
     const origSig = await computeCompareRebaseSignature(
       "ghs_bot_read",
-      "Crown-OS/rexcode",
+      "zeronsh/zeron",
       "base740000000000000000000000000000000000",
       "385cc92c11111111111111111111111111111111"
     );
@@ -4761,7 +4761,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       env.ERRORS_DB.prepare(
         `INSERT INTO admin_pull_requests
            (repo, pr_number, title, state, draft, author_login, head_ref, head_sha, base_ref, base_sha, additions, deletions, changed_files, html_url, created_at, updated_at, synced_at)
-         VALUES ('Crown-OS/rexcode', 74, 'PR 74', 'open', 0, 'alice', 'wip/s1a', 'a029e9fd22222222222222222222222222222222', 'main', 'base74rebased000000000000000000000000000', 6, 2, 2, 'https://github.com/zeronsh/zeron/pull/74', ?, ?, ?)
+         VALUES ('zeronsh/zeron', 74, 'PR 74', 'open', 0, 'alice', 'wip/s1a', 'a029e9fd22222222222222222222222222222222', 'main', 'base74rebased000000000000000000000000000', 6, 2, 2, 'https://github.com/zeronsh/zeron/pull/74', ?, ?, ?)
          ON CONFLICT(repo, pr_number) DO UPDATE SET head_sha = 'a029e9fd22222222222222222222222222222222', base_sha = 'base74rebased000000000000000000000000000'`
       ).bind(now, now, now),
       env.ERRORS_DB.prepare(
@@ -4771,7 +4771,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
             use_boat_vm, boat_vm_status, boat_logs_json, summary, pr_impact, score, grade, penalty,
             findings_json, dropped_findings_json, resolved_json, steps_json,
             triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-         VALUES ('rev_pr74_orig', 'Crown-OS/rexcode', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
+         VALUES ('rev_pr74_orig', 'zeronsh/zeron', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
                  'completed', 'completed', 'deep', 'gpt-6.2-sol', 'openai_api',
                  'low', '[]', '{"requestedMode":"deep","effectiveMode":"deep","autoEscalated":false,"escalationReasons":[],"triggeredSpecialists":[],"specialistsRun":[],"skippedSpecialists":[],"verifierRan":true}',
                  ?, ?, 0, 'unused', '[]', 'Orig summary', 'low', 5, 'A+', 0,
@@ -4794,7 +4794,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
               customEnv.ERRORS_DB!.prepare(
                 `INSERT INTO admin_pr_reviews
                    (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, score, grade, triggered_by_user_id, triggered_by_email, started_at, completed_at, created_at)
-                 VALUES ('rev_pr74_newer_C', 'Crown-OS/rexcode', 74, 'head_newer_C_999999999999999999999999999', 'base74rebased000000000000000000000000000', 'completed', 'completed', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 2, 'D', 'u1', 'alice@rexcode.invalid', ?, ?, ?)`
+                 VALUES ('rev_pr74_newer_C', 'zeronsh/zeron', 74, 'head_newer_C_999999999999999999999999999', 'base74rebased000000000000000000000000000', 'completed', 'completed', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 2, 'D', 'u1', 'alice@rexcode.invalid', ?, ?, ?)`
               ).bind(now + 1000, now + 2000, now + 1000),
               customEnv.ERRORS_DB!.prepare(
                 `UPDATE admin_pull_requests
@@ -4803,7 +4803,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
                      latest_score = 2,
                      latest_grade = 'D',
                      open_p1_count = 2
-                 WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74`
+                 WHERE repo = 'zeronsh/zeron' AND pr_number = 74`
               )
             ]);
           }
@@ -4816,14 +4816,14 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       racingCarryEnv,
       actorA,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: false },
+      { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: false },
       now
     );
     expect(carryRes.carried).toBe(true);
     expect(carryRaceInjected).toBe(true);
     // PR #74 MUST retain head_newer_C and rev_pr74_newer_C (D), NOT be regressed to a029e9fd / A+!
     const pr74After = await env.ERRORS_DB.prepare(
-      "SELECT head_sha, latest_review_id, latest_grade, open_p1_count FROM admin_pull_requests WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74"
+      "SELECT head_sha, latest_review_id, latest_grade, open_p1_count FROM admin_pull_requests WHERE repo = 'zeronsh/zeron' AND pr_number = 74"
     ).first<{ head_sha: string; latest_review_id: string; latest_grade: string; open_p1_count: number }>();
     expect(pr74After?.head_sha).toBe("head_newer_C_999999999999999999999999999");
     expect(pr74After?.latest_review_id).toBe("rev_pr74_newer_C");
@@ -4841,7 +4841,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pull_requests
          (repo, pr_number, title, state, draft, author_login, head_ref, head_sha, base_ref, base_sha, additions, deletions, changed_files, html_url, latest_review_id, latest_score, latest_grade, open_p0_count, open_p1_count, open_p2_count, total_review_tokens, total_review_cost_usd, review_count, created_at, updated_at, synced_at)
-       VALUES ('Crown-OS/rexcode', 42, 'PR 42', 'open', 0, 'alice', 'feat/x', 'old_reviewed_head_0000000000000000000000', 'main', 'base111111111111111111111111111111111111', 10, 2, 2, 'https://github.com/zeronsh/zeron/pull/42', 'rev_old_A', 5, 'A+', 0, 1, 2, 12345, 0.42, 3, ?, ?, ?)
+       VALUES ('zeronsh/zeron', 42, 'PR 42', 'open', 0, 'alice', 'feat/x', 'old_reviewed_head_0000000000000000000000', 'main', 'base111111111111111111111111111111111111', 10, 2, 2, 'https://github.com/zeronsh/zeron/pull/42', 'rev_old_A', 5, 'A+', 0, 1, 2, 12345, 0.42, 3, ?, ?, ?)
        ON CONFLICT(repo, pr_number) DO UPDATE SET
          head_sha = 'old_reviewed_head_0000000000000000000000',
          base_sha = 'base111111111111111111111111111111111111',
@@ -4864,14 +4864,14 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       {
         method: "POST",
         headers: authHeaders({ "content-type": "application/json" }),
-        body: JSON.stringify({ repos: ["Crown-OS/rexcode"], state: "open" })
+        body: JSON.stringify({ repos: ["zeronsh/zeron"], state: "open" })
       },
       customEnv
     );
     expect(syncRes.status).toBe(200);
     const pr42AfterSync = await env.ERRORS_DB.prepare(
       `SELECT head_sha, latest_review_id, latest_score, latest_grade, open_p0_count, open_p1_count, open_p2_count, total_review_tokens, review_count
-       FROM admin_pull_requests WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42`
+       FROM admin_pull_requests WHERE repo = 'zeronsh/zeron' AND pr_number = 42`
     ).first<{
       head_sha: string;
       latest_review_id: string | null;
@@ -4901,7 +4901,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
          (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm,
           summary, score, grade, findings_json, dropped_findings_json, resolved_json, steps_json,
           triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-       VALUES ('rev_belongs_to_42', 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111',
+       VALUES ('rev_belongs_to_42', 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111',
                'completed', 'completed', 'deep', 'gpt-6.2-sol', 'openai_api', 0,
                'Confidential PR 42 findings', 3, 'C+', '[]', '[]', '[]', '[]', 'u1', 'alice@rexcode.invalid', ?, ?, ?)`
     )
@@ -4914,7 +4914,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       actor,
       "https://admin.rexcode.invalid",
       {
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 76,
         event: "COMMENT",
         reviewId: "rev_belongs_to_42",
@@ -4952,7 +4952,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       {
         method: "PATCH",
         headers: authHeaders({ "content-type": "application/json" }),
-        body: JSON.stringify({ syncedRepos: ["Crown-OS/rexcode", "alice-gh/no-bot-app"] })
+        body: JSON.stringify({ syncedRepos: ["zeronsh/zeron", "alice-gh/no-bot-app"] })
       },
       customEnv
     );
@@ -5002,16 +5002,16 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const { computeCompareRebaseSignature } = await import("../../src/pr-review-rebase");
     const origSig74 = await computeCompareRebaseSignature(
       "ghs_bot_read",
-      "Crown-OS/rexcode",
+      "zeronsh/zeron",
       "base740000000000000000000000000000000000",
       "385cc92c11111111111111111111111111111111"
     );
     await env.ERRORS_DB.batch([
-      env.ERRORS_DB.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74"),
+      env.ERRORS_DB.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 74"),
       env.ERRORS_DB.prepare(
         `INSERT INTO admin_pull_requests
            (repo, pr_number, title, state, draft, author_login, head_ref, head_sha, base_ref, base_sha, additions, deletions, changed_files, html_url, latest_review_id, latest_score, latest_grade, created_at, updated_at, synced_at)
-         VALUES ('Crown-OS/rexcode', 74, 'PR 74', 'open', 0, 'alice', 'wip/s1a', 'newer_synced_head_CCCCCCCCCCCCCCCCCCCCCC', 'main', 'base74rebased000000000000000000000000000', 6, 2, 2, 'https://github.com/zeronsh/zeron/pull/74', 'rev_newer_C_snap', 2, 'D', ?, ?, ?)
+         VALUES ('zeronsh/zeron', 74, 'PR 74', 'open', 0, 'alice', 'wip/s1a', 'newer_synced_head_CCCCCCCCCCCCCCCCCCCCCC', 'main', 'base74rebased000000000000000000000000000', 6, 2, 2, 'https://github.com/zeronsh/zeron/pull/74', 'rev_newer_C_snap', 2, 'D', ?, ?, ?)
          ON CONFLICT(repo, pr_number) DO UPDATE SET
            head_sha = 'newer_synced_head_CCCCCCCCCCCCCCCCCCCCCC',
            base_sha = 'base74rebased000000000000000000000000000',
@@ -5026,7 +5026,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
             use_boat_vm, boat_vm_status, boat_logs_json, summary, pr_impact, score, grade, penalty,
             findings_json, dropped_findings_json, resolved_json, steps_json,
             triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-         VALUES ('rev_pr74_src_v4', 'Crown-OS/rexcode', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
+         VALUES ('rev_pr74_src_v4', 'zeronsh/zeron', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
                  'completed', 'completed', 'deep', 'gpt-6.2-sol', 'openai_api',
                  'low', '[]', '{"requestedMode":"deep","effectiveMode":"deep","autoEscalated":false,"escalationReasons":[],"triggeredSpecialists":[],"specialistsRun":[],"skippedSpecialists":[],"verifierRan":true}',
                  ?, ?, 0, 'unused', '[]', 'Clean v4 carry source', 'low', 5, 'A+', 0,
@@ -5039,12 +5039,12 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 74, headSha: "expected_different_head_0000000000000000", autoPostReviews: false },
+      { repo: "zeronsh/zeron", prNumber: 74, headSha: "expected_different_head_0000000000000000", autoPostReviews: false },
       now
     );
     expect(rejectedCarry.carried).toBe(false);
     const pr74AfterReject = await env.ERRORS_DB.prepare(
-      "SELECT head_sha, latest_review_id FROM admin_pull_requests WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74"
+      "SELECT head_sha, latest_review_id FROM admin_pull_requests WHERE repo = 'zeronsh/zeron' AND pr_number = 74"
     ).first<{ head_sha: string; latest_review_id: string | null }>();
     expect(pr74AfterReject?.head_sha).toBe("newer_synced_head_CCCCCCCCCCCCCCCCCCCCCC");
     expect(pr74AfterReject?.latest_review_id).toBe("rev_newer_C_snap");
@@ -5055,27 +5055,27 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
        SET head_sha = 'a029e9fd22222222222222222222222222222222',
            base_sha = 'base74rebased000000000000000000000000000',
            latest_review_id = NULL, latest_score = NULL, latest_grade = NULL
-       WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74`
+       WHERE repo = 'zeronsh/zeron' AND pr_number = 74`
     ).run();
     const [carry1, carry2] = await Promise.all([
       tryCarryReviewAcrossRebaseService(
         customEnv,
         actor,
         "https://admin.rexcode.invalid",
-        { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: true },
+        { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: true },
         now
       ),
       tryCarryReviewAcrossRebaseService(
         customEnv,
         actor,
         "https://admin.rexcode.invalid",
-        { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: true },
+        { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: true },
         now
       )
     ]);
     expect(carry1.carried || carry2.carried).toBe(true);
     const carriedRows = await env.ERRORS_DB.prepare(
-      "SELECT id, status, posted_review_id FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74 AND carried_from_review_id = 'rev_pr74_src_v4'"
+      "SELECT id, status, posted_review_id FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 74 AND carried_from_review_id = 'rev_pr74_src_v4'"
     ).all<{ id: string; status: string; posted_review_id: string | null }>();
     expect(carriedRows.results).toHaveLength(1);
     expect(carriedRows.results[0]?.status).toBe("completed");
@@ -5084,7 +5084,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       calls: { method: string; path: string }[];
     };
     expect(
-      ghAfterOverlapCarry.calls.filter((c) => c.method === "POST" && c.path === "/repos/Crown-OS/rexcode/pulls/74/reviews")
+      ghAfterOverlapCarry.calls.filter((c) => c.method === "POST" && c.path === "/repos/zeronsh/zeron/pulls/74/reviews")
     ).toHaveLength(1);
 
     // [f_5] Recheck PR revision (head AND base) BEFORE dispatching a 422 fallback review POST!
@@ -5093,7 +5093,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const fbRevId = "rev_fallback_base_shift";
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, triggered_by_user_id, triggered_by_email, started_at, created_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'running', 'posting', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
+       VALUES (?, 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'running', 'posting', 'deep', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
       .bind(fbRevId, now, now)
       .run();
@@ -5107,7 +5107,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "payload",
         {
           reviewId: fbRevId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           mode: "deep",
           model: "gpt-6.2-sol",
@@ -5174,7 +5174,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: fbRevId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head222222222222222222222222222222222222",
           baseSha: "base111111111111111111111111111111111111",
@@ -5231,7 +5231,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     };
     // Only the initial POST (which got 422) ran; Fallback 1 was ABORTED after base SHA moved!
     expect(
-      ghAfterFbShift.calls.filter((c) => c.method === "POST" && c.path === "/repos/Crown-OS/rexcode/pulls/42/reviews")
+      ghAfterFbShift.calls.filter((c) => c.method === "POST" && c.path === "/repos/zeronsh/zeron/pulls/42/reviews")
     ).toHaveLength(1);
 
     // [f_11] Boat sandbox cleanup MUST remain eligible on slow capped-backoff alarm past fast retry cap
@@ -5246,7 +5246,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const cleanupCapId = "rev_boat_cleanup_past_cap";
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, boat_sandbox_id, boat_vm_status, triggered_by_user_id, triggered_by_email, started_at, completed_at, created_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'completed', 'completed', 'deep', 'gpt-6.2-sol', 'openai_api', 1, ?, 'running', 'u1', 'alice@rexcode.invalid', ?, ?, ?)`
+       VALUES (?, 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'completed', 'completed', 'deep', 'gpt-6.2-sol', 'openai_api', 1, ?, 'running', 'u1', 'alice@rexcode.invalid', ?, ?, ?)`
     )
       .bind(cleanupCapId, createdVm.sandboxId, now, now, now)
       .run();
@@ -5266,7 +5266,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: cleanupCapId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head222222222222222222222222222222222222",
           baseSha: "base111111111111111111111111111111111111",
@@ -5362,7 +5362,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pull_requests
          (repo, pr_number, title, state, draft, author_login, head_ref, head_sha, base_ref, base_sha, additions, deletions, changed_files, html_url, latest_review_id, latest_score, latest_grade, created_at, updated_at, synced_at)
-       VALUES ('Crown-OS/rexcode', 42, 'PR 42 New', 'open', 0, 'alice', 'feat/x', 'head_newer_B_222222222222222222222222222', 'main', 'base111111111111111111111111111111111111', 10, 2, 2, 'https://github.com/zeronsh/zeron/pull/42', 'rev_newer_B_keep', 5, 'A+', ?, ?, 2000)
+       VALUES ('zeronsh/zeron', 42, 'PR 42 New', 'open', 0, 'alice', 'feat/x', 'head_newer_B_222222222222222222222222222', 'main', 'base111111111111111111111111111111111111', 10, 2, 2, 'https://github.com/zeronsh/zeron/pull/42', 'rev_newer_B_keep', 5, 'A+', ?, ?, 2000)
        ON CONFLICT(repo, pr_number) DO UPDATE SET
          head_sha = 'head_newer_B_222222222222222222222222222',
          base_sha = 'base111111111111111111111111111111111111',
@@ -5376,7 +5376,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     const staleWrite = await upsertSyncedPr(
       env.ERRORS_DB,
-      "Crown-OS/rexcode",
+      "zeronsh/zeron",
       {
         id: 42,
         number: 42,
@@ -5403,7 +5403,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     );
     expect(staleWrite.applied).toBe(false);
     const pr42AfterStale = await env.ERRORS_DB.prepare(
-      "SELECT head_sha, latest_review_id, latest_grade, synced_at FROM admin_pull_requests WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42"
+      "SELECT head_sha, latest_review_id, latest_grade, synced_at FROM admin_pull_requests WHERE repo = 'zeronsh/zeron' AND pr_number = 42"
     ).first<{ head_sha: string; latest_review_id: string | null; latest_grade: string | null; synced_at: number }>();
     expect(pr42AfterStale?.head_sha).toBe("head_newer_B_222222222222222222222222222");
     expect(pr42AfterStale?.latest_review_id).toBe("rev_newer_B_keep");
@@ -5416,7 +5416,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
          (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm,
           summary, score, grade, findings_json, dropped_findings_json, resolved_json, steps_json,
           triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-       VALUES ('rev_stale_base_approval', 'Crown-OS/rexcode', 42,
+       VALUES ('rev_stale_base_approval', 'zeronsh/zeron', 42,
                'head222222222222222222222222222222222222', 'base_old_different_000000000000000000000',
                'completed', 'completed', 'deep', 'gpt-6.2-sol', 'openai_api', 0,
                'Approved on old base', 5, 'A+', '[]', '[]', '[]', '[]', 'u1', 'alice@rexcode.invalid', ?, ?, ?)`
@@ -5428,7 +5428,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       actor,
       "https://admin.rexcode.invalid",
       {
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         event: "APPROVE",
         reviewId: "rev_stale_base_approval",
@@ -5450,7 +5450,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await fetch("https://api.github.com/__shift_pr42_once", { method: "POST" });
     const shiftedDetail = await getPullRequestDetailService(
       customEnv,
-      "Crown-OS/rexcode",
+      "zeronsh/zeron",
       42,
       { refreshFromGitHub: true, includeFiles: true },
       now
@@ -5465,13 +5465,13 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await env.ERRORS_DB.prepare(
       `INSERT OR REPLACE INTO admin_pr_comments
          (id, repo, pr_number, github_comment_id, kind, author_login, author_avatar, body, path, line, review_state, html_url, posted_via_admin, created_at, updated_at)
-       VALUES ('gh_issue_99999', 'Crown-OS/rexcode', 42, 99999, 'issue', 'alice', NULL, 'Deleted sensitive comment', NULL, NULL, NULL, 'https://github.com/zeronsh/zeron/pull/42#issuecomment-99999', 0, ?, ?)`
+       VALUES ('gh_issue_99999', 'zeronsh/zeron', 42, 99999, 'issue', 'alice', NULL, 'Deleted sensitive comment', NULL, NULL, NULL, 'https://github.com/zeronsh/zeron/pull/42#issuecomment-99999', 0, ?, ?)`
     )
       .bind(now, now)
       .run();
     const afterCommentRefresh = await getPullRequestDetailService(
       customEnv,
-      "Crown-OS/rexcode",
+      "zeronsh/zeron",
       42,
       { refreshFromGitHub: true, includeFiles: false },
       now + 100
@@ -5493,14 +5493,14 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const { computeCompareRebaseSignature } = await import("../../src/pr-review-rebase");
     const sig74 = await computeCompareRebaseSignature(
       "ghs_bot_read",
-      "Crown-OS/rexcode",
+      "zeronsh/zeron",
       "base740000000000000000000000000000000000",
       "385cc92c11111111111111111111111111111111"
     );
     const { saveAdminSettings } = await import("../../src/admin-settings");
     await saveAdminSettings(customEnv, { reviewDepth: "deep" }, actor, now);
     await env.ERRORS_DB.batch([
-      env.ERRORS_DB.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74"),
+      env.ERRORS_DB.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 74"),
       env.ERRORS_DB.prepare(
         `INSERT INTO admin_pr_reviews
            (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
@@ -5508,7 +5508,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
             use_boat_vm, boat_vm_status, boat_logs_json, summary, pr_impact, score, grade, penalty,
             findings_json, dropped_findings_json, resolved_json, steps_json,
             triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-         VALUES ('rev_pr74_full_v5', 'Crown-OS/rexcode', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
+         VALUES ('rev_pr74_full_v5', 'zeronsh/zeron', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
                  'completed', 'completed', 'full', 'gpt-6.2-sol', 'openai_api',
                  'low', '[]', '{"requestedMode":"full","effectiveMode":"full","autoEscalated":false,"escalationReasons":[],"triggeredSpecialists":[],"specialistsRun":[],"skippedSpecialists":[],"verifierRan":true}',
                  ?, ?, 0, 'unused', '[]', 'Full-mode review', 'low', 5, 'A+', 0,
@@ -5520,7 +5520,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: false },
+      { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: false },
       now
     );
     expect(triggerRes.ok).toBe(true);
@@ -5538,9 +5538,9 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ mode: "rebased_identical" })
     });
-    await env.ERRORS_DB.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74 AND id != 'rev_pr74_full_v5'").run();
+    await env.ERRORS_DB.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 74 AND id != 'rev_pr74_full_v5'").run();
     const carryKeyHash = await sha256Base64Url(
-      `carry:v2:Crown-OS/rexcode:74:a029e9fd22222222222222222222222222222222:base749999999999999999999999999999999999`
+      `carry:v2:zeronsh/zeron:74:a029e9fd22222222222222222222222222222222:base749999999999999999999999999999999999`
     );
     const detCarryId = `rev_carry_${carryKeyHash.replace(/[^A-Za-z0-9]/g, "").slice(0, 20)}`;
     await env.ERRORS_DB.prepare(
@@ -5548,7 +5548,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
          (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
           carried_from_review_id, carried_from_head_sha, use_boat_vm, triggered_by_user_id, triggered_by_email,
           created_at, started_at)
-       VALUES (?, 'Crown-OS/rexcode', 74, 'a029e9fd22222222222222222222222222222222', 'base749999999999999999999999999999999999',
+       VALUES (?, 'zeronsh/zeron', 74, 'a029e9fd22222222222222222222222222222222', 'base749999999999999999999999999999999999',
                'running', 'carry_posting:staleOwner123', 'full', 'gpt-6.2-sol', 'openai_api',
                'rev_pr74_full_v5', '385cc92c11111111111111111111111111111111', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
@@ -5558,7 +5558,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 74, requestedMode: "full", autoPostReviews: true },
+      { repo: "zeronsh/zeron", prNumber: 74, requestedMode: "full", autoPostReviews: true },
       now
     );
     expect(recoveredCarry.carried).toBe(true);
@@ -5571,7 +5571,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       calls: { method: string; path: string }[];
     };
     expect(
-      ghAfterReconcileCarry.calls.filter((c) => c.method === "POST" && c.path === "/repos/Crown-OS/rexcode/pulls/74/reviews")
+      ghAfterReconcileCarry.calls.filter((c) => c.method === "POST" && c.path === "/repos/zeronsh/zeron/pulls/74/reviews")
     ).toHaveLength(0);
 
     // [f_5] Single-flight generation-checked terminal D1 flush: an older in-flight D1 batch MUST NOT clear
@@ -5579,7 +5579,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const genFlushId = "rev_d1_gen_singleflight";
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, boat_vm_status, triggered_by_user_id, triggered_by_email, started_at, created_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'running', 'posting', 'deep', 'gpt-6.2-sol', 'openai_api', 1, 'running', 'u1', 'alice@rexcode.invalid', ?, ?)`
+       VALUES (?, 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'running', 'posting', 'deep', 'gpt-6.2-sol', 'openai_api', 1, 'running', 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
       .bind(genFlushId, now, now)
       .run();
@@ -5594,7 +5594,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       };
       const st = {
         reviewId: genFlushId,
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         headSha: "head222222222222222222222222222222222222",
         baseSha: "base111111111111111111111111111111111111",
@@ -5716,10 +5716,10 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ mode: "original" })
     });
-    await saveAdminSettings(customEnv, { syncedRepos: ["Crown-OS/rexcode"], reviewDepth: "full", autoPostReviews: false }, actor, now);
-    await syncPullRequestsService(customEnv, { repos: ["Crown-OS/rexcode"], prNumber: 74 }, now);
+    await saveAdminSettings(customEnv, { syncedRepos: ["zeronsh/zeron"], reviewDepth: "full", autoPostReviews: false }, actor, now);
+    await syncPullRequestsService(customEnv, { repos: ["zeronsh/zeron"], prNumber: 74 }, now);
     const pr74BeforeCarry = await env.ERRORS_DB.prepare(
-      "SELECT head_sha, base_sha, synced_at FROM admin_pull_requests WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74"
+      "SELECT head_sha, base_sha, synced_at FROM admin_pull_requests WHERE repo = 'zeronsh/zeron' AND pr_number = 74"
     ).first<{ head_sha: string; base_sha: string; synced_at: number }>();
     const preCarrySyncedAt = pr74BeforeCarry!.synced_at;
 
@@ -5729,7 +5729,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
          (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
           score, grade, penalty, summary, findings_json, dropped_findings_json, resolved_json, steps_json,
           coverage_json, use_boat_vm, triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-       VALUES ('rev_pr74_v6_full', 'Crown-OS/rexcode', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
+       VALUES ('rev_pr74_v6_full', 'zeronsh/zeron', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
                'completed', 'completed', 'full', 'gpt-6.2-sol', 'openai_api',
                5, 'A+', 0, 'Clean v6 review.', '[]', '[]', '[]', '[]',
                '{"requestedMode":"full","effectiveMode":"full","autoEscalated":false,"escalationReasons":[],"triggeredSpecialists":[],"specialistsRun":[],"skippedSpecialists":[],"verifierRan":true}',
@@ -5744,15 +5744,15 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ mode: "rebased_identical" })
     });
-    await saveAdminSettings(customEnv, { syncedRepos: ["Crown-OS/rexcode"], reviewDepth: "deep", autoPostReviews: false }, actor, now + 1);
-    const deepSyncRes = await syncPullRequestsService(customEnv, { repos: ["Crown-OS/rexcode"], prNumber: 74 }, now + 10);
+    await saveAdminSettings(customEnv, { syncedRepos: ["zeronsh/zeron"], reviewDepth: "deep", autoPostReviews: false }, actor, now + 1);
+    const deepSyncRes = await syncPullRequestsService(customEnv, { repos: ["zeronsh/zeron"], prNumber: 74 }, now + 10);
     expect(deepSyncRes.carriedReviewIds ?? []).toHaveLength(0);
 
     // [f_2] Re-seed PR #74 at original revision & carry with depth='full': carry MUST advance synced_at so an
     // older in-flight sync holding preCarrySyncedAt CANNOT restore revision A or wipe the carried summary!
-    await saveAdminSettings(customEnv, { syncedRepos: ["Crown-OS/rexcode"], reviewDepth: "full", autoPostReviews: false }, actor, now + 20);
+    await saveAdminSettings(customEnv, { syncedRepos: ["zeronsh/zeron"], reviewDepth: "full", autoPostReviews: false }, actor, now + 20);
     await env.ERRORS_DB.prepare(
-      "UPDATE admin_pull_requests SET head_sha = '385cc92c11111111111111111111111111111111', base_sha = 'base740000000000000000000000000000000000', synced_at = ? WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74"
+      "UPDATE admin_pull_requests SET head_sha = '385cc92c11111111111111111111111111111111', base_sha = 'base740000000000000000000000000000000000', synced_at = ? WHERE repo = 'zeronsh/zeron' AND pr_number = 74"
     )
       .bind(preCarrySyncedAt)
       .run();
@@ -5760,13 +5760,13 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: false },
+      { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: false },
       now + 30
     );
     expect(carryAdvanceRes.carried).toBe(true);
     const staleSyncAfterCarry = await upsertSyncedPr(
       env.ERRORS_DB,
-      "Crown-OS/rexcode",
+      "zeronsh/zeron",
       {
         id: 74,
         number: 74,
@@ -5793,7 +5793,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     );
     expect(staleSyncAfterCarry.applied).toBe(false);
     const pr74PostCarry = await env.ERRORS_DB.prepare(
-      "SELECT head_sha, latest_grade, synced_at FROM admin_pull_requests WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74"
+      "SELECT head_sha, latest_grade, synced_at FROM admin_pull_requests WHERE repo = 'zeronsh/zeron' AND pr_number = 74"
     ).first<{ head_sha: string; latest_grade: string | null; synced_at: number }>();
     expect(pr74PostCarry?.head_sha).toBe("a029e9fd22222222222222222222222222222222");
     expect(pr74PostCarry?.latest_grade).toBe("A+");
@@ -5808,7 +5808,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       body: JSON.stringify({ mode: "rebased_identical" })
     });
     const carryKeyHashV6 = await sha256Base64Url(
-      `carry:v2:Crown-OS/rexcode:74:a029e9fd22222222222222222222222222222222:base749999999999999999999999999999999999`
+      `carry:v2:zeronsh/zeron:74:a029e9fd22222222222222222222222222222222:base749999999999999999999999999999999999`
     );
     const detCarryV6Id = `rev_carry_${carryKeyHashV6.replace(/[^A-Za-z0-9]/g, "").slice(0, 20)}`;
     await env.ERRORS_DB.prepare("DELETE FROM admin_pr_reviews WHERE id = ?").bind(detCarryV6Id).run();
@@ -5817,14 +5817,14 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
          (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
           carried_from_review_id, carried_from_head_sha, use_boat_vm, triggered_by_user_id, triggered_by_email,
           created_at, started_at)
-       VALUES (?, 'Crown-OS/rexcode', 74, 'a029e9fd22222222222222222222222222222222', 'base749999999999999999999999999999999999',
+       VALUES (?, 'zeronsh/zeron', 74, 'a029e9fd22222222222222222222222222222222', 'base749999999999999999999999999999999999',
                'running', 'carry_posting:ownerTokenXYZ', 'full', 'gpt-6.2-sol', 'openai_api',
                'rev_pr74_v6_full', '385cc92c11111111111111111111111111111111', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
       .bind(detCarryV6Id, now, now)
       .run();
     const cancelCarryRes = await callAdmin(
-      `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/74/reviews/${detCarryV6Id}/cancel`,
+      `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/74/reviews/${detCarryV6Id}/cancel`,
       { method: "POST", headers: authHeaders() },
       customEnv
     );
@@ -5839,7 +5839,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: true },
+      { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: true },
       now + 100
     );
     expect(retryCanceledCarry.carried).toBe(true);
@@ -5847,7 +5847,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       calls: { method: string; path: string }[];
     };
     expect(
-      ghAfterCanceledCarryRetry.calls.filter((c) => c.method === "POST" && c.path === "/repos/Crown-OS/rexcode/pulls/74/reviews")
+      ghAfterCanceledCarryRetry.calls.filter((c) => c.method === "POST" && c.path === "/repos/zeronsh/zeron/pulls/74/reviews")
     ).toHaveLength(0);
 
     // [f_12] findGitHubPullReviewByMarker MUST reject contributor-authored reviews and PENDING reviews even
@@ -5855,7 +5855,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await fetch("https://api.github.com/__reset", { method: "POST" });
     const spoofMarker = "<!-- rexcode-review-id:rev_spoof_check -->";
     // 1. Contributor @alice posts a review embedding our marker on the right commit
-    await fetch("https://api.github.com/repos/Crown-OS/rexcode/pulls/42/reviews", {
+    await fetch("https://api.github.com/repos/zeronsh/zeron/pulls/42/reviews", {
       method: "POST",
       headers: { authorization: "Bearer ghu_alice_pat", "content-type": "application/json" },
       body: JSON.stringify({
@@ -5865,7 +5865,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       })
     });
     // 2. Bot posts a PENDING (unsubmitted) review embedding our marker
-    await fetch("https://api.github.com/repos/Crown-OS/rexcode/pulls/42/reviews", {
+    await fetch("https://api.github.com/repos/zeronsh/zeron/pulls/42/reviews", {
       method: "POST",
       headers: { authorization: "Bearer ghs_test_bot", "content-type": "application/json" },
       body: JSON.stringify({
@@ -5876,7 +5876,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     });
     const botIdRes = await resolveGitHubBotIdentity("ghs_test_bot", "zeronsh[bot]");
     expect(botIdRes.ok).toBe(true);
-    const rejectedMarker = await findGitHubPullReviewByMarker("ghs_test_bot", "Crown-OS/rexcode", 42, spoofMarker, {
+    const rejectedMarker = await findGitHubPullReviewByMarker("ghs_test_bot", "zeronsh/zeron", 42, spoofMarker, {
       expectedCommitId: "head222222222222222222222222222222222222",
       expectedAuthorId: botIdRes.ok ? botIdRes.id : -1,
       expectedAuthorLogin: "zeronsh[bot]",
@@ -5892,7 +5892,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       {
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         body: "Missing pin",
         path: "edge/src/auth.ts",
@@ -5909,7 +5909,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       {
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         body: "Stale diff comment",
         path: "edge/src/auth.ts",
@@ -5927,11 +5927,11 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     // [f_5] Older in-flight comment snapshot MUST NOT overwrite/prune newer synced comments when
     // another sync advances the PR's monotonic `synced_at` before the older sync writes!
     await fetch("https://api.github.com/__reset", { method: "POST" });
-    await syncPullRequestsService(customEnv, { repos: ["Crown-OS/rexcode"], prNumber: 42 }, now + 200);
+    await syncPullRequestsService(customEnv, { repos: ["zeronsh/zeron"], prNumber: 42 }, now + 200);
     await env.ERRORS_DB.prepare(
       `INSERT OR REPLACE INTO admin_pr_comments
          (id, repo, pr_number, github_comment_id, kind, author_login, author_avatar, body, html_url, posted_via_admin, created_at, updated_at)
-       VALUES ('gh_issue_999001', 'Crown-OS/rexcode', 42, 999001, 'issue', 'alice', NULL, 'Newer synced comment', 'https://github.com/zeronsh/zeron/pull/42#issuecomment-999001', 0, ?, ?)`
+       VALUES ('gh_issue_999001', 'zeronsh/zeron', 42, 999001, 'issue', 'alice', NULL, 'Newer synced comment', 'https://github.com/zeronsh/zeron/pull/42#issuecomment-999001', 0, ?, ?)`
     )
       .bind(now + 201, now + 201)
       .run();
@@ -5944,7 +5944,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         // Simulate a newer comment-aware sync advancing PR #42's dedicated comment generation while this older sync is fetching!
         await env.ERRORS_DB.prepare(
           `INSERT INTO admin_refresh_locks (connection_id, owner_id, expires_at)
-           VALUES ('pr_comment_gen:Crown-OS/rexcode:42', 'newer_sync', ?)
+           VALUES ('pr_comment_gen:zeronsh/zeron:42', 'newer_sync', ?)
            ON CONFLICT(connection_id) DO UPDATE SET
              owner_id = excluded.owner_id,
              expires_at = MAX(admin_refresh_locks.expires_at + 100, excluded.expires_at)`
@@ -5955,7 +5955,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       return origCommentsFetch(input, init);
     }) as typeof fetch;
     try {
-      await syncPullRequestsService(customEnv, { repos: ["Crown-OS/rexcode"], prNumber: 42 }, now + 205);
+      await syncPullRequestsService(customEnv, { repos: ["zeronsh/zeron"], prNumber: 42 }, now + 205);
     } finally {
       globalThis.fetch = origCommentsFetch;
     }
@@ -5986,7 +5986,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const v6DoId = "rev_do_hardening_v6";
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, triggered_by_user_id, triggered_by_email, started_at, created_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'canceled', 'canceled', 'deep', 'gpt-6.2-sol', 'openai_api', 1, 'u1', 'alice@rexcode.invalid', ?, ?)`
+       VALUES (?, 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'canceled', 'canceled', 'deep', 'gpt-6.2-sol', 'openai_api', 1, 'u1', 'alice@rexcode.invalid', ?, ?)`
     )
       .bind(v6DoId, now, now)
       .run();
@@ -6003,7 +6003,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       // [f_8] A delayed progress write (status: 'running') MUST NOT overwrite the terminal 'canceled' row in D1!
       await doObj.writeStateRowToD1({
         reviewId: v6DoId,
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         headSha: "head222222222222222222222222222222222222",
         baseSha: "base111111111111111111111111111111111111",
@@ -6049,7 +6049,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       //  (b) A second sandbox added to `pending_cleanup` DURING the Boat DELETE await is PRESERVED afterward!
       const runningState = {
         reviewId: v6DoId,
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         headSha: "head222222222222222222222222222222222222",
         baseSha: "base111111111111111111111111111111111111",
@@ -6144,7 +6144,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // [f_6] getPullRequestFilesService MUST fetch immutable /compare/{base}...{head} instead of mutable /pulls/:n/files!
     await fetch("https://api.github.com/__reset", { method: "POST" });
-    const pinnedFilesRes = await getPullRequestFilesService(customEnv, "Crown-OS/rexcode", 42, "u1", now);
+    const pinnedFilesRes = await getPullRequestFilesService(customEnv, "zeronsh/zeron", 42, "u1", now);
     expect(pinnedFilesRes.ok).toBe(true);
     const ghAfterCompare = (await (await fetch("https://api.github.com/__state")).json()) as {
       calls: { method: string; path: string }[];
@@ -6153,18 +6153,18 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       ghAfterCompare.calls.some(
         (c) =>
           c.method === "GET" &&
-          c.path.startsWith("/repos/Crown-OS/rexcode/compare/base111111111111111111111111111111111111...head222222222222222222222222222222222222")
+          c.path.startsWith("/repos/zeronsh/zeron/compare/base111111111111111111111111111111111111...head222222222222222222222222222222222222")
       )
     ).toBe(true);
     expect(
-      ghAfterCompare.calls.some((c) => c.method === "GET" && c.path === "/repos/Crown-OS/rexcode/pulls/42/files")
+      ghAfterCompare.calls.some((c) => c.method === "GET" && c.path === "/repos/zeronsh/zeron/pulls/42/files")
     ).toBe(false);
 
     // [f_4] submitPrReviewService MUST advance admin_pull_requests.synced_at in the same batch as admin_pr_comments!
-    await saveAdminSettings(customEnv, { syncedRepos: ["Crown-OS/rexcode"], reviewDepth: "full", autoPostReviews: false }, actor, now);
-    await syncPullRequestsService(customEnv, { repos: ["Crown-OS/rexcode"], prNumber: 42 }, now);
+    await saveAdminSettings(customEnv, { syncedRepos: ["zeronsh/zeron"], reviewDepth: "full", autoPostReviews: false }, actor, now);
+    await syncPullRequestsService(customEnv, { repos: ["zeronsh/zeron"], prNumber: 42 }, now);
     const syncedBeforeReviewPost = (
-      await env.ERRORS_DB.prepare("SELECT synced_at FROM admin_pull_requests WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42").first<{
+      await env.ERRORS_DB.prepare("SELECT synced_at FROM admin_pull_requests WHERE repo = 'zeronsh/zeron' AND pr_number = 42").first<{
         synced_at: number;
       }>()
     )!.synced_at;
@@ -6172,12 +6172,12 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 42, event: "COMMENT", body: "Looks good", postAs: "bot" },
+      { repo: "zeronsh/zeron", prNumber: 42, event: "COMMENT", body: "Looks good", postAs: "bot" },
       now + 1
     );
     expect(submitRes.ok).toBe(true);
     const syncedAfterReviewPost = (
-      await env.ERRORS_DB.prepare("SELECT synced_at FROM admin_pull_requests WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42").first<{
+      await env.ERRORS_DB.prepare("SELECT synced_at FROM admin_pull_requests WHERE repo = 'zeronsh/zeron' AND pr_number = 42").first<{
         synced_at: number;
       }>()
     )!.synced_at;
@@ -6191,14 +6191,14 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ mode: "original" })
     });
-    await syncPullRequestsService(customEnv, { repos: ["Crown-OS/rexcode"], prNumber: 74 }, now + 10);
-    await env.ERRORS_DB.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74").run();
+    await syncPullRequestsService(customEnv, { repos: ["zeronsh/zeron"], prNumber: 74 }, now + 10);
+    await env.ERRORS_DB.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 74").run();
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pr_reviews
          (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
           score, grade, penalty, summary, findings_json, dropped_findings_json, resolved_json, steps_json,
           coverage_json, use_boat_vm, triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-       VALUES ('rev_pr74_v7_src', 'Crown-OS/rexcode', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
+       VALUES ('rev_pr74_v7_src', 'zeronsh/zeron', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
                'completed', 'completed', 'full', 'gpt-6.2-sol', 'openai_api',
                5, 'A+', 0, 'Clean v7 review.', '[]', '[]', '[]', '[]',
                '{"requestedMode":"full","effectiveMode":"full","autoEscalated":false,"escalationReasons":[],"triggeredSpecialists":[],"specialistsRun":[],"skippedSpecialists":[],"verifierRan":true}',
@@ -6262,7 +6262,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       { ...customEnv, ERRORS_DB: cancelRaceDb },
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: true },
+      { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: true },
       now + 20
     );
     expect(injectedCancelAfterPostingLease).toBe(true);
@@ -6271,12 +6271,12 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       calls: { method: string; path: string }[];
     };
     expect(
-      ghAfterCancelBeforePost.calls.filter((c) => c.method === "POST" && c.path === "/repos/Crown-OS/rexcode/pulls/74/reviews")
+      ghAfterCancelBeforePost.calls.filter((c) => c.method === "POST" && c.path === "/repos/zeronsh/zeron/pulls/74/reviews")
     ).toHaveLength(0);
 
     // [f_3] Now test newer sync bumping synced_at on source revision A after carry read preVerifyPrRow:
     // carry MUST NOT overwrite revision A with B!
-    await origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74 AND id != 'rev_pr74_v7_src'").run();
+    await origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 74 AND id != 'rev_pr74_v7_src'").run();
     let injectedNewerSourceSync = false;
     const syncBumpDb = new Proxy(origDb, {
       get(target, prop, receiver) {
@@ -6286,7 +6286,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
               injectedNewerSourceSync = true;
               // Simulate a newer sync re-recording source revision A right before carry's final batch!
               await origDb
-                .prepare("UPDATE admin_pull_requests SET synced_at = synced_at + 50 WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74")
+                .prepare("UPDATE admin_pull_requests SET synced_at = synced_at + 50 WHERE repo = 'zeronsh/zeron' AND pr_number = 74")
                 .run();
             }
             return target.batch(stmts);
@@ -6299,12 +6299,12 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       { ...customEnv, ERRORS_DB: syncBumpDb },
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: false },
+      { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: false },
       now + 30
     );
     expect(injectedNewerSourceSync).toBe(true);
     const pr74AfterBlockedCarry = await origDb
-      .prepare("SELECT head_sha, latest_review_id FROM admin_pull_requests WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74")
+      .prepare("SELECT head_sha, latest_review_id FROM admin_pull_requests WHERE repo = 'zeronsh/zeron' AND pr_number = 74")
       .first<{ head_sha: string; latest_review_id: string | null }>();
     // Must stay on source revision A because a newer sync recorded A after carry's pre-verification read!
     expect(pr74AfterBlockedCarry?.head_sha).toBe("385cc92c11111111111111111111111111111111");
@@ -6314,7 +6314,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const termCleanupId = "rev_terminal_cleanup_poll";
     await origDb.prepare(
       `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, boat_sandbox_id, boat_vm_status, triggered_by_user_id, triggered_by_email, started_at, completed_at, created_at)
-       VALUES (?, 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'completed', 'completed', 'deep', 'gpt-6.2-sol', 'openai_api', 1, 'sbx_term_retry', 'cleanup_pending', 'u1', 'alice@rexcode.invalid', ?, ?, ?)`
+       VALUES (?, 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'completed', 'completed', 'deep', 'gpt-6.2-sol', 'openai_api', 1, 'sbx_term_retry', 'cleanup_pending', 'u1', 'alice@rexcode.invalid', ?, ?, ?)`
     )
       .bind(termCleanupId, now, now, now)
       .run();
@@ -6327,7 +6327,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: termCleanupId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head222222222222222222222222222222222222",
           baseSha: "base111111111111111111111111111111111111",
@@ -6395,7 +6395,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const { saveAdminSettings } = await import("../../src/admin-settings");
     const { sha256Base64Url } = await import("../../src/admin-crypto");
 
-    await saveAdminSettings(customEnv, { syncedRepos: ["Crown-OS/rexcode"], reviewDepth: "full", autoPostReviews: false }, actor, now);
+    await saveAdminSettings(customEnv, { syncedRepos: ["zeronsh/zeron"], reviewDepth: "full", autoPostReviews: false }, actor, now);
 
     // [f_1] Rebase carry MUST remap finding line coordinates across shifted hunks (PR #74 shifts hunk from line 10 -> 142,
     // so a finding at line 13 on original MUST become line 145 on rebased_identical!).
@@ -6405,8 +6405,8 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ mode: "original" })
     });
-    await syncPullRequestsService(customEnv, { repos: ["Crown-OS/rexcode"], prNumber: 74 }, now);
-    await env.ERRORS_DB.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74").run();
+    await syncPullRequestsService(customEnv, { repos: ["zeronsh/zeron"], prNumber: 74 }, now);
+    await env.ERRORS_DB.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 74").run();
     const shiftedFinding = {
       id: "f_shift_1",
       path: "src/dom/text_content.odin",
@@ -6425,7 +6425,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
          (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
           score, grade, penalty, summary, findings_json, dropped_findings_json, resolved_json, steps_json,
           coverage_json, use_boat_vm, triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-       VALUES ('rev_pr74_v8_shift', 'Crown-OS/rexcode', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
+       VALUES ('rev_pr74_v8_shift', 'zeronsh/zeron', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
                'completed', 'completed', 'full', 'gpt-6.2-sol', 'openai_api',
                4, 'A-', 0.4, 'Minor issue.', ?, '[]', '[]', '[]',
                '{"requestedMode":"full","effectiveMode":"full","autoEscalated":false,"escalationReasons":[],"triggeredSpecialists":[],"specialistsRun":[],"skippedSpecialists":[],"verifierRan":true}',
@@ -6443,7 +6443,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: false },
+      { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: false },
       now + 10
     );
     expect(remappedCarry.carried).toBe(true);
@@ -6453,13 +6453,13 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     }
 
     // [f_1b] An off-diff finding (line 500 outside shifted hunks) MUST decline carry rather than carry stale line 500!
-    await env.ERRORS_DB.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74").run();
+    await env.ERRORS_DB.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 74").run();
     await env.ERRORS_DB.prepare(
       `INSERT INTO admin_pr_reviews
          (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
           score, grade, penalty, summary, findings_json, dropped_findings_json, resolved_json, steps_json,
           coverage_json, use_boat_vm, triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-       VALUES ('rev_pr74_v8_unmappable', 'Crown-OS/rexcode', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
+       VALUES ('rev_pr74_v8_unmappable', 'zeronsh/zeron', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
                'completed', 'completed', 'full', 'gpt-6.2-sol', 'openai_api',
                4, 'A-', 0.4, 'Off-diff issue.', ?, '[]', '[]', '[]',
                '{"requestedMode":"full","effectiveMode":"full","autoEscalated":false,"escalationReasons":[],"triggeredSpecialists":[],"specialistsRun":[],"skippedSpecialists":[],"verifierRan":true}',
@@ -6471,7 +6471,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: false },
+      { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: false },
       now + 20
     );
     expect(declinedCarry.carried).toBe(false);
@@ -6485,7 +6485,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         `INSERT INTO admin_pr_reviews
            (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
             use_boat_vm, triggered_by_user_id, triggered_by_email, created_at, started_at)
-         VALUES (?, 'Crown-OS/rexcode', 74, 'a029e9fd22222222222222222222222222222222', 'base749999999999999999999999999999999999',
+         VALUES (?, 'zeronsh/zeron', 74, 'a029e9fd22222222222222222222222222222222', 'base749999999999999999999999999999999999',
                  'running', 'carry_claim:oldExpiredOwner', 'full', 'gpt-6.2-sol', 'openai_api',
                  0, 'u1', 'alice@rexcode.invalid', ?, ?)`
       )
@@ -6547,7 +6547,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // [f_4] submitPrReviewService caching a POST response MUST preserve newer GitHub-synced edits on ON CONFLICT(id)!
     await fetch("https://api.github.com/__reset", { method: "POST" });
-    await syncPullRequestsService(customEnv, { repos: ["Crown-OS/rexcode"], prNumber: 42 }, now + 30);
+    await syncPullRequestsService(customEnv, { repos: ["zeronsh/zeron"], prNumber: 42 }, now + 30);
     // Simulate a concurrent GitHub sync caching a newer edit for the exact review ID right before
     // submitPrReviewService writes its POST cache row.
     let capturedCommentId = "";
@@ -6582,7 +6582,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
                 .prepare(
                   `INSERT OR REPLACE INTO admin_pr_comments
                      (id, repo, pr_number, github_comment_id, kind, author_login, author_avatar, body, review_state, html_url, posted_via_admin, created_at, updated_at)
-                   VALUES (?, 'Crown-OS/rexcode', 42, ?, 'review', 'zeronsh[bot]', NULL, 'Edited on GitHub after POST', 'COMMENTED', ?, 0, ?, ?)`
+                   VALUES (?, 'zeronsh/zeron', 42, ?, 'review', 'zeronsh[bot]', NULL, 'Edited on GitHub after POST', 'COMMENTED', ?, 0, ?, ?)`
                 )
                 .bind(
                   capturedCommentId,
@@ -6603,7 +6603,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       { ...customEnv, ERRORS_DB: conflictCacheDb },
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 42, event: "COMMENT", body: "Original pre-edit body", postAs: "bot" },
+      { repo: "zeronsh/zeron", prNumber: 42, event: "COMMENT", body: "Original pre-edit body", postAs: "bot" },
       now + 31
     );
     expect(conflictReviewPost.ok).toBe(true);
@@ -6626,14 +6626,14 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ mode: "rebased_identical" })
     });
-    await origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74").run();
+    await origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 74").run();
     await origDb
       .prepare(
         `INSERT INTO admin_pr_reviews
            (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
             score, grade, penalty, summary, findings_json, dropped_findings_json, resolved_json, steps_json,
             coverage_json, use_boat_vm, triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-         VALUES ('rev_pr74_v8_receipt', 'Crown-OS/rexcode', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
+         VALUES ('rev_pr74_v8_receipt', 'zeronsh/zeron', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
                  'completed', 'completed', 'full', 'gpt-6.2-sol', 'openai_api',
                  5, 'A+', 0, 'Clean.', '[]', '[]', '[]', '[]',
                  '{"requestedMode":"full","effectiveMode":"full","autoEscalated":false,"escalationReasons":[],"triggeredSpecialists":[],"specialistsRun":[],"skippedSpecialists":[],"verifierRan":true}',
@@ -6642,7 +6642,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       .bind(now - 5000, now - 5000, now - 4000)
       .run();
     const receiptCarryHash = await sha256Base64Url(
-      `carry:v2:Crown-OS/rexcode:74:a029e9fd22222222222222222222222222222222:base749999999999999999999999999999999999`
+      `carry:v2:zeronsh/zeron:74:a029e9fd22222222222222222222222222222222:base749999999999999999999999999999999999`
     );
     const receiptCarryId = `rev_carry_${receiptCarryHash.replace(/[^A-Za-z0-9]/g, "").slice(0, 20)}`;
 
@@ -6654,7 +6654,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       if (
         !simulatedRecoveryCompletion &&
         (init?.method ?? "GET") === "POST" &&
-        u.includes("/repos/Crown-OS/rexcode/pulls/74/reviews")
+        u.includes("/repos/zeronsh/zeron/pulls/74/reviews")
       ) {
         simulatedRecoveryCompletion = true;
         // Simulate recovery taking over and completing the carry row with NULL posting metadata while POST was in flight!
@@ -6672,7 +6672,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         customEnv,
         actor,
         "https://admin.rexcode.invalid",
-        { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: true },
+        { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: true },
         now + 40
       );
     } finally {
@@ -6768,18 +6768,18 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       body: JSON.stringify({ mode: "rebased_identical" })
     });
     const carryRevHash = await sha256Base64Url(
-      `carry:v2:Crown-OS/rexcode:74:a029e9fd22222222222222222222222222222222:base749999999999999999999999999999999999`
+      `carry:v2:zeronsh/zeron:74:a029e9fd22222222222222222222222222222222:base749999999999999999999999999999999999`
     );
     const detRevCarryId = `rev_carry_${carryRevHash.replace(/[^A-Za-z0-9]/g, "").slice(0, 20)}`;
     await origDb.batch([
-      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74"),
+      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 74"),
       origDb
         .prepare(
           `INSERT INTO admin_pr_reviews
              (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
               score, grade, penalty, summary, findings_json, dropped_findings_json, resolved_json, steps_json,
               coverage_json, use_boat_vm, triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-           VALUES ('rev_pr74_v9_src', 'Crown-OS/rexcode', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
+           VALUES ('rev_pr74_v9_src', 'zeronsh/zeron', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
                    'completed', 'completed', 'full', 'gpt-6.2-sol', 'openai_api',
                    5, 'A+', 0, 'Clean.', '[]', '[]', '[]', '[]',
                    '{"requestedMode":"full","effectiveMode":"full","autoEscalated":false,"escalationReasons":[],"triggeredSpecialists":[],"specialistsRun":[],"skippedSpecialists":[],"verifierRan":true}',
@@ -6792,7 +6792,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
              (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
               carried_from_review_id, carried_from_head_sha, use_boat_vm, triggered_by_user_id, triggered_by_email,
               created_at, started_at)
-           VALUES (?, 'Crown-OS/rexcode', 74, 'a029e9fd22222222222222222222222222222222', 'base749999999999999999999999999999999999',
+           VALUES (?, 'zeronsh/zeron', 74, 'a029e9fd22222222222222222222222222222222', 'base749999999999999999999999999999999999',
                    'running', 'carry_claim:stalledPrePost', 'full', 'gpt-6.2-sol', 'openai_api',
                    'rev_pr74_v9_src', '385cc92c11111111111111111111111111111111', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
         )
@@ -6805,7 +6805,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: true },
+      { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: true },
       now + 50
     );
     expect(retriedPrePost.carried).toBe(true);
@@ -6816,7 +6816,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       calls: { method: string; path: string }[];
     };
     expect(
-      ghAfterPrePostRetry.calls.filter((c) => c.method === "POST" && c.path === "/repos/Crown-OS/rexcode/pulls/74/reviews")
+      ghAfterPrePostRetry.calls.filter((c) => c.method === "POST" && c.path === "/repos/zeronsh/zeron/pulls/74/reviews")
     ).toHaveLength(1);
 
     // [f_4] Two overlapping carry requests selecting DIFFERENT completed prior reviews on the old head
@@ -6828,14 +6828,14 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       body: JSON.stringify({ mode: "rebased_identical" })
     });
     await origDb.batch([
-      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74"),
+      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 74"),
       origDb
         .prepare(
           `INSERT INTO admin_pr_reviews
              (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
               score, grade, penalty, summary, findings_json, dropped_findings_json, resolved_json, steps_json,
               coverage_json, use_boat_vm, triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-           VALUES ('rev_pr74_v9_src_X', 'Crown-OS/rexcode', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
+           VALUES ('rev_pr74_v9_src_X', 'zeronsh/zeron', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
                    'completed', 'completed', 'full', 'gpt-6.2-sol', 'openai_api',
                    5, 'A+', 0, 'Source X.', '[]', '[]', '[]', '[]',
                    '{"requestedMode":"full","effectiveMode":"full","autoEscalated":false,"escalationReasons":[],"triggeredSpecialists":[],"specialistsRun":[],"skippedSpecialists":[],"verifierRan":true}',
@@ -6848,7 +6848,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const origOverlapFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (!injectedSecondSource && (init?.method ?? "GET") === "GET" && u.endsWith("/repos/Crown-OS/rexcode/pulls/74")) {
+      if (!injectedSecondSource && (init?.method ?? "GET") === "GET" && u.endsWith("/repos/zeronsh/zeron/pulls/74")) {
         injectedSecondSource = true;
         // Insert a newer completed review Y for the old head while carry A has already selected X,
         // and immediately start carry B which selects Y!
@@ -6858,7 +6858,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
                (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
                 score, grade, penalty, summary, findings_json, dropped_findings_json, resolved_json, steps_json,
                 coverage_json, use_boat_vm, triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-             VALUES ('rev_pr74_v9_src_Y', 'Crown-OS/rexcode', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
+             VALUES ('rev_pr74_v9_src_Y', 'zeronsh/zeron', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
                      'completed', 'completed', 'full', 'gpt-6.2-sol', 'openai_api',
                      5, 'A+', 0, 'Source Y.', '[]', '[]', '[]', '[]',
                      '{"requestedMode":"full","effectiveMode":"full","autoEscalated":false,"escalationReasons":[],"triggeredSpecialists":[],"specialistsRun":[],"skippedSpecialists":[],"verifierRan":true}',
@@ -6870,7 +6870,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
           customEnv,
           actor,
           "https://admin.rexcode.invalid",
-          { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: true },
+          { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: true },
           now + 100
         );
       }
@@ -6882,7 +6882,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         customEnv,
         actor,
         "https://admin.rexcode.invalid",
-        { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: true },
+        { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: true },
         now + 95
       );
     } finally {
@@ -6892,14 +6892,14 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     expect(injectedSecondSource).toBe(true);
     expect(carryARes.carried || carryBRes?.carried).toBe(true);
     const carriedRowsV9 = await origDb
-      .prepare("SELECT id FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74 AND id LIKE 'rev_carry_%'")
+      .prepare("SELECT id FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 74 AND id LIKE 'rev_carry_%'")
       .all<{ id: string }>();
     expect(carriedRowsV9.results).toHaveLength(1);
     const ghAfterOverlapSources = (await (await fetch("https://api.github.com/__state")).json()) as {
       calls: { method: string; path: string }[];
     };
     expect(
-      ghAfterOverlapSources.calls.filter((c) => c.method === "POST" && c.path === "/repos/Crown-OS/rexcode/pulls/74/reviews")
+      ghAfterOverlapSources.calls.filter((c) => c.method === "POST" && c.path === "/repos/zeronsh/zeron/pulls/74/reviews")
     ).toHaveLength(1);
 
     // [f_3] POST /api/prs/:owner/:repo/:number/reviews/:reviewId/cancel MUST verify review belongs to (repo, prNumber)
@@ -6910,7 +6910,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         `INSERT INTO admin_pr_reviews
            (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
             use_boat_vm, triggered_by_user_id, triggered_by_email, created_at, started_at)
-         VALUES (?, 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111',
+         VALUES (?, 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111',
                  'running', 'analyzing', 'full', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
       )
       .bind(crossPrRevId, now, now)
@@ -6937,7 +6937,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       } as unknown as DurableObjectNamespace
     };
     const wrongPrCancelRes = await callAdmin(
-      `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/999/reviews/${crossPrRevId}/cancel`,
+      `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/999/reviews/${crossPrRevId}/cancel`,
       { method: "POST", headers: authHeaders() },
       spyReviewersEnv
     );
@@ -7083,12 +7083,12 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     // [f_1] Single-PR sync MUST retry on CAS miss (and save newer revision) rather than dropping it!
     await fetch("https://api.github.com/__reset", { method: "POST" });
     await origDb.batch([
-      origDb.prepare("DELETE FROM admin_pull_requests WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42"),
+      origDb.prepare("DELETE FROM admin_pull_requests WHERE repo = 'zeronsh/zeron' AND pr_number = 42"),
       origDb
         .prepare(
           `INSERT INTO admin_pull_requests
              (repo, pr_number, title, state, draft, author_login, head_ref, head_sha, base_ref, base_sha, additions, deletions, changed_files, html_url, created_at, updated_at, synced_at)
-           VALUES ('Crown-OS/rexcode', 42, 'Old title', 'open', 0, 'alice', 'feat/old', 'old0000000000000000000000000000000000000', 'main', 'base111111111111111111111111111111111111', 1, 0, 1, 'https://github.com/zeronsh/zeron/pull/42', ?, ?, ?)`
+           VALUES ('zeronsh/zeron', 42, 'Old title', 'open', 0, 'alice', 'feat/old', 'old0000000000000000000000000000000000000', 'main', 'base111111111111111111111111111111111111', 1, 0, 1, 'https://github.com/zeronsh/zeron/pull/42', ?, ?, ?)`
         )
         .bind(now - 5000, now - 5000, now - 1000)
     ]);
@@ -7096,12 +7096,12 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const origCasFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (!injectedCasBump && (init?.method ?? "GET") === "GET" && u.endsWith("/repos/Crown-OS/rexcode/pulls/42")) {
+      if (!injectedCasBump && (init?.method ?? "GET") === "GET" && u.endsWith("/repos/zeronsh/zeron/pulls/42")) {
         injectedCasBump = true;
         // Concurrent sync bumps synced_at with stale rev A right before our first CAS commit!
         await origDb
           .prepare(
-            "UPDATE admin_pull_requests SET head_sha = 'staleA0000000000000000000000000000000000', synced_at = ? WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42"
+            "UPDATE admin_pull_requests SET head_sha = 'staleA0000000000000000000000000000000000', synced_at = ? WHERE repo = 'zeronsh/zeron' AND pr_number = 42"
           )
           .bind(now - 500)
           .run();
@@ -7112,7 +7112,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     try {
       casRetrySyncRes = await syncPullRequestsService(
         customEnv,
-        { repos: ["Crown-OS/rexcode"], prNumber: 42 },
+        { repos: ["zeronsh/zeron"], prNumber: 42 },
         now
       );
     } finally {
@@ -7122,7 +7122,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     expect(casRetrySyncRes.errors).toHaveLength(0);
     expect(casRetrySyncRes.syncedCount).toBe(1);
     const pr42AfterCasRetry = await origDb
-      .prepare("SELECT head_sha FROM admin_pull_requests WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42")
+      .prepare("SELECT head_sha FROM admin_pull_requests WHERE repo = 'zeronsh/zeron' AND pr_number = 42")
       .first<{ head_sha: string }>();
     expect(pr42AfterCasRetry?.head_sha).toBe("head222222222222222222222222222222222222");
 
@@ -7208,18 +7208,18 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       body: JSON.stringify({ mode: "rebased_identical" })
     });
     const v10CarryHash = await sha256Base64Url(
-      `carry:v2:Crown-OS/rexcode:74:a029e9fd22222222222222222222222222222222:base749999999999999999999999999999999999`
+      `carry:v2:zeronsh/zeron:74:a029e9fd22222222222222222222222222222222:base749999999999999999999999999999999999`
     );
     const v10CarryId = `rev_carry_${v10CarryHash.replace(/[^A-Za-z0-9]/g, "").slice(0, 20)}`;
     await origDb.batch([
-      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 74"),
+      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 74"),
       origDb
         .prepare(
           `INSERT INTO admin_pr_reviews
              (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
               score, grade, penalty, summary, findings_json, dropped_findings_json, resolved_json, steps_json,
               coverage_json, use_boat_vm, triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-           VALUES ('rev_pr74_v10_src', 'Crown-OS/rexcode', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
+           VALUES ('rev_pr74_v10_src', 'zeronsh/zeron', 74, '385cc92c11111111111111111111111111111111', 'base740000000000000000000000000000000000',
                    'completed', 'completed', 'full', 'gpt-6.2-sol', 'openai_api',
                    5, 'A+', 0, 'Clean v10.', '[]', '[]', '[]', '[]',
                    '{"requestedMode":"full","effectiveMode":"full","autoEscalated":false,"escalationReasons":[],"triggeredSpecialists":[],"specialistsRun":[],"skippedSpecialists":[],"verifierRan":true}',
@@ -7231,7 +7231,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     const origGateFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if ((init?.method ?? "GET") === "GET" && u.endsWith("/repos/Crown-OS/rexcode/pulls/74")) {
+      if ((init?.method ?? "GET") === "GET" && u.endsWith("/repos/zeronsh/zeron/pulls/74")) {
         pr74GetCount++;
         // Call 1: initial live PR fetch; Call 2: post-sig verifyPr; Call 3: first verifyCarryRevision (pre-posting);
         // Call 4: verifyCarryDispatchAuthorized (inside initial beforeDispatch!) -> inject transient 502!
@@ -7247,7 +7247,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         customEnv,
         actor,
         "https://admin.rexcode.invalid",
-        { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: true },
+        { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: true },
         now + 10
       );
     } finally {
@@ -7266,7 +7266,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 74, autoPostReviews: true },
+      { repo: "zeronsh/zeron", prNumber: 74, autoPostReviews: true },
       now + 20
     );
     expect(retriedAfterGate.carried).toBe(true);
@@ -7281,7 +7281,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         `INSERT INTO admin_pr_reviews
            (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
             use_boat_vm, triggered_by_user_id, triggered_by_email, created_at, started_at)
-         VALUES (?, 'Crown-OS/rexcode', 74, 'a029e9fd22222222222222222222222222222222', 'base749999999999999999999999999999999999',
+         VALUES (?, 'zeronsh/zeron', 74, 'a029e9fd22222222222222222222222222222222', 'base749999999999999999999999999999999999',
                  'running', 'carry_claim:activeOwner', 'full', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
       )
       .bind(failCancelCarryId, now, now)
@@ -7320,7 +7320,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       }
     });
     const failedCancelRes = await callAdmin(
-      `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/74/reviews/${failCancelCarryId}/cancel`,
+      `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/74/reviews/${failCancelCarryId}/cancel`,
       { method: "POST", headers: authHeaders() },
       { ...customEnv, ERRORS_DB: failCancelDb }
     );
@@ -7334,12 +7334,12 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         `INSERT INTO admin_pr_reviews
            (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
             use_boat_vm, triggered_by_user_id, triggered_by_email, created_at)
-         VALUES (?, 'Crown-OS/rexcode', 42, '', '', 'queued', 'queued', 'full', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?)`
+         VALUES (?, 'zeronsh/zeron', 42, '', '', 'queued', 'queued', 'full', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?)`
       )
       .bind(preStartRevId, now)
       .run();
     const preCancelHttp = await callAdmin(
-      `https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/42/reviews/${preStartRevId}/cancel`,
+      `https://admin.rexcode.invalid/api/prs/zeronsh/zeron/42/reviews/${preStartRevId}/cancel`,
       { method: "POST", headers: authHeaders() },
       customEnv
     );
@@ -7350,7 +7350,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         reviewId: preStartRevId,
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         mode: "full",
         model: "gpt-6.2-sol",
@@ -7388,7 +7388,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       { ...customEnv, ERRORS_DB: failReviewCacheDb },
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 42, event: "COMMENT", body: "Published despite cache outage", postAs: "bot" },
+      { repo: "zeronsh/zeron", prNumber: 42, event: "COMMENT", body: "Published despite cache outage", postAs: "bot" },
       now + 30
     );
     expect(reviewWithCacheFail.ok).toBe(true);
@@ -7401,7 +7401,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     // AND return 502 (not 200) when sync fails while releasing locks so legitimate redelivery succeeds!
     const { saveAdminSettings } = await import("../../src/admin-settings");
     await origDb.prepare("DELETE FROM admin_refresh_locks WHERE connection_id LIKE 'gh_wh_%'").run();
-    await saveAdminSettings(customEnv, { syncedRepos: ["Crown-OS/rexcode"] }, actor);
+    await saveAdminSettings(customEnv, { syncedRepos: ["zeronsh/zeron"] }, actor);
     const signWebhook = async (payloadStr: string): Promise<string> => {
       const k = await crypto.subtle.importKey(
         "raw",
@@ -7418,7 +7418,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     };
     const whBody1 = JSON.stringify({
       action: "synchronize",
-      repository: { full_name: "Crown-OS/rexcode" },
+      repository: { full_name: "zeronsh/zeron" },
       pull_request: { number: 42 }
     });
     const whSig1 = await signWebhook(whBody1);
@@ -7486,7 +7486,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     //    and durably schedules a trailing sync alarm instead of dropping the update!
     const whBody2 = JSON.stringify({
       action: "edited",
-      repository: { full_name: "Crown-OS/rexcode" },
+      repository: { full_name: "zeronsh/zeron" },
       pull_request: { number: 42 }
     });
     const whSig2 = await signWebhook(whBody2);
@@ -7511,7 +7511,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     expect(coalescedJson.scheduledAt).toBeGreaterThan(0);
 
     // Firing the trailing webhook DO alarm executes the coalesced sync cleanly!
-    const whStub = customEnv.PR_REVIEWERS!.get(customEnv.PR_REVIEWERS!.idFromName("wh-sync/Crown-OS/rexcode/42"));
+    const whStub = customEnv.PR_REVIEWERS!.get(customEnv.PR_REVIEWERS!.idFromName("wh-sync/zeronsh/zeron/42"));
     await runDurableObjectAlarm(whStub);
     const ghCallsAfterTrailing = ((await (await fetch("https://api.github.com/__state")).json()) as { calls: unknown[] }).calls.length;
     expect(ghCallsAfterTrailing).toBeGreaterThan(ghCallsAfterReplay);
@@ -7536,31 +7536,31 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       submitPrReviewService
     } = await import("../../src/admin-prs");
 
-    // [f_10] Canonical repository key: syncing mixed-case "RexcodeSH/Rexcode" MUST write to canonical "Crown-OS/rexcode"
+    // [f_10] Canonical repository key: syncing mixed-case "ZeronSH/Zeron" MUST write to canonical "zeronsh/zeron"
     // rather than splitting one GitHub PR into two D1 rows!
     await fetch("https://api.github.com/__reset", { method: "POST" });
-    await origDb.prepare("DELETE FROM admin_pull_requests WHERE LOWER(repo) = 'Crown-OS/rexcode' AND pr_number = 42").run();
+    await origDb.prepare("DELETE FROM admin_pull_requests WHERE LOWER(repo) = 'zeronsh/zeron' AND pr_number = 42").run();
     const mixedCaseSync = await syncPullRequestsService(
       customEnv,
-      { repos: ["RexcodeSH/Rexcode"], prNumber: 42 },
+      { repos: ["ZeronSH/Zeron"], prNumber: 42 },
       now
     );
     expect(mixedCaseSync.errors).toHaveLength(0);
-    expect(mixedCaseSync.syncedRepos).toEqual(["Crown-OS/rexcode"]);
+    expect(mixedCaseSync.syncedRepos).toEqual(["zeronsh/zeron"]);
     const rowsByPr42 = await origDb
-      .prepare("SELECT repo FROM admin_pull_requests WHERE LOWER(repo) = 'Crown-OS/rexcode' AND pr_number = 42")
+      .prepare("SELECT repo FROM admin_pull_requests WHERE LOWER(repo) = 'zeronsh/zeron' AND pr_number = 42")
       .all<{ repo: string }>();
     expect(rowsByPr42.results).toHaveLength(1);
-    expect(rowsByPr42.results[0]?.repo).toBe("Crown-OS/rexcode");
+    expect(rowsByPr42.results[0]?.repo).toBe("zeronsh/zeron");
 
     // [f_5] Metadata-only repo sync advancing admin_pull_requests.synced_at MUST NOT discard an in-flight
     // single-PR comment refresh!
-    await origDb.prepare("DELETE FROM admin_pr_comments WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42").run();
+    await origDb.prepare("DELETE FROM admin_pr_comments WHERE repo = 'zeronsh/zeron' AND pr_number = 42").run();
     await origDb
       .prepare(
         `INSERT INTO admin_pr_comments
            (id, repo, pr_number, github_comment_id, kind, author_login, author_avatar, body, html_url, posted_via_admin, created_at, updated_at)
-         VALUES ('gh_issue_deleted_stale', 'Crown-OS/rexcode', 42, 888001, 'issue', 'alice', NULL, 'Deleted upstream', 'https://github.com/zeronsh/zeron/pull/42#issuecomment-888001', 0, ?, ?)`
+         VALUES ('gh_issue_deleted_stale', 'zeronsh/zeron', 42, 888001, 'issue', 'alice', NULL, 'Deleted upstream', 'https://github.com/zeronsh/zeron/pull/42#issuecomment-888001', 0, ?, ?)`
       )
       .bind(now - 5000, now - 5000)
       .run();
@@ -7572,13 +7572,13 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         injectedMetaOnlyBump = true;
         // Metadata-only repo sync bumps admin_pull_requests.synced_at ONLY (NOT pr_comment_gen)
         await origDb
-          .prepare("UPDATE admin_pull_requests SET synced_at = synced_at + 500 WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42")
+          .prepare("UPDATE admin_pull_requests SET synced_at = synced_at + 500 WHERE repo = 'zeronsh/zeron' AND pr_number = 42")
           .run();
       }
       return origMetaFetch(input, init);
     }) as typeof fetch;
     try {
-      const res = await syncPullRequestsService(customEnv, { repos: ["Crown-OS/rexcode"], prNumber: 42 }, now + 10);
+      const res = await syncPullRequestsService(customEnv, { repos: ["zeronsh/zeron"], prNumber: 42 }, now + 10);
       expect(res.errors).toHaveLength(0);
     } finally {
       globalThis.fetch = origMetaFetch;
@@ -7658,7 +7658,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
            (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
             score, grade, penalty, summary, findings_json, dropped_findings_json, resolved_json, steps_json,
             coverage_json, use_boat_vm, triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-         VALUES (?, 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'old_base_different_00000000000000000000',
+         VALUES (?, 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'old_base_different_00000000000000000000',
                  'completed', 'completed', 'full', 'gpt-6.2-sol', 'openai_api',
                  2, 'D', 3.0, 'Found P0.', '[]', '[]', '[]', '[]',
                  '{"requestedMode":"full","effectiveMode":"full","autoEscalated":false,"escalationReasons":[],"triggeredSpecialists":[],"specialistsRun":[],"skippedSpecialists":[],"verifierRan":true}',
@@ -7670,7 +7670,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 42, event: "REQUEST_CHANGES", reviewId: reqChangesRevId, body: "Blocking changes", postAs: "bot" },
+      { repo: "zeronsh/zeron", prNumber: 42, event: "REQUEST_CHANGES", reviewId: reqChangesRevId, body: "Blocking changes", postAs: "bot" },
       now
     );
     expect(staleBaseReqChanges.ok).toBe(false);
@@ -7686,7 +7686,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
            (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
             use_boat_vm, boat_vm_status, posted_to_github_at, posted_review_id, posted_by,
             triggered_by_user_id, triggered_by_email, created_at, started_at, completed_at)
-         VALUES (?, 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111',
+         VALUES (?, 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111',
                  'completed', 'completed', 'full', 'gpt-6.2-sol', 'openai_api',
                  1, 'cleanup_pending', ?, '999002', '@alice',
                  'u1', 'alice@rexcode.invalid', ?, ?, ?)`
@@ -7703,7 +7703,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: tupleRevId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head222222222222222222222222222222222222",
           baseSha: "base111111111111111111111111111111111111",
@@ -7790,7 +7790,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       ambigEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 42, force: true, idempotencyKey: ambigKey, useBoatVm: false, autoPostReviews: false },
+      { repo: "zeronsh/zeron", prNumber: 42, force: true, idempotencyKey: ambigKey, useBoatVm: false, autoPostReviews: false },
       now + 100
     );
     expect(droppedFirstStartResp).toBe(true);
@@ -7826,7 +7826,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
               reviewId: preCancelAlarmId,
-              repo: "Crown-OS/rexcode",
+              repo: "zeronsh/zeron",
               prNumber: 42,
               mode: "full",
               model: "gpt-6.2-sol",
@@ -7942,13 +7942,13 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     // [f_1] Active-run reuse MUST check BOTH headSha AND baseSha (a base-only retarget MUST launch a new review)!
     await fetch("https://api.github.com/__reset", { method: "POST" });
     await origDb.batch([
-      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42"),
+      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 42"),
       origDb.prepare("DELETE FROM admin_refresh_locks WHERE connection_id LIKE 'review_start:%'"),
       origDb
         .prepare(
           `INSERT INTO admin_pull_requests
              (repo, pr_number, title, state, draft, author_login, head_ref, head_sha, base_ref, base_sha, additions, deletions, changed_files, html_url, created_at, updated_at, synced_at)
-           VALUES ('Crown-OS/rexcode', 42, 'PR 42', 'open', 0, 'alice', 'feat/auth', 'head222222222222222222222222222222222222', 'main', 'base_new_B2_0000000000000000000000000000', 10, 2, 2, 'https://github.com/zeronsh/zeron/pull/42', ?, ?, ?)
+           VALUES ('zeronsh/zeron', 42, 'PR 42', 'open', 0, 'alice', 'feat/auth', 'head222222222222222222222222222222222222', 'main', 'base_new_B2_0000000000000000000000000000', 10, 2, 2, 'https://github.com/zeronsh/zeron/pull/42', ?, ?, ?)
            ON CONFLICT(repo, pr_number) DO UPDATE SET head_sha = excluded.head_sha, base_sha = excluded.base_sha`
         )
         .bind(now, now, now),
@@ -7957,7 +7957,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
           `INSERT INTO admin_pr_reviews
              (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider,
               use_boat_vm, triggered_by_user_id, triggered_by_email, created_at, started_at)
-           VALUES ('rev_active_old_base_B1', 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'base_old_B1_0000000000000000000000000000',
+           VALUES ('rev_active_old_base_B1', 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'base_old_B1_0000000000000000000000000000',
                    'running', 'analyzing', 'full', 'gpt-6.2-sol', 'openai_api', 0, 'u1', 'alice@rexcode.invalid', ?, ?)`
         )
         .bind(now - 2000, now - 2000)
@@ -7966,7 +7966,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 42, useBoatVm: false, autoPostReviews: false },
+      { repo: "zeronsh/zeron", prNumber: 42, useBoatVm: false, autoPostReviews: false },
       now + 10
     );
     expect(newBaseTrigger.ok).toBe(true);
@@ -7981,7 +7981,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     // [f_6] Two concurrent non-forced triggers without idempotencyKey on the SAME (head, base) MUST atomically
     // claim ONE active review and return the exact same review ID!
     await origDb.batch([
-      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42"),
+      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 42"),
       origDb.prepare("DELETE FROM admin_refresh_locks WHERE connection_id LIKE 'review_start:%'")
     ]);
     const [raceRevA, raceRevB] = await Promise.all([
@@ -7989,14 +7989,14 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         customEnv,
         actor,
         "https://admin.rexcode.invalid",
-        { repo: "Crown-OS/rexcode", prNumber: 42, useBoatVm: false, autoPostReviews: false },
+        { repo: "zeronsh/zeron", prNumber: 42, useBoatVm: false, autoPostReviews: false },
         now + 20
       ),
       triggerPrReviewService(
         customEnv,
         actor,
         "https://admin.rexcode.invalid",
-        { repo: "Crown-OS/rexcode", prNumber: 42, useBoatVm: false, autoPostReviews: false },
+        { repo: "zeronsh/zeron", prNumber: 42, useBoatVm: false, autoPostReviews: false },
         now + 20
       )
     ]);
@@ -8010,7 +8010,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       );
     }
     const createdRaceRows = await origDb
-      .prepare("SELECT id FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42")
+      .prepare("SELECT id FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 42")
       .all<{ id: string }>();
     expect(createdRaceRows.results).toHaveLength(1);
 
@@ -8025,7 +8025,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: immutId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head222222222222222222222222222222222222",
           baseSha: "base111111111111111111111111111111111111",
@@ -8078,7 +8078,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         reviewId: immutId,
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         mode: "full",
         model: "gpt-6.2-sol",
@@ -8108,8 +8108,8 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     //  - preserve replacement pending work with an older edge timestamp via strictly increasing DO generation,
     //  - repair a missing alarm on deduplicated replay,
     //  - keep pending work scheduled past 6 failed retries instead of dropping it!
-    await saveAdminSettings(customEnv, { syncedRepos: ["Crown-OS/rexcode"] }, actor);
-    const whGenStub = customEnv.PR_REVIEWERS!.get(customEnv.PR_REVIEWERS!.idFromName("wh-sync/Crown-OS/rexcode/42"));
+    await saveAdminSettings(customEnv, { syncedRepos: ["zeronsh/zeron"] }, actor);
+    const whGenStub = customEnv.PR_REVIEWERS!.get(customEnv.PR_REVIEWERS!.idFromName("wh-sync/zeronsh/zeron/42"));
     await runInDurableObject(whGenStub, async (instance, state) => {
       const doObj = instance as unknown as {
         writeSqlJson(id: string, value: unknown, ts?: number): void;
@@ -8119,7 +8119,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       doObj.writeSqlJson(
         "webhook_sync",
         {
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           adminOrigin: "https://admin.rexcode.invalid",
           lastSyncedAt: now,
@@ -8136,7 +8136,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            repo: "Crown-OS/rexcode",
+            repo: "zeronsh/zeron",
             prNumber: 42,
             adminOrigin: "https://admin.rexcode.invalid",
             bodyDigest: "digest_repaired_v12",
@@ -8162,7 +8162,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            repo: "Crown-OS/rexcode",
+            repo: "zeronsh/zeron",
             prNumber: 42,
             adminOrigin: "https://admin.rexcode.invalid",
             bodyDigest: "digest_older_edge_ts_v12",
@@ -8218,7 +8218,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       retryDropEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 42, force: true, useBoatVm: false, autoPostReviews: false },
+      { repo: "zeronsh/zeron", prNumber: 42, force: true, useBoatVm: false, autoPostReviews: false },
       now + 30
     );
     expect(startCallNum).toBe(2);
@@ -8308,8 +8308,8 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // [f_5] Reload webhook_sync AFTER loadAdminSettingsStrict so a newer delivery accepted during the
     // settings read keeps its digest, newer generation, and alarm intact!
-    await saveAdminSettings(customEnv, { syncedRepos: ["Crown-OS/rexcode"] }, actor, now);
-    const raceWhStub = customEnv.PR_REVIEWERS!.get(customEnv.PR_REVIEWERS!.idFromName("wh-sync/Crown-OS/rexcode/42"));
+    await saveAdminSettings(customEnv, { syncedRepos: ["zeronsh/zeron"] }, actor, now);
+    const raceWhStub = customEnv.PR_REVIEWERS!.get(customEnv.PR_REVIEWERS!.idFromName("wh-sync/zeronsh/zeron/42"));
     await runInDurableObject(raceWhStub, async (instance, state) => {
       const doObj = instance as unknown as {
         writeSqlJson(id: string, value: unknown, ts?: number): void;
@@ -8320,7 +8320,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       doObj.writeSqlJson(
         "webhook_sync",
         {
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           adminOrigin: "https://admin.rexcode.invalid",
           lastSyncedAt: now, // inside cooldown so concurrent delivery coalesces to gen 2
@@ -8349,7 +8349,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
                             method: "POST",
                             headers: { "content-type": "application/json" },
                             body: JSON.stringify({
-                              repo: "Crown-OS/rexcode",
+                              repo: "zeronsh/zeron",
                               prNumber: 42,
                               adminOrigin: "https://admin.rexcode.invalid",
                               bodyDigest: "d_newer_during_settings_v13",
@@ -8390,14 +8390,14 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     // [f_2] 1) Non-forced trigger on unsynced PR when GitHub metadata fails MUST return 503 (never unclaimed start)!
     await origDb.batch([
-      origDb.prepare("DELETE FROM admin_pull_requests WHERE repo = 'Crown-OS/rexcode' AND pr_number = 99999"),
-      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 99999")
+      origDb.prepare("DELETE FROM admin_pull_requests WHERE repo = 'zeronsh/zeron' AND pr_number = 99999"),
+      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 99999")
     ]);
     const unresolvedRev = await triggerPrReviewService(
       customEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 99999, useBoatVm: false, autoPostReviews: false },
+      { repo: "zeronsh/zeron", prNumber: 99999, useBoatVm: false, autoPostReviews: false },
       now + 10
     );
     expect(unresolvedRev.ok).toBe(false);
@@ -8408,23 +8408,23 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     // [f_2] 2) Two concurrent non-forced triggers with DIFFERENT explicit idempotencyKeys MUST serialize
     // through ONE atomic revision claim and return the exact same winning review ID!
     await origDb.batch([
-      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42"),
+      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 42"),
       origDb.prepare("DELETE FROM admin_refresh_locks WHERE connection_id LIKE 'review_start:%'")
     ]);
-    await syncPullRequestsService(customEnv, { repos: ["Crown-OS/rexcode"], prNumber: 42 }, now + 20);
+    await syncPullRequestsService(customEnv, { repos: ["zeronsh/zeron"], prNumber: 42 }, now + 20);
     const [idemA, idemB] = await Promise.all([
       triggerPrReviewService(
         customEnv,
         actor,
         "https://admin.rexcode.invalid",
-        { repo: "Crown-OS/rexcode", prNumber: 42, idempotencyKey: "key_alpha_v13", useBoatVm: false, autoPostReviews: false },
+        { repo: "zeronsh/zeron", prNumber: 42, idempotencyKey: "key_alpha_v13", useBoatVm: false, autoPostReviews: false },
         now + 30
       ),
       triggerPrReviewService(
         customEnv,
         actor,
         "https://admin.rexcode.invalid",
-        { repo: "Crown-OS/rexcode", prNumber: 42, idempotencyKey: "key_beta_v13", useBoatVm: false, autoPostReviews: false },
+        { repo: "zeronsh/zeron", prNumber: 42, idempotencyKey: "key_beta_v13", useBoatVm: false, autoPostReviews: false },
         now + 30
       )
     ]);
@@ -8453,7 +8453,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await origDb
       .prepare(
         `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, boat_vm_status, steps_json, triggered_by_user_id, triggered_by_email, created_at)
-         VALUES (?, 'Crown-OS/rexcode', 42, 'old_claimed_head_111111111111111111111111', 'old_claimed_base_111111111111111111111111', 'queued', 'queued', 'quick', 'gpt-6.2-sol', 'openai_api', 0, 'unused', '[]', 'u1', 'alice@rexcode.invalid', ?)`
+         VALUES (?, 'zeronsh/zeron', 42, 'old_claimed_head_111111111111111111111111', 'old_claimed_base_111111111111111111111111', 'queued', 'queued', 'quick', 'gpt-6.2-sol', 'openai_api', 0, 'unused', '[]', 'u1', 'alice@rexcode.invalid', ?)`
       )
       .bind(staleClaimId, now + 40)
       .run();
@@ -8463,7 +8463,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         reviewId: staleClaimId,
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         claimedHeadSha: "old_claimed_head_111111111111111111111111",
         claimedBaseSha: "old_claimed_base_111111111111111111111111",
@@ -8510,7 +8510,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     await origDb
       .prepare(
         `INSERT INTO admin_pr_reviews (id, repo, pr_number, head_sha, base_sha, status, stage, mode, model, provider, use_boat_vm, boat_sandbox_id, boat_vm_status, triggered_by_user_id, triggered_by_email, started_at, completed_at, created_at)
-         VALUES (?, 'Crown-OS/rexcode', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'completed', 'completed', 'quick', 'gpt-6.2-sol', 'openai_api', 1, ?, 'cleanup_pending', 'u1', 'alice@rexcode.invalid', ?, ?, ?)`
+         VALUES (?, 'zeronsh/zeron', 42, 'head222222222222222222222222222222222222', 'base111111111111111111111111111111111111', 'completed', 'completed', 'quick', 'gpt-6.2-sol', 'openai_api', 1, ?, 'cleanup_pending', 'u1', 'alice@rexcode.invalid', ?, ?, ?)`
       )
       .bind(d1WakeId, backoffVm.sandboxId, now, now, now)
       .run();
@@ -8524,7 +8524,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: d1WakeId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head222222222222222222222222222222222222",
           baseSha: "base111111111111111111111111111111111111",
@@ -8602,7 +8602,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
               bulkConflictInjected = true;
               // Advance PR #42's synced_at right before the bulk batch executes so PR #42's fenced upsert is a no-op!
               await origDb
-                .prepare("UPDATE admin_pull_requests SET synced_at = synced_at + 10000 WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42")
+                .prepare("UPDATE admin_pull_requests SET synced_at = synced_at + 10000 WHERE repo = 'zeronsh/zeron' AND pr_number = 42")
                 .run();
             }
             return target.batch(stmts);
@@ -8613,7 +8613,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     });
     const bulkSyncRetryRes = await syncPullRequestsService(
       { ...customEnv, ERRORS_DB: bulkConflictDb },
-      { repos: ["Crown-OS/rexcode"] },
+      { repos: ["zeronsh/zeron"] },
       now + 50
     );
     expect(bulkConflictInjected).toBe(true);
@@ -8635,7 +8635,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
               reviewId: failAlarmId,
-              repo: "Crown-OS/rexcode",
+              repo: "zeronsh/zeron",
               prNumber: 42,
               mode: "quick",
               model: "gpt-6.2-sol",
@@ -8685,7 +8685,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: d1OutageId,
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head222222222222222222222222222222222222",
           baseSha: "base111111111111111111111111111111111111",
@@ -8821,14 +8821,14 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     // [f_6] An existing review ID (from revision A) MUST NOT claim revision B's admin_refresh_locks slot,
     // and an independent trigger for revision B MUST start a fresh review for B instead of returning A!
     await origDb.batch([
-      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42"),
+      origDb.prepare("DELETE FROM admin_pr_reviews WHERE repo = 'zeronsh/zeron' AND pr_number = 42"),
       origDb.prepare("DELETE FROM admin_refresh_locks WHERE connection_id LIKE 'review_start:%'")
     ]);
     await origDb
       .prepare(
         `INSERT INTO admin_pull_requests
            (repo, pr_number, title, state, draft, author_login, head_ref, head_sha, base_ref, base_sha, additions, deletions, changed_files, html_url, created_at, updated_at, synced_at)
-         VALUES ('Crown-OS/rexcode', 42, 'PR 42 Rev A', 'open', 0, 'alice', 'feat/auth', 'head_rev_A_111111111111111111111111111111', 'main', 'base_rev_A_111111111111111111111111111111', 5, 1, 1, 'https://github.com/zeronsh/zeron/pull/42', ?, ?, ?)
+         VALUES ('zeronsh/zeron', 42, 'PR 42 Rev A', 'open', 0, 'alice', 'feat/auth', 'head_rev_A_111111111111111111111111111111', 'main', 'base_rev_A_111111111111111111111111111111', 5, 1, 1, 'https://github.com/zeronsh/zeron/pull/42', ?, ?, ?)
          ON CONFLICT(repo, pr_number) DO UPDATE SET head_sha = excluded.head_sha, base_sha = excluded.base_sha`
       )
       .bind(now, now, now)
@@ -8837,7 +8837,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 42, idempotencyKey: "shared_idem_v14", useBoatVm: false, autoPostReviews: false },
+      { repo: "zeronsh/zeron", prNumber: 42, idempotencyKey: "shared_idem_v14", useBoatVm: false, autoPostReviews: false },
       now + 10
     );
     expect(firstIdemA.ok).toBe(true);
@@ -8849,7 +8849,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       .prepare(
         `UPDATE admin_pull_requests
          SET head_sha = 'head_rev_B_222222222222222222222222222222', base_sha = 'base_rev_B_222222222222222222222222222222'
-         WHERE repo = 'Crown-OS/rexcode' AND pr_number = 42`
+         WHERE repo = 'zeronsh/zeron' AND pr_number = 42`
       )
       .run();
     let hidPrecheckOnce = false;
@@ -8885,7 +8885,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       { ...customEnv, ERRORS_DB: stalePrecheckDb },
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 42, idempotencyKey: "shared_idem_v14", useBoatVm: false, autoPostReviews: false },
+      { repo: "zeronsh/zeron", prNumber: 42, idempotencyKey: "shared_idem_v14", useBoatVm: false, autoPostReviews: false },
       now + 20
     );
     expect(hidPrecheckOnce).toBe(true);
@@ -8897,7 +8897,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     // Revision B's claim lock MUST NOT be owned by revAId!
     const lockB = await origDb
       .prepare("SELECT owner_id FROM admin_refresh_locks WHERE connection_id = ?")
-      .bind("review_start:Crown-OS/rexcode:42:head_rev_B_222222222222222222222222222222:base_rev_B_222222222222222222222222222222")
+      .bind("review_start:zeronsh/zeron:42:head_rev_B_222222222222222222222222222222:base_rev_B_222222222222222222222222222222")
       .first<{ owner_id: string }>();
     expect(lockB).toBeNull();
     // An independent trigger for revision B MUST start a brand-new review for B (NOT return revAId)!
@@ -8905,7 +8905,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       customEnv,
       actor,
       "https://admin.rexcode.invalid",
-      { repo: "Crown-OS/rexcode", prNumber: 42, useBoatVm: false, autoPostReviews: false },
+      { repo: "zeronsh/zeron", prNumber: 42, useBoatVm: false, autoPostReviews: false },
       now + 30
     );
     expect(independentB.ok).toBe(true);
@@ -8945,7 +8945,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       };
       const st = {
         reviewId: "rev_cleanup_waiter_v15",
-        repo: "Crown-OS/rexcode",
+        repo: "zeronsh/zeron",
         prNumber: 42,
         status: "completed",
         boatSandboxId: failedVm.sandboxId,
@@ -8995,7 +8995,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
         "current",
         {
           reviewId: "rev_d1_alarm_waiter_v16",
-          repo: "Crown-OS/rexcode",
+          repo: "zeronsh/zeron",
           prNumber: 42,
           headSha: "head222222222222222222222222222222222222",
           baseSha: "base111111111111111111111111111111111111",
@@ -9078,7 +9078,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
          labels_json, html_url, created_at, updated_at, synced_at
        ) VALUES (?, ?, ?, ?, 'open', 0, 'alice', NULL, 'feat/long', 'sha_long_head', 'main', 'sha_long_base', 10, 2, 1, '[]', 'https://github.com/zeronsh/zeron/pull/901', ?, ?, ?)`
     )
-      .bind("Crown-OS/rexcode", 901, "Long comment thread PR", "Body", now - 300_000, now, now)
+      .bind("zeronsh/zeron", 901, "Long comment thread PR", "Body", now - 300_000, now, now)
       .run();
     const commentInsertStmts: D1PreparedStatement[] = [];
     for (let i = 1; i <= 205; i += 1) {
@@ -9089,8 +9089,8 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
              body, path, line, review_state, html_url, created_at, updated_at
            ) VALUES (?, ?, ?, ?, 'issue', 'alice', NULL, ?, NULL, NULL, NULL, NULL, ?, ?)`
         ).bind(
-          `Crown-OS/rexcode#901:issue:${i}`,
-          "Crown-OS/rexcode",
+          `zeronsh/zeron#901:issue:${i}`,
+          "zeronsh/zeron",
           901,
           10000 + i,
           `Comment #${i}`,
@@ -9101,7 +9101,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
     }
     await env.ERRORS_DB.batch(commentInsertStmts);
     const detailRes = await callAdmin(
-      "https://admin.rexcode.invalid/api/prs/Crown-OS/rexcode/901",
+      "https://admin.rexcode.invalid/api/prs/zeronsh/zeron/901",
       { method: "GET", headers: authHeaders() },
       customEnv
     );
@@ -9124,7 +9124,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
 
     const baseTerminalState = (reviewId: string, boatSandboxId: string) => ({
       reviewId,
-      repo: "Crown-OS/rexcode",
+      repo: "zeronsh/zeron",
       prNumber: 42,
       headSha: "head222222222222222222222222222222222222",
       baseSha: "base111111111111111111111111111111111111",
@@ -9250,7 +9250,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       {
         method: "PATCH",
         headers: authHeaders({ "content-type": "application/json" }),
-        body: JSON.stringify({ syncedRepos: ["Crown-OS/rexcode", "alice-gh/no-bot-app", "alice-gh/personal-app"] })
+        body: JSON.stringify({ syncedRepos: ["zeronsh/zeron", "alice-gh/no-bot-app", "alice-gh/personal-app"] })
       },
       customEnv
     );
@@ -9301,7 +9301,7 @@ describe("PR Review Dashboard, Settings, ChatGPT & GitHub Connections, PrReviewe
       {
         method: "PATCH",
         headers: authHeaders({ "content-type": "application/json" }),
-        body: JSON.stringify({ syncedRepos: ["Crown-OS/rexcode", "alice-gh/no-bot-app"] })
+        body: JSON.stringify({ syncedRepos: ["zeronsh/zeron", "alice-gh/no-bot-app"] })
       },
       customEnv
     );

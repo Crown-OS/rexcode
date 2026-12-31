@@ -192,7 +192,7 @@ test("an @ pick goes out as Rexcode's file mention", function()
 	expect(app:wait('role:option ~"chat.rs"', { timeout_ms = 2000 })).to_be(true)
 	app:key("Enter")
 	settle(app)
-	expect(app:text('role:textbox "Message"')).to_contain("@chat.rs")
+	expect(app:text('role:textbox "Message"')).to_be("Look at chat.rs ")
 	app:key("Enter")
 	settle(app)
 	expect(app:wait('~"Look at"', { timeout_ms = 1000 })).to_be(true)
@@ -434,10 +434,10 @@ test("a command of five lines is one line in its row, and opened shows them all"
 	local words = box_of(app, "#transcript", "text \"echo '--- extension-ish") :: any
 	local used = box_of(app, "#transcript", "button \"Used ToolSearch\"") :: any
 	expect(ran ~= nil and words ~= nil and used ~= nil).to_be(true)
-	expect(ran.h).to_be(28)
+	expect(ran.h).to_be(26)
 	expect(words.h < 24).to_be(true)
 	expect(words.y >= ran.y and words.y + words.h <= ran.y + ran.h).to_be(true)
-	expect(used.y).to_be(ran.y + ran.h)
+	expect(used.y - ran.y).to_be(28)
 
 	app:command("script_turn")
 	settle(app)
@@ -463,22 +463,26 @@ test("a command of five lines is one line in its row, and opened shows them all"
 	expect(block ~= nil).to_be(true)
 	local full = app:text(block.id)
 	expect(string.find(full, "--- issues", 1, true) ~= nil).to_be(true)
-	expect(block.h >= 5 * 13 and block.h <= 5 * 18).to_be(true)
-	local ran2 = box_of(app, "#transcript", rows[2]) :: any
-	local after = nil :: any
-	local seen = false
+	expect(block.h).to_be(5 * 19)
+	local expanded = nil :: string?
+	local after = nil :: number?
 	for line in app:tree("#transcript"):gmatch("[^\n]+") do
-		if line:find(rows[2], 1, true) then
-			seen = true
-		elseif seen and line:find("button \"Used ToolSearch\"", 1, true) then
+		local button = line:match('^%s*(@%d+) button "Ran echo')
+		if button then
+			expanded = button
+		elseif line:find('button "Used ToolSearch"', 1, true) then
 			local _, y = line:match(" (%-?%d+),(%-?%d+) ")
-			after = tonumber(y)
-			break
+			if y and tonumber(y) > block.y then
+				after = tonumber(y)
+				break
+			end
 		end
 	end
 	expect(after ~= nil and after >= block.y + block.h).to_be(true)
-	expect(ran2.h).to_be(28)
-	app:click(rows[2])
+	expect(expanded ~= nil).to_be(true)
+	local ran2 = box_of(app, "#transcript", expanded :: string) :: any
+	expect(ran2.h).to_be(24)
+	app:click(expanded :: string)
 	settle(app)
 	local tall = false
 	for line in app:tree("#transcript"):gmatch("[^\n]+") do
