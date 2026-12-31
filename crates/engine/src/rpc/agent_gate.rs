@@ -682,7 +682,8 @@ mod tests {
         let own = json!({"path": outside.path(), "anywhere": true, "targetDeviceId": core.device_id});
         let added = add(Caller::Local, own).await.map(reply).unwrap();
         assert_eq!(added["created"], true);
-        assert_eq!(added["space"]["path"], outside.path().to_str().unwrap());
+        let added_path = added["space"]["path"].as_str().ok_or_else(|| std::io::Error::other("missing project path"))?;
+        assert_eq!(std::fs::canonicalize(added_path)?, outside.path().canonicalize()?);
         assert_eq!(added["space"]["createdByChatId"], Value::Null);
         let peer = Caller::Peer { device: Some("laptop".into()) };
         let again = add(peer, json!({"path": outside.path(), "anywhere": true})).await.map(reply).unwrap();

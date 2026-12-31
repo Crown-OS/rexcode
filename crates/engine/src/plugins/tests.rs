@@ -7917,9 +7917,11 @@ async fn plugins_entry_with_context_stays_bound_to_published_snapshot_root_and_e
     let moved_a = f.data.join("plugins-root-a-old");
     std::fs::rename(&plugins_dir, &moved_a).unwrap();
     std::fs::rename(&root_b_dir, &plugins_dir).unwrap();
-    let pin_b = super::snapshot::PinnedRoot::open_existing(&plugins_dir)
-        .unwrap()
-        .pin();
+    let super::status::LoadState::Loaded { root_pin: pin_b, .. } =
+        super::status::State::load_checked(&plugins_dir)
+    else {
+        panic!("Root B must load with its saved identity");
+    };
     assert!(!pin_a.same_root(&pin_b));
     *f.plugins.inner.user_root_pin.lock().unwrap() = Some(pin_b.clone());
 
