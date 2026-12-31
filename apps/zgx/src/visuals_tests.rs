@@ -105,7 +105,7 @@ fn scenes_and_shaders_render_on_the_gpu_thread() {
         app.wait_until(|app| app.find(error).is_some());
         assert!(has(&mut app, error), "the shader without a GPU: no notice\n{}", app.tree());
         assert!(!has(&mut app, "#visual-scene >> .visual-error"), "the scene without a GPU\n{}", app.tree());
-        assert!(has(&mut app, "#visual-scene >> img \"Materials\""), "the scene without a GPU: not drawn\n{}", app.tree());
+        assert!(has(&mut app, "#visual-scene >> role:img \"Materials\""), "the scene without a GPU: not drawn\n{}", app.tree());
         return;
     }
     let drawn = |id: &str| crate::visuals::surfaces(id);
