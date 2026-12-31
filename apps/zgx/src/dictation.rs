@@ -149,10 +149,10 @@ impl Service {
     fn take_levels(&mut self) -> Option<Vec<f32>> {
         std::mem::take(&mut self.levels_changed).then(|| self.meter.newest())
     }
-    fn poll_wait(&self) -> Duration {
+    fn poll_wait(&self, now: Instant) -> Duration {
         const BEAT: Duration = Duration::from_millis(40);
         self.meter
-            .until_next(Instant::now())
+            .until_next(now)
             .map_or(BEAT, |d| (d + Duration::from_millis(1)).min(BEAT))
     }
     fn cancel(&mut self) {
@@ -311,6 +311,9 @@ impl Service {
         Ok(())
     }
     fn poll(&mut self) {
+        self.poll_with_clock(Instant::now);
+    }
+    fn poll_with_clock(&mut self, now: impl Fn() -> Instant) {
         if let Some((answer, dir, device)) = self.asking.take() {
             match answer.try_recv() {
                 Ok(true) => {
@@ -329,7 +332,7 @@ impl Service {
         if let Some((dir, device, until)) = self.waiting.take() {
             match (self.open)(dir.clone(), device.clone()) {
                 Ok(session) => self.session = Some(session),
-                Err(None) if Instant::now() < until => self.waiting = Some((dir, device, until)),
+                Err(None) if now() < until => self.waiting = Some((dir, device, until)),
                 Err(e) => {
                     self.state["phase"] = json!("failed");
                     self.state["error"] = json!(e.unwrap_or_else(|| {
@@ -369,15 +372,15 @@ impl Service {
                 match event {
                     rexcode_voice::Event::Listening => {
                         if self.deadline.is_none() {
-                            self.listening = Some(Instant::now());
+                            self.listening = Some(now());
                             self.state["phase"] = json!("listening");
-                            self.meter.start(Instant::now());
+                            self.meter.start(now());
                             session.take_level();
                         }
                     }
                     rexcode_voice::Event::Finalizing if self.state["phase"] != "late" => {
                         self.state["phase"] = json!("finalizing");
-                        self.meter.freeze(Instant::now());
+                        self.meter.freeze(now());
                         due = true;
                     }
                     rexcode_voice::Event::Finalizing => {}
@@ -393,14 +396,14 @@ impl Service {
                     }
                 }
             }
-            if !ended && self.meter.record(Instant::now(), session.take_level()) {
+            if !ended && self.meter.record(now(), session.take_level()) {
                 self.levels_changed = true;
             }
         }
         if due {
             self.finalizing();
         }
-        if !ended && self.deadline.is_some_and(|end| Instant::now() >= end) {
+        if !ended && self.deadline.is_some_and(|end| now() >= end) {
             self.deadline = None;
             self.state["phase"] = json!("late");
         }
@@ -570,7 +573,7 @@ pub fn install(cx: &mut WindowContext, host: &ScriptHost) {
                 }
                 me.service.borrow_mut().poll();
                 me.publish();
-                let wait = me.service.borrow().poll_wait();
+                let wait = me.service.borrow().poll_wait(Instant::now());
                 zgx::timer::sleep(wait).await;
             }
         }
@@ -640,34 +643,35 @@ mod tests {
     #[test]
     fn dictation_levels_follow_the_microphone_at_slot_rate_while_listening() {
         let (mut s, events, level) = metered();
+        let mut now = Instant::now();
         level.set(0.3);
-        s.poll();
+        s.poll_with_clock(|| now);
         assert_eq!(s.take_levels(), None);
-        assert_eq!(s.poll_wait(), Duration::from_millis(40));
+        assert_eq!(s.poll_wait(now), Duration::from_millis(40));
         events.borrow_mut().push_back(Event::Listening);
-        s.poll();
+        s.poll_with_clock(|| now);
         assert_eq!(s.take_levels(), Some(vec![0.0]));
         level.set(0.1);
-        s.poll();
+        s.poll_with_clock(|| now);
         assert_eq!(s.take_levels(), None);
-        let wait = s.poll_wait();
+        let wait = s.poll_wait(now);
         assert!(
             wait <= Duration::from_millis(61) && wait > Duration::ZERO,
             "{wait:?}"
         );
-        std::thread::sleep(meter::STEP);
-        s.poll();
+        now += meter::STEP;
+        s.poll_with_clock(|| now);
         let bars = s.take_levels().unwrap();
         assert_eq!(bars.len(), 2);
         assert_eq!(bars[0], meter::normalize(0.1));
         events.borrow_mut().push_back(Event::Finalizing);
-        s.poll();
+        s.poll_with_clock(|| now);
         let _ = s.take_levels();
         level.set(0.5);
-        std::thread::sleep(meter::STEP);
-        s.poll();
+        now += meter::STEP;
+        s.poll_with_clock(|| now);
         assert_eq!(s.take_levels(), None);
-        assert_eq!(s.poll_wait(), Duration::from_millis(40));
+        assert_eq!(s.poll_wait(now), Duration::from_millis(40));
     }
     #[test]
     fn dictation_cancel_stops_capture_and_publishes_no_stale_text() {
