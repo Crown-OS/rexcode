@@ -7917,13 +7917,26 @@ async fn plugins_entry_with_context_stays_bound_to_published_snapshot_root_and_e
     let moved_a = f.data.join("plugins-root-a-old");
     std::fs::rename(&plugins_dir, &moved_a).unwrap();
     std::fs::rename(&root_b_dir, &plugins_dir).unwrap();
-    let super::status::LoadState::Loaded { root_pin: pin_b, .. } =
-        super::status::State::load_checked(&plugins_dir)
+    let super::status::LoadState::Loaded {
+        root_pin: pin_b,
+        state: state_b,
+        ..
+    } = State::load_checked(&plugins_dir)
     else {
         panic!("Root B must load with its saved identity");
     };
     assert!(!pin_a.same_root(&pin_b));
-    *f.plugins.inner.user_root_pin.lock().unwrap() = Some(pin_b.clone());
+    {
+        let io = lock(&f.plugins.inner.state_io);
+        assert!(matches!(
+            f.plugins.reconcile_pending_journal_locked(&io),
+            JournalReconcile::Clean
+        ));
+        assert!(lock(&f.plugins.inner.user_root_pin)
+            .as_ref()
+            .is_some_and(|pin| pin.same_root(&pin_b)));
+        assert_eq!(lock(&f.plugins.inner.state).root_id, state_b.root_id);
+    }
 
     // `entry_with_context` MUST still return root A's pin and epoch 0 paired with
     // root A's entry so `DECIDE_PLUGIN`'s commit check detects both mismatches.
