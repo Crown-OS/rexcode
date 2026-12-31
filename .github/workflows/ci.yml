@@ -121,12 +121,11 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache-key: core
-          quick-release: 'true'
       - name: Harness, command line, updater and engine
         env:
           RUST_BACKTRACE: '1'
         run: >-
-          cargo nextest run --config-file scripts/ci/nextest.toml --release --locked --no-fail-fast
+          cargo nextest run --config-file scripts/ci/nextest.toml --locked --no-fail-fast
           -p rexcode-harness -p rexcode -p rexcode-update -p rexcode-proto -p rexcode-engine -p rexcode-voice-media
           --features rexcode-harness/native-fixture
           --lib --bins
