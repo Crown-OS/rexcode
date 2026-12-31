@@ -492,11 +492,8 @@ fn a_visual_scrolled_away_does_not_animate() {
     let draws = |app: &mut TestApp| {
         app.frames(5);
         let before = app.calls();
-        let end = std::time::Instant::now() + std::time::Duration::from_millis(500);
-        while std::time::Instant::now() < end {
-            app.frames(1);
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        // TestApp advances its animation clock by 1/60 second per frame.
+        app.frames(30);
         app.calls() - before
     };
     let _first = draws(&mut app);
