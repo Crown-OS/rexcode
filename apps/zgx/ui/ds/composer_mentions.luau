@@ -9,6 +9,7 @@ local M = {}
 
 local tokens = require("@self/mention_tokens")
 local ComposerAtoms = require("@self/composer_atoms")
+local Completion = require("@self/prompt_completion")
 local Draft = require("@self/draft_text")
 local locale = require("@self/locale")
 
@@ -30,6 +31,7 @@ export type Use = {
 	value: State<string>,
 	atoms: State<{ ComposerAtoms.AtomEntry }>?,
 	sources: any,
+	completion_messages: (() -> any)?,
 	titles: { [string]: string }?,
 	empty: { [string]: string }?,
 	on_choose: ((item: Item, trigger: Trigger, token: string) -> ())?,
@@ -193,6 +195,11 @@ function M.use(opts: Use)
 		active:set(1)
 		offset:set(0)
 	end)
+	local ignored = ui.use_state(nil :: string?)
+	local function draft_tail(): string
+		local n = Draft.size(opts.value)
+		return Draft.sub(opts.value, math.max(1, n - 255), n)
+	end
 	local was_key = key_now()
 	ui.effect(function()
 		local t = token:get()
@@ -200,6 +207,9 @@ function M.use(opts: Use)
 		local key = key_now()
 		local moved = key ~= was_key
 		was_key = key
+		if moved or (ignored:peek() and draft_tail() ~= ignored:peek()) then
+			ignored:set(nil)
+		end
 		local gone = (dismissed:peek() or EMPTY_MAP)[key]
 		if gone == nil then
 			was_text = nil
@@ -272,7 +282,55 @@ function M.use(opts: Use)
 			opts.on_choose(item, t.trigger, tok)
 		end
 	end
+	local selection = ui.use_state(false)
+	local reply = ui.computed(function(): string?
+		local messages = opts.completion_messages and opts.completion_messages()
+		return if messages then Completion.result(messages) else nil
+	end)
+	local suggestion = ui.computed(function(): any
+		if not live() or selection:get() or token:get() then
+			return nil
+		end
+		local n = Draft.size(opts.value)
+		if n < 2 or caret:get() ~= n then
+			return nil
+		end
+		local result = reply:get()
+		if not result then
+			return nil
+		end
+		local tail = draft_tail()
+		if ignored:get() == tail then
+			return nil
+		end
+		local label, suffix = Completion.match(result, tail)
+		return if suffix then { label = label, suffix = suffix, tail = tail } else nil
+	end)
+	local function completion_label(): string
+		local item = suggestion:get()
+		return if item then item.label else ""
+	end
+	local function accept(): boolean
+		local item, el = suggestion:get(), opts.field:peek()
+		if not item or not el then
+			return false
+		end
+		local a, b = el:selection_bytes()
+		if a ~= b or b ~= Draft.size(opts.value) then
+			return false
+		end
+		el:replace_selection(item.suffix)
+		return true
+	end
 	local function keys(e: any): boolean
+		if not e.shift and not e.cmd and not e.ctrl and not e.alt and suggestion:get() then
+			if e.key == "Tab" then
+				return accept()
+			elseif e.key == "Escape" then
+				ignored:set(suggestion:get().tail)
+				return true
+			end
+		end
 		if not open() then
 			return false
 		end
@@ -314,7 +372,8 @@ function M.use(opts: Use)
 		end
 		return false
 	end
-	local function on_caret(_line: number, _column: number, _anchor: number, focus: number)
+	local function on_caret(_line: number, _column: number, anchor: number, focus: number)
+		selection:set(anchor ~= focus)
 		caret:set(focus)
 	end
 	local function on_focus(now: boolean)
@@ -413,8 +472,15 @@ function M.use(opts: Use)
 		end
 		return Menu.panel {
 			id = "mention-popover",
-			open = open,
+			open = function()
+				return open() or suggestion:get() ~= nil
+			end,
 			on_close = function()
+				local item = suggestion:get()
+				if item then
+					ignored:set(item.tail)
+					return
+				end
 				local t = token:peek()
 				if not t then
 					return
@@ -434,7 +500,24 @@ function M.use(opts: Use)
 			end,
 			placement = { side = "top", align = "start", offset = 8 },
 			anchor = anchor,
-			ui.show(function(): boolean
+			ui.show(function()
+				return suggestion:get() ~= nil
+			end, ui.button {
+				id = "prompt-completion",
+				label = completion_label,
+				focus_on_press = false,
+				w_full = true,
+				h = ROW,
+				items = "center",
+				px = "$space.2",
+				gap = "$space.2",
+				hover = { bg = "$hover" },
+				on_click = function()
+					accept()
+				end,
+				FadeText { completion_label, literal = true, grow = 1, min_w = 0, text_size = "$font.size.md", color = "$text.primary" },
+				ui.text { "Tab", literal = true, text_size = "$font.size.sm", color = "$text.tertiary" },
+			}, ui.show(function(): boolean
 				return sections_of(token:get()) ~= nil
 			end, Launcher.Panel {
 				token = token,
@@ -484,7 +567,7 @@ function M.use(opts: Use)
 					role = "listbox",
 					label = title,
 				},
-			}),
+			})),
 		}
 	end
 	return {

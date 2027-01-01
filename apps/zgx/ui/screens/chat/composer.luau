@@ -1112,6 +1112,9 @@ local function Composer(): Node
 			on_pill_width = shared.pill_teller("waiting", "window"),
 			value = shared.text,
 			atoms = shared.atoms,
+			completion_messages = function()
+				return if open() and not editing:get() then store.messages else nil
+			end,
 			placeholder = ui.t("chat.composer.placeholder"),
 			expanded = shown_new,
 			snap = snap,

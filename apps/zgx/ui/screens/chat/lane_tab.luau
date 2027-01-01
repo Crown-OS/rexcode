@@ -617,6 +617,13 @@ local function composer(chat: string, view: any, name: string, focus: State<numb
 			end
 			else nil,
 		value = draft,
+		completion_messages = function()
+			local current = session:get()
+			if current and current.id == chat and current.state == "ready" and not editing:get() then
+				return view.messages
+			end
+			return nil
+		end,
 		atoms = atoms,
 		snap = if split then snap else nil,
 		aside = function(): number?

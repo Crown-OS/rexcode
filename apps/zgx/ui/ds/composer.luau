@@ -166,6 +166,7 @@ export type Props = {
 	on_cancel_dictation: (() -> ())?,
 	dictation: any?,
 	disabled: (boolean | () -> boolean)?,
+	completion_messages: (() -> any)?,
 	mentions: any?,
 	narrow: (() -> boolean)?,
 	focus: State<number>?,
@@ -991,6 +992,12 @@ return ui.component(function(props: Props): Node
 		value = value,
 		atoms = props.atoms,
 		sources = props.mentions or {},
+		completion_messages = function()
+			if not props.completion_messages or disabled() or asking() or dictating() or (running and running:get()) then
+				return nil
+			end
+			return props.completion_messages()
+		end,
 		enabled = props.mention_enabled,
 		empty = props.mention_empty,
 		on_choose = props.on_mention,
